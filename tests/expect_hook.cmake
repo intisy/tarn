@@ -28,8 +28,11 @@ if(DEFINED UNLISTED)
         file(WRITE "${working}/docs/note-${number}.md" "A note nothing lists.\n")
     endforeach()
 endif()
-execute_process(COMMAND ${CMAKE_COMMAND} -E env "TARN_CHECK=${CHECKER}" "${BASH}" "${HOOK}"
-    WORKING_DIRECTORY "${working}/${START}" RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors)
+string(REPLACE "<working>" "${working}" walk_from "${WALK_FROM}")
+execute_process(COMMAND ${CMAKE_COMMAND} -E env "TARN_CHECK=${CHECKER}"
+        "${BASH}" "${CMAKE_CURRENT_LIST_DIR}/run_hook.sh" "${HOOK}" "${walk_from}" 60
+    WORKING_DIRECTORY "${working}/${START}" TIMEOUT 120
+    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors)
 file(REMOVE_RECURSE "${working}")
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the hook exited ${result}, expected 0\n${output}${errors}")

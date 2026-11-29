@@ -32,13 +32,14 @@ is_tree_root() {
 
 find_tree_root() {
     directory=$PWD
-    while [ "$directory" != / ]; do
+    while [ -n "$directory" ] && [ "$directory" != / ]; do
         if is_tree_root "$directory"; then
             printf '%s\n' "$directory"
             return 0
         fi
-        directory=${directory%/*}
-        [ -z "$directory" ] && directory=/
+        parent=${directory%/*}
+        [ "$parent" = "$directory" ] && return 1
+        directory=$parent
     done
     return 1
 }
