@@ -251,6 +251,7 @@ function(tarn_expect_hook name tree expected_lines)
             -DEXPECTED_LINES=${expected_lines}
             ${ARGN}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_hook.cmake)
+    set_tests_properties(hook/${name} PROPERTIES TIMEOUT 180)
 endfunction()
 
 if(TARN_BASH)
@@ -268,6 +269,15 @@ if(TARN_BASH)
         -DCHECKER=${CMAKE_CURRENT_BINARY_DIR}/no-such-checker "-DHAS=build it from intisy/tarn")
     tarn_expect_hook(says-how-to-build-a-checker-that-is-not-executable missing-readme 1
         -DCHECKER=${CMAKE_CURRENT_SOURCE_DIR}/hook-trees/no-standard/README.md "-DHAS=build it from intisy/tarn")
+    tarn_expect_hook(finds-a-tree-from-a-forward-slash-path missing-readme 1 -DSTART=docs/guide
+        -DWALK_FROM=<working>/docs/guide "-DHAS=^refused docs/guide:0 missing-readme ")
+    tarn_expect_hook(walk-stops-at-a-drive-letter no-standard 0 -DWALK_FROM=C:/no-such-tarn-folder/deeper)
+    tarn_expect_hook(walk-stops-at-a-bare-drive no-standard 0 -DWALK_FROM=C:)
+    tarn_expect_hook(walk-stops-at-a-drive-root no-standard 0 -DWALK_FROM=C:/)
+    tarn_expect_hook(walk-stops-at-a-unc-share no-standard 0 -DWALK_FROM=//no-such-tarn-host.invalid/share/deeper)
+    tarn_expect_hook(walk-stops-at-the-root no-standard 0 -DWALK_FROM=/)
+    tarn_expect_hook(walk-stops-with-a-trailing-slash no-standard 0 -DWALK_FROM=/no-such-tarn-folder/deeper/)
+    tarn_expect_hook(walk-stops-on-a-relative-path no-standard 0 -DWALK_FROM=no-such-tarn-folder/deeper)
 else()
     message(WARNING "bash was not found, so the hook tests are not registered")
 endif()
