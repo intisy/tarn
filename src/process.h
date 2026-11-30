@@ -1,0 +1,23 @@
+#ifndef TARN_PROCESS_H
+#define TARN_PROCESS_H
+
+#include <stddef.h>
+
+typedef struct {
+    char *data;
+    size_t length;
+} process_output;
+
+#define PROCESS_NOT_STARTED (-1)
+
+/**
+ * Runs a program found on PATH with the given arguments (arguments[0] is its name, the list ends with NULL), standard
+ * input read from input_path or empty when it is NULL, standard error discarded, and standard output collected whole.
+ * Returns the exit code, or PROCESS_NOT_STARTED when the program could not be started.
+ * @implNote No shell is involved, so no argument is ever re-split or expanded; on Windows the command line is quoted
+ * by the rules the C runtime parses it back with.
+ */
+int process_run(const char *const *arguments, const char *input_path, process_output *out);
+void process_output_free(process_output *out);
+
+#endif
