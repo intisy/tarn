@@ -28,6 +28,7 @@ add_library(tarn_objects OBJECT
     src/command.c
     src/command_adopt.c
     src/command_check.c
+    src/config.c
     src/directory.c
     src/drift.c
     src/generate.c
@@ -36,15 +37,19 @@ add_library(tarn_objects OBJECT
     src/memory.c
     src/org_repos.c
     src/path.c
+    src/places.c
     src/readme.c
     src/report.c
     src/source_children.c
     src/rules.c
+    src/schema.c
     src/snapshot.c
+    src/store.c
     src/string_list.c
     src/text.c
     src/walk.c)
 target_include_directories(tarn_objects PUBLIC src)
+target_link_libraries(tarn_objects PUBLIC tarn_sqlite)
 tarn_strict_warnings(tarn_objects)
 
 add_executable(tarn src/main.c)

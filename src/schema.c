@@ -1,0 +1,100 @@
+#include "schema.h"
+
+#include "memory.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define TARN_KIND(name, kind, extractor, columns) {#name, kind, extractor, columns},
+const tarn_fact_kind tarn_fact_kinds[] = {
+#include "kinds.def"
+    {NULL, NULL, NULL, NULL}};
+#undef TARN_KIND
+
+const size_t tarn_fact_kind_count = sizeof tarn_fact_kinds / sizeof tarn_fact_kinds[0] - 1;
+
+const char *const tarn_repo_tables[] = {"repo", "location", "branch_read", "file", "section",
+                                        "link", "task",     "decision",    "faq",  NULL};
+
+static const char fixed_tables[] =
+    "CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);\n"
+    "CREATE TABLE org(key TEXT PRIMARY KEY, name TEXT, kind TEXT, reason TEXT, parent TEXT);\n"
+    "CREATE TABLE repo(key TEXT PRIMARY KEY, name TEXT, org TEXT, parent TEXT, root_commit TEXT, host TEXT,\n"
+    "  account TEXT, remote_url TEXT, account_differs INTEGER DEFAULT 0, dirty INTEGER DEFAULT 0, follows_tarn TEXT,\n"
+    "  purpose TEXT, purpose_file TEXT, indexed_at INTEGER);\n"
+    "CREATE TABLE location(repo TEXT, path TEXT, PRIMARY KEY(repo, path));\n"
+    "CREATE TABLE branch_read(repo TEXT, role TEXT, branch TEXT, ref TEXT, commit_id TEXT, source TEXT,\n"
+    "  ahead INTEGER DEFAULT 0, fetched_at INTEGER, PRIMARY KEY(repo, role));\n"
+    "CREATE TABLE file(repo TEXT, role TEXT, path TEXT, blob TEXT, tarn_kind TEXT, PRIMARY KEY(repo, role, path));\n"
+    "CREATE VIRTUAL TABLE section USING fts5(title, body, repo UNINDEXED, role UNINDEXED, file UNINDEXED,\n"
+    "  line UNINDEXED, tarn_kind UNINDEXED, tokenize = 'porter unicode61');\n"
+    "CREATE TABLE link(repo TEXT, role TEXT, file TEXT, line INTEGER, target TEXT, relation TEXT);\n"
+    "CREATE TABLE task(repo TEXT, role TEXT, file TEXT, line INTEGER, identifier TEXT, title TEXT, state TEXT,\n"
+    "  names TEXT);\n"
+    "CREATE TABLE decision(repo TEXT, role TEXT, file TEXT, line INTEGER, identifier TEXT, title TEXT);\n"
+    "CREATE TABLE faq(repo TEXT, role TEXT, file TEXT, line INTEGER, question TEXT, targets TEXT);\n"
+    "CREATE TABLE gap(asked_at INTEGER, question TEXT, scope TEXT);\n"
+    "CREATE INDEX link_by_target ON link(target);\n"
+    "CREATE INDEX file_by_blob ON file(blob);\n";
+
+static const char common_fact_columns[] = "repo TEXT, branch TEXT, commit_id TEXT, file TEXT, line INTEGER, extractor TEXT";
+
+static void append(char **script, size_t *length, const char *text) {
+    size_t added = strlen(text);
+    *script = memory_resize(*script, *length + added + 1);
+    memcpy(*script + *length, text, added + 1);
+    *length += added;
+}
+
+static void append_kind_columns(char **script, size_t *length, const char *columns) {
+    const char *start = columns;
+    while (*start != '\0') {
+        const char *end = strchr(start, ' ');
+        size_t word = end == NULL ? strlen(start) : (size_t)(end - start);
+        if (word > 0) {
+            char *column = memory_copy_bytes(start, word);
+            append(script, length, ", ");
+            append(script, length, column);
+            append(script, length, " TEXT");
+            free(column);
+        }
+        start += word;
+        while (*start == ' ') {
+            start++;
+        }
+    }
+}
+
+static void append_fact_table(char **script, size_t *length, const tarn_fact_kind *kind) {
+    append(script, length, "CREATE TABLE fact_");
+    append(script, length, kind->name);
+    append(script, length, "(");
+    append(script, length, common_fact_columns);
+    append_kind_columns(script, length, kind->columns);
+    append(script, length, ");\n");
+}
+
+char *tarn_schema_script(void) {
+    char *script = memory_copy_string(fixed_tables);
+    size_t length = strlen(script);
+    size_t index;
+    for (index = 0; index < tarn_fact_kind_count; index++) {
+        append_fact_table(&script, &length, &tarn_fact_kinds[index]);
+    }
+    return script;
+}
+
+char *tarn_schema_digest(void) {
+    char *script = tarn_schema_script();
+    unsigned long long hash = 1469598103934665603ULL;
+    const unsigned char *byte;
+    char *digest = memory_allocate(17);
+    for (byte = (const unsigned char *)script; *byte != '\0'; byte++) {
+        hash ^= *byte;
+        hash *= 1099511628211ULL;
+    }
+    snprintf(digest, 17, "%016llx", hash);
+    free(script);
+    return digest;
+}

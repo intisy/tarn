@@ -24,6 +24,33 @@ target_link_libraries(store_smoke_test PRIVATE tarn_sqlite)
 tarn_strict_warnings(store_smoke_test)
 add_test(NAME store/smoke COMMAND store_smoke_test)
 
+function(tarn_test_case program case)
+    cmake_parse_arguments(PARSE_ARGV 2 option "KEEP_WORK" "WORK" "")
+    if(NOT option_WORK)
+        set(option_WORK ${CMAKE_CURRENT_BINARY_DIR}/work/${program}/${case})
+    endif()
+    add_test(NAME ${program}/${case}
+        COMMAND ${CMAKE_COMMAND}
+            -DPROGRAM=$<TARGET_FILE:${program}_test>
+            -DCASE=${case}
+            -DWORK=${option_WORK}
+            -DKEEP_WORK=${option_KEEP_WORK}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_case.cmake)
+endfunction()
+
+add_executable(store_test store_test.c test_assert.c)
+target_link_libraries(store_test PRIVATE tarn_objects tarn_sqlite)
+tarn_strict_warnings(store_test)
+foreach(case IN ITEMS places-on-windows places-on-macos places-on-linux-from-xdg places-on-linux-from-home
+        overrides-win-on-every-system refuses-without-a-home root-remembered rebuilt-on-older-schema
+        kept-when-schema-matches abandoned-repo-keeps-old-facts)
+    tarn_test_case(store ${case})
+endforeach()
+tarn_test_case(store killed-mid-repo WORK ${CMAKE_CURRENT_BINARY_DIR}/work/store/killed)
+tarn_test_case(store after-kill-old-facts-remain KEEP_WORK WORK ${CMAKE_CURRENT_BINARY_DIR}/work/store/killed)
+set_tests_properties(store/killed-mid-repo PROPERTIES FIXTURES_SETUP killed-store)
+set_tests_properties(store/after-kill-old-facts-remain PROPERTIES FIXTURES_REQUIRED killed-store)
+
 add_executable(generate_test generate_test.c test_snapshot.c)
 target_link_libraries(generate_test PRIVATE tarn_objects)
 tarn_strict_warnings(generate_test)

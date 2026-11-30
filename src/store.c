@@ -1,0 +1,201 @@
+#include "store.h"
+
+#include "directory.h"
+#include "memory.h"
+#include "path.h"
+#include "schema.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct tarn_store {
+    sqlite3 *database;
+};
+
+int tarn_store_execute(tarn_store *store, const char *statement) {
+    char *error = NULL;
+    if (sqlite3_exec(store->database, statement, NULL, NULL, &error) != SQLITE_OK) {
+        fprintf(stderr, "tarn: the index refused a statement: %s\n", error != NULL ? error : "unknown error");
+        sqlite3_free(error);
+        return -1;
+    }
+    return 0;
+}
+
+char *tarn_store_meta(tarn_store *store, const char *key) {
+    sqlite3_stmt *query = NULL;
+    char *value = NULL;
+    if (sqlite3_prepare_v2(store->database, "SELECT value FROM meta WHERE key = ?", -1, &query, NULL) != SQLITE_OK) {
+        return NULL;
+    }
+    sqlite3_bind_text(query, 1, key, -1, SQLITE_STATIC);
+    if (sqlite3_step(query) == SQLITE_ROW && sqlite3_column_text(query, 0) != NULL) {
+        value = memory_copy_string((const char *)sqlite3_column_text(query, 0));
+    }
+    sqlite3_finalize(query);
+    return value;
+}
+
+int tarn_store_set_meta(tarn_store *store, const char *key, const char *value) {
+    sqlite3_stmt *statement = NULL;
+    int done;
+    if (sqlite3_prepare_v2(store->database, "INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", -1, &statement,
+                           NULL) != SQLITE_OK) {
+        return -1;
+    }
+    sqlite3_bind_text(statement, 1, key, -1, SQLITE_STATIC);
+    sqlite3_bind_text(statement, 2, value, -1, SQLITE_STATIC);
+    done = sqlite3_step(statement) == SQLITE_DONE;
+    sqlite3_finalize(statement);
+    return done ? 0 : -1;
+}
+
+static int has_meta_table(tarn_store *store) {
+    sqlite3_stmt *query = NULL;
+    int found;
+    if (sqlite3_prepare_v2(store->database, "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'", -1,
+                           &query, NULL) != SQLITE_OK) {
+        return 0;
+    }
+    found = sqlite3_step(query) == SQLITE_ROW;
+    sqlite3_finalize(query);
+    return found;
+}
+
+static int is_current(tarn_store *store, const char *digest) {
+    char *stored;
+    int same;
+    if (!has_meta_table(store)) {
+        return 0;
+    }
+    stored = tarn_store_meta(store, "schema");
+    same = stored != NULL && strcmp(stored, digest) == 0;
+    free(stored);
+    return same;
+}
+
+static int is_empty(tarn_store *store) {
+    sqlite3_stmt *query = NULL;
+    int empty;
+    if (sqlite3_prepare_v2(store->database, "SELECT 1 FROM sqlite_master", -1, &query, NULL) != SQLITE_OK) {
+        return 0;
+    }
+    empty = sqlite3_step(query) != SQLITE_ROW;
+    sqlite3_finalize(query);
+    return empty;
+}
+
+static int create_tables(tarn_store *store, const char *digest) {
+    char *script = tarn_schema_script();
+    int created = tarn_store_execute(store, "BEGIN") == 0 && tarn_store_execute(store, script) == 0 &&
+                  tarn_store_set_meta(store, "schema", digest) == 0 && tarn_store_execute(store, "COMMIT") == 0;
+    free(script);
+    return created ? 0 : -1;
+}
+
+static int open_database(const char *path, tarn_store *store) {
+    if (sqlite3_open_v2(path, &store->database, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, NULL) != SQLITE_OK) {
+        sqlite3_close(store->database);
+        store->database = NULL;
+        return -1;
+    }
+    sqlite3_busy_timeout(store->database, 5000);
+    return 0;
+}
+
+static int delete_store_files(const char *path) {
+    char *journal = memory_allocate(strlen(path) + sizeof "-journal");
+    int removed;
+    strcpy(journal, path);
+    strcat(journal, "-journal");
+    removed = directory_remove_file(path) == 0 && directory_remove_file(journal) == 0;
+    free(journal);
+    return removed ? 0 : -1;
+}
+
+/** Opens the file, deleting it first when it holds tables of another schema; 1 when ready, 0 to fail. */
+static int open_current(const char *path, tarn_store *store, const char *digest) {
+    if (open_database(path, store) != 0) {
+        return 0;
+    }
+    if (is_current(store, digest)) {
+        return 1;
+    }
+    if (!is_empty(store)) {
+        sqlite3_close(store->database);
+        if (delete_store_files(path) != 0 || open_database(path, store) != 0) {
+            return 0;
+        }
+    }
+    return create_tables(store, digest) == 0;
+}
+
+int tarn_store_open(const char *path, tarn_store **store) {
+    char *folder = path_parent(path);
+    char *digest = tarn_schema_digest();
+    tarn_store *opened = memory_allocate(sizeof *opened);
+    int ready;
+    opened->database = NULL;
+    ready = (folder[0] == '\0' || directory_make_all(folder) == 0) && open_current(path, opened, digest);
+    free(folder);
+    free(digest);
+    if (!ready) {
+        tarn_store_close(opened);
+        *store = NULL;
+        return -1;
+    }
+    *store = opened;
+    return 0;
+}
+
+void tarn_store_close(tarn_store *store) {
+    if (store == NULL) {
+        return;
+    }
+    sqlite3_close(store->database);
+    free(store);
+}
+
+sqlite3 *tarn_store_database(tarn_store *store) {
+    return store->database;
+}
+
+int tarn_store_repo_begin(tarn_store *store, const char *repo) {
+    (void)repo;
+    return tarn_store_execute(store, "BEGIN IMMEDIATE");
+}
+
+int tarn_store_repo_commit(tarn_store *store) {
+    return tarn_store_execute(store, "COMMIT");
+}
+
+int tarn_store_repo_abandon(tarn_store *store) {
+    return tarn_store_execute(store, "ROLLBACK");
+}
+
+static int delete_repo_rows(tarn_store *store, const char *table, const char *repo) {
+    char *statement = sqlite3_mprintf("DELETE FROM \"%w\" WHERE %s = %Q", table,
+                                      strcmp(table, "repo") == 0 ? "key" : "repo", repo);
+    int deleted = tarn_store_execute(store, statement);
+    sqlite3_free(statement);
+    return deleted;
+}
+
+int tarn_store_repo_forget(tarn_store *store, const char *repo) {
+    size_t index;
+    for (index = 0; tarn_repo_tables[index] != NULL; index++) {
+        if (delete_repo_rows(store, tarn_repo_tables[index], repo) != 0) {
+            return -1;
+        }
+    }
+    for (index = 0; index < tarn_fact_kind_count; index++) {
+        char *table = sqlite3_mprintf("fact_%s", tarn_fact_kinds[index].name);
+        int deleted = delete_repo_rows(store, table, repo);
+        sqlite3_free(table);
+        if (deleted != 0) {
+            return -1;
+        }
+    }
+    return 0;
+}

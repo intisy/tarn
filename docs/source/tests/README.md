@@ -10,8 +10,12 @@ The tests. Each folder under `tests/trees/` is one fixture: a whole mini repo wi
 - [expect_write.cmake](../../../tests/expect_write.cmake) - copies a prepared write case, runs `tarn check --write` on the copy, asserts exit 0 and that the file equals its `.expected/` twin
 - [generate_test.c](../../../tests/generate_test.c) - the runner of the write cases: checks a copy with `--write`, compares the report and each file byte for byte with `.expected/`, then checks it again
 - [prepare_trees.cmake](../../../tests/prepare_trees.cmake) - the copy of the fixtures into the build folder, with the two renames and the folder link
+- [run_case.cmake](../../../tests/run_case.cmake) - runs one named case of a test program in its own emptied work folder, with `TARN_CACHE` and `TARN_STATE` pointing inside it so no test reaches the real places
 - [run_hook.sh](../../../tests/run_hook.sh) - runs the hook, as if started in the folder it is given when one is, and kills it with its command substitutions once the time limit passes
 - [store_smoke_test.c](../../../tests/store_smoke_test.c) - proves the vendored SQLite carries FTS5: an in-memory full-text table of two rows, one found by `MATCH` ordered by `bm25()`
+- [store_test.c](../../../tests/store_test.c) - the places of every system from an injected environment, the overrides winning and a missing home refused, the remembered root, the store rebuilt on another schema and kept on its own, and a repo transaction abandoned or killed leaving the old rows
+- [test_assert.c](../../../tests/test_assert.c) - the failure count and the runner that picks a case by name
+- [test_assert.h](../../../tests/test_assert.h) - the expectations that count a failure without stopping a case, and the named case
 - [test_snapshot.c](../../../tests/test_snapshot.c) - the path join and the snapshot loading both runners share
 - [test_snapshot.h](../../../tests/test_snapshot.h) - the two shared test helpers
 <!-- end generated -->
