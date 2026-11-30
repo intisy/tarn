@@ -281,7 +281,7 @@ static size_t column_count(const char *columns) {
 
 static void append_edge_names(sql_text *sql, size_t count) {
     size_t index;
-    char name[16];
+    char name[32];
     append(sql, "edge(subject, object, repo, file, line");
     for (index = 0; index < count; index++) {
         snprintf(name, sizeof name, ", c%zu", index + 1);
@@ -366,7 +366,7 @@ static void append_filters(sql_text *sql, const tarn_pattern *pattern, const cha
 
 static void append_column_list(sql_text *sql, const char *prefix, size_t count) {
     size_t index;
-    char name[24];
+    char name[48];
     for (index = 0; index < count; index++) {
         snprintf(name, sizeof name, ", %sc%zu", prefix, index + 1);
         append(sql, name);
