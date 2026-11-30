@@ -14,10 +14,13 @@ function(tarn_strict_warnings target)
     endif()
 endfunction()
 
-add_library(tarn_check_objects OBJECT
+add_library(tarn_objects OBJECT
     src/adopt.c
     src/boundary.c
     src/check.c
+    src/command.c
+    src/command_adopt.c
+    src/command_check.c
     src/directory.c
     src/drift.c
     src/generate.c
@@ -34,12 +37,12 @@ add_library(tarn_check_objects OBJECT
     src/string_list.c
     src/text.c
     src/walk.c)
-target_include_directories(tarn_check_objects PUBLIC src)
-tarn_strict_warnings(tarn_check_objects)
+target_include_directories(tarn_objects PUBLIC src)
+tarn_strict_warnings(tarn_objects)
 
-add_executable(tarn-check src/main.c)
-target_link_libraries(tarn-check PRIVATE tarn_check_objects)
-tarn_strict_warnings(tarn-check)
+add_executable(tarn src/main.c)
+target_link_libraries(tarn PRIVATE tarn_objects)
+tarn_strict_warnings(tarn)
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     enable_testing()

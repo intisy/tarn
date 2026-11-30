@@ -29,7 +29,7 @@ if(DEFINED UNLISTED)
     endforeach()
 endif()
 string(REPLACE "<working>" "${working}" walk_from "${WALK_FROM}")
-execute_process(COMMAND ${CMAKE_COMMAND} -E env "TARN_CHECK=${CHECKER}"
+execute_process(COMMAND ${CMAKE_COMMAND} -E env "TARN_PROGRAM=${PROGRAM}"
         "${BASH}" "${CMAKE_CURRENT_LIST_DIR}/run_hook.sh" "${HOOK}" "${walk_from}" 60
     WORKING_DIRECTORY "${working}/${START}" TIMEOUT 120
     RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors)

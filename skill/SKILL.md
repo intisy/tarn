@@ -1,6 +1,6 @@
 ---
 name: tarn
-description: Read and write docs under the tarn standard. Use when a repo or org has a docs/VERSION or a root VERSION reading "tarn <n>", when asked where a doc belongs, or when tarn-check reports refusals.
+description: Read and write docs under the tarn standard. Use when a repo or org has a docs/VERSION or a root VERSION reading "tarn <n>", when asked where a doc belongs, or when tarn check reports refusals.
 ---
 
 # Docs under the tarn standard
@@ -38,6 +38,6 @@ A file whose kind has no definition is not allowed in a docs tree.
 
 ## Checking
 
-Build `tarn-check` from `intisy/tarn` (`cmake -S . -B build && cmake --build build`) and run it on the repo root; the
+Build `tarn` from `intisy/tarn` (`cmake -S . -B build && cmake --build build`) and run `tarn check` on the repo root; the
 usage it prints on a bad argument lists its options, and the definitions describe what each rule it reports means. Each line reads `refused|warned <path>:<line> <rule> <text>`; fix every
 `refused` before finishing.
