@@ -182,6 +182,21 @@ static int delete_repo_rows(tarn_store *store, const char *table, const char *re
     return deleted;
 }
 
+int tarn_store_file_forget(tarn_store *store, const char *repo, const char *role, const char *file) {
+    size_t index;
+    for (index = 0; tarn_file_tables[index] != NULL; index++) {
+        const char *table = tarn_file_tables[index];
+        char *statement = sqlite3_mprintf("DELETE FROM \"%w\" WHERE repo = %Q AND role = %Q AND %s = %Q", table, repo,
+                                          role, strcmp(table, "file") == 0 ? "path" : "file", file);
+        int deleted = tarn_store_execute(store, statement);
+        sqlite3_free(statement);
+        if (deleted != 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
 int tarn_store_repo_forget(tarn_store *store, const char *repo) {
     size_t index;
     for (index = 0; tarn_repo_tables[index] != NULL; index++) {

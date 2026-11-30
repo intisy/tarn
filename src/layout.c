@@ -2,9 +2,9 @@
 
 #include "config.h"
 #include "directory.h"
+#include "git_log.h"
 #include "memory.h"
 #include "path.h"
-#include "process.h"
 #include "text.h"
 
 #include <ctype.h>
@@ -328,29 +328,6 @@ static char *remote_identity(const tarn_layout_node *node) {
     return identity;
 }
 
-/** The checkout's root commit (the least id when history has several), or NULL when git cannot name one. */
-static char *root_commit(const char *checkout) {
-    const char *arguments[] = {"git", "-C", checkout, "rev-list", "--max-parents=0", "HEAD", NULL};
-    process_output output;
-    char *least = NULL;
-    char *line;
-    char *next;
-    if (process_run(arguments, NULL, &output) != 0) {
-        process_output_free(&output);
-        return NULL;
-    }
-    for (line = output.data; *line != '\0'; line = next) {
-        size_t length = strcspn(line, "\r\n");
-        next = line + length + strspn(line + length, "\r\n");
-        if (length > 0 && (least == NULL || strncmp(line, least, length) < 0)) {
-            free(least);
-            least = memory_copy_bytes(line, length);
-        }
-    }
-    process_output_free(&output);
-    return least;
-}
-
 static void merge_into(tarn_layout *layout, size_t kept, size_t duplicate) {
     string_list_push(&layout->nodes[kept].locations, layout->nodes[duplicate].path);
     layout->nodes[duplicate].kind = LAYOUT_DROPPED;
@@ -374,12 +351,12 @@ static void merge_same_repos(layout_builder *builder) {
             }
             if (roots[index] == NULL) {
                 char *checkout = on_disk(builder, layout->nodes[index].path);
-                roots[index] = root_commit(checkout);
+                roots[index] = git_root_commit(checkout);
                 free(checkout);
             }
             if (roots[other] == NULL) {
                 char *checkout = on_disk(builder, layout->nodes[other].path);
-                roots[other] = root_commit(checkout);
+                roots[other] = git_root_commit(checkout);
                 free(checkout);
             }
             if (roots[index] != NULL && roots[other] != NULL && strcmp(roots[index], roots[other]) == 0) {

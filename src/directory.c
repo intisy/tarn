@@ -165,6 +165,24 @@ int directory_remove_file(const char *path) {
     return gone ? 0 : -1;
 }
 
+/** FILETIME counts 100-nanosecond intervals since 1601; the offset is the seconds from 1601 to 1970. */
+long long directory_modified_time(const char *path) {
+    wchar_t *wide = widen(path);
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    unsigned long long intervals;
+    int found;
+    if (wide == NULL) {
+        return 0;
+    }
+    found = GetFileAttributesExW(wide, GetFileExInfoStandard, &data) != 0;
+    free(wide);
+    if (!found) {
+        return 0;
+    }
+    intervals = ((unsigned long long)data.ftLastWriteTime.dwHighDateTime << 32) | data.ftLastWriteTime.dwLowDateTime;
+    return (long long)(intervals / 10000000ULL) - 11644473600LL;
+}
+
 int directory_is_file(const char *path) {
     wchar_t *wide = widen(path);
     DWORD attributes;
@@ -248,6 +266,11 @@ static FILE *open_replacing(const char *path) {
 
 int directory_remove_file(const char *path) {
     return remove(path) == 0 || !directory_is_file(path) ? 0 : -1;
+}
+
+long long directory_modified_time(const char *path) {
+    struct stat status;
+    return stat(path, &status) == 0 ? (long long)status.st_mtime : 0;
 }
 
 int directory_is_file(const char *path) {

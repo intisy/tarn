@@ -25,6 +25,8 @@ int tarn_store_repo_commit(tarn_store *store);
 int tarn_store_repo_abandon(tarn_store *store);
 /** Deletes every row the repo owns, its facts included; called inside the repo's transaction. */
 int tarn_store_repo_forget(tarn_store *store, const char *repo);
+/** Deletes every row read from one file of a repo at one role, so the file can be read again or is gone. */
+int tarn_store_file_forget(tarn_store *store, const char *repo, const char *role, const char *file);
 
 /** Runs one statement without results; returns 0 when it succeeded. */
 int tarn_store_execute(tarn_store *store, const char *statement);
