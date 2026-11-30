@@ -23,12 +23,20 @@ endif()
 
 add_library(tarn_objects OBJECT
     src/adopt.c
+    src/answer.c
     src/boundary.c
     src/branches.c
     src/check.c
     src/command.c
     src/command_adopt.c
+    src/command_ask.c
     src/command_check.c
+    src/command_gaps.c
+    src/command_index.c
+    src/command_map.c
+    src/command_open.c
+    src/command_query.c
+    src/command_show.c
     src/config.c
     src/directory.c
     src/drift.c
@@ -46,8 +54,11 @@ add_library(tarn_objects OBJECT
     src/memory.c
     src/org_repos.c
     src/path.c
+    src/pattern.c
     src/places.c
     src/process.c
+    src/rank.c
+    src/reading.c
     src/readme.c
     src/records.c
     src/remote.c
@@ -58,6 +69,7 @@ add_library(tarn_objects OBJECT
     src/snapshot.c
     src/store.c
     src/string_list.c
+    src/target.c
     src/text.c
     src/walk.c
     src/written.c)

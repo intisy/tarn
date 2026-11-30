@@ -98,6 +98,75 @@ foreach(case IN ITEMS descent-doc-sections-are-current records-and-archives-are-
     set_tests_properties(written/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()
 
+set(TARN_ANSWER_ROOT ${CMAKE_CURRENT_BINARY_DIR}/answer-root)
+set(TARN_ANSWER_CACHE ${CMAKE_CURRENT_BINARY_DIR}/answer-index/cache)
+set(TARN_ANSWER_STATE ${CMAKE_CURRENT_BINARY_DIR}/answer-index/state)
+add_test(NAME prepare-answer-root
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DROOT=${TARN_ANSWER_ROOT} -DCACHE=${TARN_ANSWER_CACHE}
+        -DSTATE=${TARN_ANSWER_STATE} -P ${CMAKE_CURRENT_SOURCE_DIR}/make_answer_root.cmake)
+set_tests_properties(prepare-answer-root PROPERTIES FIXTURES_SETUP answer-root RESOURCE_LOCK answer-root)
+
+# tarn_expect_answer(<name> <exit code> <working folder under the root, or .> <argument> ...) compares with
+# answers/<name>.txt; STDERR compares standard error, FRESH copies the index first, PRE <arguments> runs before.
+function(tarn_expect_answer name expected working)
+    cmake_parse_arguments(PARSE_ARGV 3 option "STDERR;FRESH" "PRE" "")
+    list(JOIN option_UNPARSED_ARGUMENTS "|" arguments)
+    set(extra)
+    if(option_STDERR)
+        list(APPEND extra -DSTREAM=stderr)
+    endif()
+    if(option_FRESH)
+        list(APPEND extra -DFRESH=1 -DPRIVATE=${CMAKE_CURRENT_BINARY_DIR}/answer-private/${name})
+    endif()
+    if(option_PRE)
+        string(REPLACE " " "|" pre "${option_PRE}")
+        list(APPEND extra "-DPRE=${pre}")
+    endif()
+    add_test(NAME answer/${name}
+        COMMAND ${CMAKE_COMMAND}
+            -DPROGRAM=$<TARGET_FILE:tarn>
+            -DROOT=${TARN_ANSWER_ROOT}
+            -DINDEX_CACHE=${TARN_ANSWER_CACHE}
+            -DINDEX_STATE=${TARN_ANSWER_STATE}
+            -DWORKING=${TARN_ANSWER_ROOT}/${working}
+            -DARGUMENTS=${arguments}
+            -DEXPECTED=${expected}
+            -DANSWER=${CMAKE_CURRENT_SOURCE_DIR}/answers/${name}.txt
+            ${extra}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_answer.cmake)
+    set_tests_properties(answer/${name} PROPERTIES FIXTURES_REQUIRED answer-root RESOURCE_LOCK answer-root)
+endfunction()
+
+tarn_expect_answer(map-all 0 . map --all)
+tarn_expect_answer(map-scope-from-the-working-folder 0 acme/shared map)
+tarn_expect_answer(map-of-a-sub-org-by-its-name 0 . map beta)
+tarn_expect_answer(map-json 0 . map --all --json)
+tarn_expect_answer(show-org 0 . show acme)
+tarn_expect_answer(show-repo 0 . show acme/engine)
+tarn_expect_answer(show-folder 0 . show acme/engine/src)
+tarn_expect_answer(show-file 0 . show acme/docs/guide/timers.md)
+tarn_expect_answer(show-section 0 . show "acme/docs/guide/timers.md#timeouts")
+tarn_expect_answer(show-unknown-name 1 . show nothing-here STDERR)
+tarn_expect_answer(open-section 0 . open acme/docs/guide/timers.md:6)
+tarn_expect_answer(ask-prints-its-reading 0 . ask "how does the host drain the event queue" --all)
+tarn_expect_answer(ask-follows-an-faq-entry 0 . ask "how does the engine keep time without a clock" --all)
+tarn_expect_answer(ask-tasks-naming-a-repo 0 . ask "which tasks name the engine" --all)
+tarn_expect_answer(ask-shape-not-built 0 . ask "which files are we writing to" --all)
+tarn_expect_answer(ask-json 0 . ask "how does the host drain the event queue" --all --json)
+tarn_expect_answer(query-unknown-subject 0 . query "? names acme/engine" --all)
+tarn_expect_answer(query-chain 0 . query "acme contains* ?" --all)
+tarn_expect_answer(query-column-filter 0 . query "? names engine state=open" --all)
+tarn_expect_answer(query-glob 0 . query "acme/engine/* links-to ?" --all)
+tarn_expect_answer(query-refuses-an-unknown-kind 2 . query "acme contans ?" STDERR)
+tarn_expect_answer(query-refuses-a-filter-without-a-value 2 . query "? names engine state" STDERR)
+tarn_expect_answer(query-refuses-a-missing-object 2 . query "? names" STDERR)
+tarn_expect_answer(gaps-lists-an-unanswered-question 0 . gaps --all FRESH PRE "ask zzqx flibber --all")
+
+add_test(NAME answer/stale-remote-ref-and-fetch
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/answer/stale-ref
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_stale_ref.cmake)
+set_tests_properties(answer/stale-remote-ref-and-fetch PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
+
 add_executable(generate_test generate_test.c test_snapshot.c)
 target_link_libraries(generate_test PRIVATE tarn_objects)
 tarn_strict_warnings(generate_test)

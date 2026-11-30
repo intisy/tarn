@@ -1,0 +1,3 @@
+scope: repo acme/docs, 1 repo, branch development else default, 1 at local refs
+section  acme/docs/guide/timers.md:5  Timeouts  current
+  A timeout is a deadline the host checks when it drains the event queue.

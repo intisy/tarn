@@ -13,6 +13,8 @@ typedef struct {
     tarn_branch_mode branches;
     /** A folder tarn may write scratch files to, the cache place; `git cat-file --batch` reads its input from there. */
     const char *work_folder;
+    /** The key of the one repo to index, the others left as they are; NULL indexes every repo. */
+    const char *only_repo;
 } tarn_index_options;
 
 typedef struct {
@@ -25,7 +27,7 @@ typedef struct {
 /**
  * Indexes every repo of the layout, each in one transaction: a repo whose refs did not move since the last run is not
  * read again, and of one that moved only the files whose blob changed are. Repos the layout no longer holds are
- * forgotten. Returns 0, or -1 when the store refused a write.
+ * forgotten, unless options name one repo to index. Returns 0, or -1 when the store refused a write.
  */
 int tarn_index_root(tarn_store *store, const tarn_layout *layout, const tarn_index_options *options,
                     tarn_index_summary *summary);

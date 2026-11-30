@@ -43,6 +43,7 @@ static void index_fixture(written_fixture *made) {
     options.fetch = 0;
     options.branches = TARN_BRANCHES_REMOTE;
     options.work_folder = made->work;
+    options.only_repo = NULL;
     EXPECT_TRUE(tarn_layout_read(made->root, &layout) == 0);
     EXPECT_TRUE(tarn_index_root(made->store, &layout, &options, &summary) == 0);
     tarn_layout_free(&layout);

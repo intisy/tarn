@@ -1,0 +1,4 @@
+scope: repo acme/engine, 1 repo, branch development else default, 1 at local refs
+folder  acme/engine/src
+  explained by  acme/engine/docs/source/src/README.md
+    The engine sources, one file per part.

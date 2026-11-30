@@ -69,6 +69,7 @@ static tarn_index_options default_options(const fixture *made) {
     options.fetch = 0;
     options.branches = TARN_BRANCHES_REMOTE;
     options.work_folder = made->work;
+    options.only_repo = NULL;
     return options;
 }
 
