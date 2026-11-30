@@ -14,6 +14,13 @@ function(tarn_strict_warnings target)
     endif()
 endfunction()
 
+add_library(tarn_sqlite STATIC vendor/sqlite/sqlite3.c)
+target_include_directories(tarn_sqlite SYSTEM PUBLIC vendor/sqlite)
+target_compile_definitions(tarn_sqlite PRIVATE SQLITE_ENABLE_FTS5 SQLITE_THREADSAFE=0 SQLITE_OMIT_LOAD_EXTENSION)
+if(NOT WIN32)
+    target_link_libraries(tarn_sqlite PUBLIC m)
+endif()
+
 add_library(tarn_objects OBJECT
     src/adopt.c
     src/boundary.c
