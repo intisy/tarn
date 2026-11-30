@@ -429,6 +429,7 @@ if(TARN_BASH)
     tarn_expect_hook(walk-stops-with-a-trailing-slash no-standard 0 -DWALK_FROM=/no-such-tarn-folder/deeper/)
     tarn_expect_hook(walk-stops-on-a-relative-path no-standard 0 -DWALK_FROM=no-such-tarn-folder/deeper)
     tarn_expect_hook(indexes-the-working-repo-quietly no-standard 0 -DINDEXED=1)
+    set_tests_properties(hook/indexes-the-working-repo-quietly PROPERTIES RUN_SERIAL TRUE)
     tarn_expect_hook(prints-nothing-without-tarn-outside-a-tree no-standard 0
         -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/no-such-program)
     tarn_expect_hook(stops-an-index-past-five-seconds no-standard 0
