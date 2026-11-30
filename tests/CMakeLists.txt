@@ -51,6 +51,33 @@ tarn_test_case(store after-kill-old-facts-remain KEEP_WORK WORK ${CMAKE_CURRENT_
 set_tests_properties(store/killed-mid-repo PROPERTIES FIXTURES_SETUP killed-store)
 set_tests_properties(store/after-kill-old-facts-remain PROPERTIES FIXTURES_REQUIRED killed-store)
 
+set(TARN_ROOTS ${CMAKE_CURRENT_BINARY_DIR}/roots)
+if(DEFINED ENV{TMPDIR})
+    set(TARN_TEMPORARY $ENV{TMPDIR})
+elseif(DEFINED ENV{TEMP})
+    set(TARN_TEMPORARY $ENV{TEMP})
+else()
+    set(TARN_TEMPORARY /tmp)
+endif()
+file(TO_CMAKE_PATH "${TARN_TEMPORARY}" TARN_TEMPORARY)
+string(MD5 TARN_BUILD_DIGEST "${CMAKE_CURRENT_BINARY_DIR}")
+string(SUBSTRING "${TARN_BUILD_DIGEST}" 0 12 TARN_BUILD_DIGEST)
+set(TARN_OUTSIDE_ROOTS ${TARN_TEMPORARY}/tarn-roots-${TARN_BUILD_DIGEST})
+add_test(NAME prepare-roots
+    COMMAND ${CMAKE_COMMAND} -DDESTINATION=${TARN_ROOTS} -DOUTSIDE=${TARN_OUTSIDE_ROOTS}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/make_roots.cmake)
+set_tests_properties(prepare-roots PROPERTIES FIXTURES_SETUP roots RESOURCE_LOCK roots)
+
+add_executable(layout_test layout_test.c test_assert.c)
+target_link_libraries(layout_test PRIVATE tarn_objects)
+tarn_strict_warnings(layout_test)
+foreach(case IN ITEMS family-is-org sub-org-by-docs-tree sub-org-by-account-name group nested-checkout-skipped
+        dot-folder-skipped junction-not-followed root-of-repos no-remote account-differs same-repo-twice
+        superproject-is-org foreign-files-unread root-remembered root-found-walking-up)
+    tarn_test_case(layout ${case})
+    set_tests_properties(layout/${case} PROPERTIES FIXTURES_REQUIRED roots ENVIRONMENT "TARN_FIXTURE_ROOTS=${TARN_ROOTS};TARN_OUTSIDE_ROOTS=${TARN_OUTSIDE_ROOTS}")
+endforeach()
+
 add_executable(generate_test generate_test.c test_snapshot.c)
 target_link_libraries(generate_test PRIVATE tarn_objects)
 tarn_strict_warnings(generate_test)

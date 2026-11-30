@@ -20,8 +20,12 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [drift.h](../../../src/drift.h) - the three drift checks and the staleness window
 - [generate.c](../../../src/generate.c) - the marked blocks: finding them in a file, comparing them with the regenerated text, and rewriting the stale ones in place, byte for byte outside the block
 - [generate.h](../../../src/generate.h) - `generate_blocks`, the regeneration `check_tree` runs before the walk
+- [git_folder.c](../../../src/git_folder.c) - a checkout's git folders: `.git` read as a folder or as a `gitdir:` file, and the common folder a worktree's `commondir` names
+- [git_folder.h](../../../src/git_folder.h) - the own and common git folders of a checkout
 - [ignore.c](../../../src/ignore.c) - the source mirror's ignore list: the root `.gitignore` and the fixed folders
 - [ignore.h](../../../src/ignore.h) - the ignore patterns and the two questions asked of them
+- [layout.c](../../../src/layout.c) - the folder convention: every direct child of the root an org (a checkout there holding further checkouts, such as a superproject, is one too, with its own checkout among its repos), a grouping folder below one a sub-org by an org docs tree or by its name matching a repo's account and a group otherwise, folders leading to no checkout dropped, links and dot folders never followed, one repo with several locations when the remote and the root commit agree, and `account differs` against the owner's majority account; also the root: given and remembered, else found walking up
+- [layout.h](../../../src/layout.h) - the layout's nodes, the rule that made each, its description as lines, and the root's resolution
 - [links.c](../../../src/links.c) - the dead-link rule: every link resolved from its file, anchors dropped, case compared exactly
 - [links.h](../../../src/links.h) - the link check of one document
 - [main.c](../../../src/main.c) - the program's entry, which hands every argument to the dispatch
@@ -33,8 +37,12 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [path.h](../../../src/path.h) - the path helpers and the states of an exact lookup
 - [places.c](../../../src/places.c) - the cache and machine-state places by the S-51 rule under tarn's name, `TARN_CACHE` and `TARN_STATE` winning, and the process environment read as UTF-8 on Windows
 - [places.h](../../../src/places.h) - the places, the system they are computed for and the injected environment the tests give
+- [process.c](../../../src/process.c) - running a program found on `PATH` without a shell: its standard output collected, its input read from a file or empty, its errors discarded, by `CreateProcessW` with C-runtime quoting on Windows and `posix_spawnp` elsewhere
+- [process.h](../../../src/process.h) - the process runner and its output
 - [readme.c](../../../src/readme.c) - a README's form and its child lines, including the code-file lines of a `source/` README, skipping the lines of an `org-repos` block, which are not child lines, and warning a hand-written `to write`
 - [readme.h](../../../src/readme.h) - the children a README must list and where the README sits
+- [remote.c](../../../src/remote.c) - the remotes of a checkout read from its git config, and a remote URL (https, ssh, or `user@host:path`) split into host, account and name
+- [remote.h](../../../src/remote.h) - a remote, the remotes of a checkout and the primary one
 - [report.c](../../../src/report.c) - the report: its lines, their format, the warned lines alone, the exit code, and the one `prose-to-write` warning every module adds
 - [report.h](../../../src/report.h) - a finding and the report that holds them
 - [rules.c](../../../src/rules.c) - the kinds a descent folder may hold (the records list as `records.md` names it, refused in a public org tree), the code extensions (shared with the staleness check), and the size budget

@@ -32,13 +32,17 @@ add_library(tarn_objects OBJECT
     src/directory.c
     src/drift.c
     src/generate.c
+    src/git_folder.c
     src/ignore.c
+    src/layout.c
     src/links.c
     src/memory.c
     src/org_repos.c
     src/path.c
     src/places.c
+    src/process.c
     src/readme.c
+    src/remote.c
     src/report.c
     src/source_children.c
     src/rules.c
