@@ -79,13 +79,23 @@ foreach(case IN ITEMS family-is-org sub-org-by-docs-tree sub-org-by-account-name
 endforeach()
 
 set(TARN_GIT_IDENTITY "GIT_AUTHOR_NAME=tarn-test;GIT_AUTHOR_EMAIL=tarn-test@example.invalid;GIT_COMMITTER_NAME=tarn-test;GIT_COMMITTER_EMAIL=tarn-test@example.invalid")
-add_executable(indexer_test indexer_test.c test_assert.c)
+add_executable(indexer_test indexer_test.c test_assert.c test_git.c)
 target_link_libraries(indexer_test PRIVATE tarn_objects)
 tarn_strict_warnings(indexer_test)
 foreach(case IN ITEMS branch-choice without-a-remote local-commits-ahead branch-local second-run-reads-no-blob
         moved-ref-rereads-one-blob dirty-tree-recorded-not-indexed fetch-runs-git-fetch read-command-reindexes-moved-repo)
     tarn_test_case(indexer ${case})
     set_tests_properties(indexer/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
+endforeach()
+
+add_executable(written_test written_test.c test_assert.c test_git.c)
+target_link_libraries(written_test PRIVATE tarn_objects)
+tarn_strict_warnings(written_test)
+foreach(case IN ITEMS descent-doc-sections-are-current records-and-archives-are-kinded tasks-yield-state-and-names
+        faq-yields-targets-not-sections source-mirror-explains-its-folder purpose-is-the-first-sentence
+        org-tree-purpose-and-to-write content-md-is-not-read crlf-bom-and-non-ascii-read-as-plain)
+    tarn_test_case(written ${case})
+    set_tests_properties(written/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()
 
 add_executable(generate_test generate_test.c test_snapshot.c)

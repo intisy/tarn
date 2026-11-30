@@ -41,6 +41,8 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [links.c](../../../src/links.c) - the dead-link rule: every link resolved from its file, anchors dropped, case compared exactly
 - [links.h](../../../src/links.h) - the link check of one document
 - [main.c](../../../src/main.c) - the program's entry, which hands every argument to the dispatch
+- [markdown.c](../../../src/markdown.c) - Markdown split into sections by ATX heading outside fenced code, links resolved against the file's folder (URLs kept, anchors dropped), and the first paragraph of prose, comments and marker lines skipped
+- [markdown.h](../../../src/markdown.h) - a parsed document, its sections and links
 - [memory.c](../../../src/memory.c) - allocation that aborts instead of returning NULL
 - [memory.h](../../../src/memory.h) - the allocation helpers
 - [org_repos.c](../../../src/org_repos.c) - the lines of an `org-repos` block, built from the snapshot, with the text of each kept by name, and the form every such line must have
@@ -53,6 +55,8 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [process.h](../../../src/process.h) - the process runner and its output
 - [readme.c](../../../src/readme.c) - a README's form and its child lines, including the code-file lines of a `source/` README, skipping the lines of an `org-repos` block, which are not child lines, and warning a hand-written `to write`
 - [readme.h](../../../src/readme.h) - the children a README must list and where the README sits
+- [records.c](../../../src/records.c) - the records' rows: tasks in the heading form with a `- state:` line and in the table form with the `##` state above, decisions by their `(rev <n>)` line, and FAQ entries with the targets they link
+- [records.h](../../../src/records.h) - the task, decision and FAQ readers
 - [remote.c](../../../src/remote.c) - the remotes of a checkout read from its git config, and a remote URL (https, ssh, or `user@host:path`) split into host, account and name
 - [remote.h](../../../src/remote.h) - a remote, the remotes of a checkout and the primary one
 - [report.c](../../../src/report.c) - the report: its lines, their format, the warned lines alone, the exit code, and the one `prose-to-write` warning every module adds
@@ -73,4 +77,6 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [text.h](../../../src/text.h) - the text and Markdown helpers, and the `to write` placeholder
 - [walk.c](../../../src/walk.c) - the walk of the descent tree, the scan of the source tree, and the mirror between them
 - [walk.h](../../../src/walk.h) - the three walks `check_tree` runs, and the mirror lookup the generator reuses
+- [written.c](../../../src/written.c) - the written layer: a file's tarn kind by its path (archived, record, current, other), its sections into the full-text table, its links, the `explains` of a `docs/source/` README, the records by file name, `CONTENT.md` never read, and a README's purpose sentence
+- [written.h](../../../src/written.h) - a written source, the tarn kinds, indexing one file, a link row and the purpose sentence
 <!-- end generated -->
