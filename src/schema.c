@@ -17,6 +17,8 @@ const size_t tarn_fact_kind_count = sizeof tarn_fact_kinds / sizeof tarn_fact_ki
 const char *const tarn_repo_tables[] = {"repo", "location", "branch_read", "file", "section",
                                         "link", "task",     "decision",    "faq",  NULL};
 
+const char *const tarn_file_tables[] = {"file", "section", "link", "task", "decision", "faq", NULL};
+
 static const char fixed_tables[] =
     "CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);\n"
     "CREATE TABLE org(key TEXT PRIMARY KEY, name TEXT, kind TEXT, reason TEXT, parent TEXT);\n"
@@ -26,7 +28,8 @@ static const char fixed_tables[] =
     "CREATE TABLE location(repo TEXT, path TEXT, PRIMARY KEY(repo, path));\n"
     "CREATE TABLE branch_read(repo TEXT, role TEXT, branch TEXT, ref TEXT, commit_id TEXT, source TEXT,\n"
     "  ahead INTEGER DEFAULT 0, fetched_at INTEGER, PRIMARY KEY(repo, role));\n"
-    "CREATE TABLE file(repo TEXT, role TEXT, path TEXT, blob TEXT, tarn_kind TEXT, PRIMARY KEY(repo, role, path));\n"
+    "CREATE TABLE file(repo TEXT, role TEXT, path TEXT, blob TEXT, tarn_kind TEXT, first_line TEXT,\n"
+    "  PRIMARY KEY(repo, role, path));\n"
     "CREATE VIRTUAL TABLE section USING fts5(title, body, repo UNINDEXED, role UNINDEXED, file UNINDEXED,\n"
     "  line UNINDEXED, tarn_kind UNINDEXED, tokenize = 'porter unicode61');\n"
     "CREATE TABLE link(repo TEXT, role TEXT, file TEXT, line INTEGER, target TEXT, relation TEXT);\n"

@@ -5,6 +5,8 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [adopt.h](../../../src/adopt.h) - `adopt_tree`, its options and outcome, and the caller text the tests compare with
 - [boundary.c](../../../src/boundary.c) - the two snapshot rules: a public tree naming a private repo by any two adjacent segments of a path (in code too, and with a clone URL's `.git` dropped), and a GitHub link into a repo that does not follow tarn
 - [boundary.h](../../../src/boundary.h) - the snapshot check of one document
+- [branches.c](../../../src/branches.c) - the branches a repo is read at: development and default from the remote refs of the last fetch, else the local branch of that name, else HEAD, or every local branch with `--branch local`; the fetch time and the local commits ahead
+- [branches.h](../../../src/branches.h) - a branch choice, its roles and the two branch modes
 - [check.c](../../../src/check.c) - `check_tree`: the version files judged against the newest version, the tree kind, the checked repo's line in the snapshot, the order of the checks (blocks first, then the walk, then the drift checks), and the `snapshot-absent` warning
 - [check.h](../../../src/check.h) - `check_tree`, its options (the newest version to judge against among them, which tests set and the command line does not) and its results, the opening and closing of the context every check shares (and the opening adoption uses, before any version file exists), the question whether a version file already decides the tree's kind, and whether one is not a tarn version file at all
 - [command.c](../../../src/command.c) - the command table, the dispatch on the first argument (the command list and exit 2 for none or an unknown one), and the option and snapshot helpers the commands share
@@ -18,12 +20,22 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [directory.h](../../../src/directory.h) - a folder listing, sorted by byte order, with names exactly as stored
 - [drift.c](../../../src/drift.c) - the warnings a single push cannot see: an `org-repos` block missing a repo or naming one that left, an older declared version, and a `source/` doc whose folder has commits more than 14 days newer by author date, asked of git through the shell and skipped in a shallow clone
 - [drift.h](../../../src/drift.h) - the three drift checks and the staleness window
+- [freshen.c](../../../src/freshen.c) - the check every read command runs first: each known repo in scope has its refs read from its git folder, and one whose refs moved is indexed again
+- [freshen.h](../../../src/freshen.h) - the scope of repo keys and the freshening
 - [generate.c](../../../src/generate.c) - the marked blocks: finding them in a file, comparing them with the regenerated text, and rewriting the stale ones in place, byte for byte outside the block
 - [generate.h](../../../src/generate.h) - `generate_blocks`, the regeneration `check_tree` runs before the walk
+- [git_batch.c](../../../src/git_batch.c) - a commit's tree by one `git ls-tree -r -z` and its blobs by one `git cat-file --batch` whose input is a file, each blob handed on in the order git answers
+- [git_batch.h](../../../src/git_batch.h) - a tree's entries and the blob reader
 - [git_folder.c](../../../src/git_folder.c) - a checkout's git folders: `.git` read as a folder or as a `gitdir:` file, and the common folder a worktree's `commondir` names
 - [git_folder.h](../../../src/git_folder.h) - the own and common git folders of a checkout
+- [git_log.c](../../../src/git_log.c) - the questions only git can answer: the root commit, commits ahead, a fetch of every remote, and whether tracked files have uncommitted changes
+- [git_log.h](../../../src/git_log.h) - the git questions that start a process
+- [git_refs.c](../../../src/git_refs.c) - refs read from the git folders without a process: loose refs before `packed-refs`, symbolic refs followed, and the last fetch from the time of `FETCH_HEAD`
+- [git_refs.h](../../../src/git_refs.h) - resolving a ref, a symbolic ref's target and the last fetch time
 - [ignore.c](../../../src/ignore.c) - the source mirror's ignore list: the root `.gitignore` and the fixed folders
 - [ignore.h](../../../src/ignore.h) - the ignore patterns and the two questions asked of them
+- [indexer.c](../../../src/indexer.c) - indexing: the layout's orgs and repos stored, each repo in one transaction, a repo whose refs did not move left alone, of one that moved only the Markdown and version files whose blob changed read again (never under `vendor/`), files and roles gone forgotten, and whether its tree is dirty and which tarn version it follows
+- [indexer.h](../../../src/indexer.h) - the index options and summary, indexing a root and one known repo, and the key a node is stored under
 - [layout.c](../../../src/layout.c) - the folder convention: every direct child of the root an org (a checkout there holding further checkouts, such as a superproject, is one too, with its own checkout among its repos), a grouping folder below one a sub-org by an org docs tree or by its name matching a repo's account and a group otherwise, folders leading to no checkout dropped, links and dot folders never followed, one repo with several locations when the remote and the root commit agree, and `account differs` against the owner's majority account; also the root: given and remembered, else found walking up
 - [layout.h](../../../src/layout.h) - the layout's nodes, the rule that made each, its description as lines, and the root's resolution
 - [links.c](../../../src/links.c) - the dead-link rule: every link resolved from its file, anchors dropped, case compared exactly

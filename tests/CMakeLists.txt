@@ -78,6 +78,16 @@ foreach(case IN ITEMS family-is-org sub-org-by-docs-tree sub-org-by-account-name
     set_tests_properties(layout/${case} PROPERTIES FIXTURES_REQUIRED roots ENVIRONMENT "TARN_FIXTURE_ROOTS=${TARN_ROOTS};TARN_OUTSIDE_ROOTS=${TARN_OUTSIDE_ROOTS}")
 endforeach()
 
+set(TARN_GIT_IDENTITY "GIT_AUTHOR_NAME=tarn-test;GIT_AUTHOR_EMAIL=tarn-test@example.invalid;GIT_COMMITTER_NAME=tarn-test;GIT_COMMITTER_EMAIL=tarn-test@example.invalid")
+add_executable(indexer_test indexer_test.c test_assert.c)
+target_link_libraries(indexer_test PRIVATE tarn_objects)
+tarn_strict_warnings(indexer_test)
+foreach(case IN ITEMS branch-choice without-a-remote local-commits-ahead branch-local second-run-reads-no-blob
+        moved-ref-rereads-one-blob dirty-tree-recorded-not-indexed fetch-runs-git-fetch read-command-reindexes-moved-repo)
+    tarn_test_case(indexer ${case})
+    set_tests_properties(indexer/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
+endforeach()
+
 add_executable(generate_test generate_test.c test_snapshot.c)
 target_link_libraries(generate_test PRIVATE tarn_objects)
 tarn_strict_warnings(generate_test)

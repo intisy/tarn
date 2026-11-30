@@ -34,5 +34,7 @@ int directory_replace_file(const char *path, const char *content, size_t length)
 /** Removes a file; returns 0 when it is gone afterwards, whether or not it existed. */
 int directory_remove_file(const char *path);
 int directory_is_file(const char *path);
+/** The time a file was last written, in seconds since 1970, or 0 when it does not exist. */
+long long directory_modified_time(const char *path);
 
 #endif

@@ -24,6 +24,7 @@ endif()
 add_library(tarn_objects OBJECT
     src/adopt.c
     src/boundary.c
+    src/branches.c
     src/check.c
     src/command.c
     src/command_adopt.c
@@ -31,9 +32,14 @@ add_library(tarn_objects OBJECT
     src/config.c
     src/directory.c
     src/drift.c
+    src/freshen.c
     src/generate.c
+    src/git_batch.c
     src/git_folder.c
+    src/git_log.c
+    src/git_refs.c
     src/ignore.c
+    src/indexer.c
     src/layout.c
     src/links.c
     src/memory.c
