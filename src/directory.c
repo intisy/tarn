@@ -15,6 +15,8 @@
 #include <windows.h>
 #else
 #include <dirent.h>
+#include <errno.h>
+#include <unistd.h>
 #include <sys/stat.h>
 #endif
 
@@ -194,6 +196,19 @@ int directory_is_file(const char *path) {
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
+char *directory_working(void) {
+    DWORD length = GetCurrentDirectoryW(0, NULL);
+    wchar_t *wide;
+    char *narrowed;
+    if (length == 0) {
+        return NULL;
+    }
+    wide = memory_allocate((size_t)length * sizeof *wide);
+    narrowed = GetCurrentDirectoryW(length, wide) != 0 ? narrow(wide) : NULL;
+    free(wide);
+    return narrowed;
+}
+
 static FILE *open_new_file(const char *path) {
     wchar_t *wide = widen(path);
     FILE *file;
@@ -271,6 +286,21 @@ int directory_remove_file(const char *path) {
 long long directory_modified_time(const char *path) {
     struct stat status;
     return stat(path, &status) == 0 ? (long long)status.st_mtime : 0;
+}
+
+char *directory_working(void) {
+    size_t size = 256;
+    for (;;) {
+        char *buffer = memory_allocate(size);
+        if (getcwd(buffer, size) != NULL) {
+            return buffer;
+        }
+        free(buffer);
+        if (errno != ERANGE) {
+            return NULL;
+        }
+        size *= 2;
+    }
 }
 
 int directory_is_file(const char *path) {

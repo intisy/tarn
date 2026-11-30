@@ -1,0 +1,7 @@
+scope: all orgs, 5 repos, branch development else default, 5 at local refs
+acme  contains* (1 step)  acme/beta  kind=sub-org
+acme  contains* (1 step)  acme/docs  kind=repo
+acme  contains* (1 step)  acme/engine  kind=repo
+acme  contains* (1 step)  acme/shared  kind=group
+acme  contains* (2 steps)  acme/beta/tool  kind=repo
+acme  contains* (2 steps)  acme/shared/lib  kind=repo

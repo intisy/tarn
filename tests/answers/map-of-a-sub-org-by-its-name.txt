@@ -1,0 +1,4 @@
+scope: sub-org acme/beta and its sub-orgs, 1 repo, branch development else default, 1 at local refs
+org  acme  by family
+  sub-org  acme/beta  by account-name
+    repo  acme/beta/tool  (no purpose sentence)

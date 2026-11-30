@@ -516,9 +516,12 @@ int tarn_index_root(tarn_store *store, const tarn_layout *layout, const tarn_ind
     if (store_orgs(store, layout) != 0 || tarn_store_set_meta(store, "root", layout->root) != 0) {
         return -1;
     }
-    forget_repos_gone(store, layout);
+    if (options->only_repo == NULL) {
+        forget_repos_gone(store, layout);
+    }
     for (index = 0; index < layout->count; index++) {
         if (layout->nodes[index].kind == LAYOUT_REPO &&
+            (options->only_repo == NULL || strcmp(tarn_node_key(&layout->nodes[index]), options->only_repo) == 0) &&
             index_layout_repo(store, layout, &layout->nodes[index], options, summary) != 0) {
             return -1;
         }
