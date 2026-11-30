@@ -42,12 +42,14 @@ add_library(tarn_objects OBJECT
     src/indexer.c
     src/layout.c
     src/links.c
+    src/markdown.c
     src/memory.c
     src/org_repos.c
     src/path.c
     src/places.c
     src/process.c
     src/readme.c
+    src/records.c
     src/remote.c
     src/report.c
     src/source_children.c
@@ -57,7 +59,8 @@ add_library(tarn_objects OBJECT
     src/store.c
     src/string_list.c
     src/text.c
-    src/walk.c)
+    src/walk.c
+    src/written.c)
 target_include_directories(tarn_objects PUBLIC src)
 target_link_libraries(tarn_objects PUBLIC tarn_sqlite)
 tarn_strict_warnings(tarn_objects)

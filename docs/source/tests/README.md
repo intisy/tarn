@@ -19,6 +19,9 @@ The tests. Each folder under `tests/trees/` is one fixture: a whole mini repo wi
 - [store_test.c](../../../tests/store_test.c) - the places of every system from an injected environment, the overrides winning and a missing home refused, the remembered root, the store rebuilt on another schema and kept on its own, and a repo transaction abandoned or killed leaving the old rows
 - [test_assert.c](../../../tests/test_assert.c) - the failure count and the runner that picks a case by name
 - [test_assert.h](../../../tests/test_assert.h) - the expectations that count a failure without stopping a case, and the named case
+- [test_git.c](../../../tests/test_git.c) - the git helpers the index tests share: running git in a folder, writing a file and committing it
+- [test_git.h](../../../tests/test_git.h) - the shared git helpers
 - [test_snapshot.c](../../../tests/test_snapshot.c) - the path join and the snapshot loading both runners share
 - [test_snapshot.h](../../../tests/test_snapshot.h) - the two shared test helpers
+- [written_test.c](../../../tests/written_test.c) - indexes a one-repo fixture per case and proves descent sections current, records and archives kinded, tasks in both queue forms, FAQ entries as targets and never sections, the source mirror's `explains`, the purpose sentence of a repo tree and an org tree, `to write` as no purpose, `CONTENT.md` unread, and a CRLF, BOM and non-ASCII doc read like a plain one
 <!-- end generated -->

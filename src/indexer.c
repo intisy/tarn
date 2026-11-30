@@ -6,6 +6,7 @@
 #include "path.h"
 #include "schema.h"
 #include "text.h"
+#include "written.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -72,7 +73,7 @@ static int is_indexed_file(const char *path) {
     const char *name = path_base_name(path);
     size_t length = strlen(name);
     int markdown = length > 3 && text_equal_ignoring_case(name + length - 3, ".md");
-    return !is_vendored(path) && (markdown || strcmp(name, "VERSION") == 0);
+    return !is_vendored(path) && ((markdown && tarn_written_reads(path)) || strcmp(name, "VERSION") == 0);
 }
 
 static int compare_stored(const void *left, const void *right) {
@@ -138,16 +139,30 @@ static char *first_line_of(const char *content, size_t length) {
 
 static void store_file_row(repo_read *read, const git_tree_entry *entry, const char *content, size_t length) {
     sqlite3_stmt *statement = prepare(read->store, "INSERT OR REPLACE INTO file(repo, role, path, blob, tarn_kind, "
-                                                   "first_line) VALUES (?, ?, ?, ?, ?, ?)");
+                                                   "first_line, purpose) VALUES (?, ?, ?, ?, ?, ?, ?)");
     char *first_line = first_line_of(content, length);
+    int reads = tarn_written_reads(entry->path);
+    char *purpose = strcmp(path_base_name(entry->path), "README.md") == 0 ? tarn_written_purpose(content, length) : NULL;
     bind_text(statement, 1, read->repo);
     bind_text(statement, 2, read->choice->role);
     bind_text(statement, 3, entry->path);
     bind_text(statement, 4, entry->blob);
-    bind_text(statement, 5, NULL);
+    bind_text(statement, 5, reads ? tarn_written_kind(entry->path) : NULL);
     bind_text(statement, 6, first_line);
+    bind_text(statement, 7, purpose);
     finish(statement);
+    free(purpose);
     free(first_line);
+}
+
+static void index_written(repo_read *read, const git_tree_entry *entry, const char *content, size_t length) {
+    tarn_written_source source;
+    source.repo = read->repo;
+    source.role = read->choice->role;
+    source.path = entry->path;
+    source.content = content;
+    source.length = length;
+    tarn_written_index(read->store, &source);
 }
 
 static void read_blob(void *context, const char *blob, const char *content, size_t length) {
@@ -158,6 +173,7 @@ static void read_blob(void *context, const char *blob, const char *content, size
         const git_tree_entry *entry = read->changed[index];
         if (strcmp(entry->blob, blob) == 0) {
             store_file_row(read, entry, content, length);
+            index_written(read, entry, content, length);
         }
     }
 }
@@ -352,7 +368,10 @@ static void update_follows_and_dirty(tarn_store *store, const char *repo, const 
         store, "UPDATE repo SET dirty = ?2, indexed_at = ?3, follows_tarn = (SELECT substr(first_line, 6) FROM file "
                "WHERE file.repo = ?1 AND path IN ('docs/VERSION', 'VERSION') AND first_line GLOB 'tarn [0-9]*' "
                "AND first_line NOT GLOB 'tarn *[^0-9]*' ORDER BY role = 'development' DESC, path = 'docs/VERSION' "
-               "DESC LIMIT 1) WHERE key = ?1");
+               "DESC LIMIT 1), purpose = (SELECT purpose FROM file WHERE file.repo = ?1 AND (path = 'docs/README.md' "
+               "OR (path = 'README.md' AND EXISTS (SELECT 1 FROM file AS version WHERE version.repo = ?1 AND "
+               "version.role = file.role AND version.path = 'VERSION' AND version.first_line GLOB 'tarn [0-9]*'))) "
+               "ORDER BY role = 'development' DESC, path = 'docs/README.md' DESC LIMIT 1) WHERE key = ?1");
     int dirty = git_is_dirty(checkout);
     bind_text(statement, 1, repo);
     bind_number(statement, 2, dirty > 0);
