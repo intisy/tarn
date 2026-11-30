@@ -19,6 +19,11 @@ foreach(case IN LISTS TARN_CASES)
     set_tests_properties(check/${case} PROPERTIES FIXTURES_REQUIRED trees)
 endforeach()
 
+add_executable(store_smoke_test store_smoke_test.c)
+target_link_libraries(store_smoke_test PRIVATE tarn_sqlite)
+tarn_strict_warnings(store_smoke_test)
+add_test(NAME store/smoke COMMAND store_smoke_test)
+
 add_executable(generate_test generate_test.c test_snapshot.c)
 target_link_libraries(generate_test PRIVATE tarn_objects)
 tarn_strict_warnings(generate_test)
