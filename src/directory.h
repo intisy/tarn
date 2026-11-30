@@ -27,5 +27,12 @@ int directory_read_file(const char *path, char **content, size_t *length);
 int directory_make(const char *path);
 /** Creates a file that must not exist yet and writes content to it; returns 0 when all of it was written. */
 int directory_create_file(const char *path, const char *content, size_t length);
+/** Creates a folder and every missing parent; returns 0 when the folder exists afterwards. */
+int directory_make_all(const char *path);
+/** Writes content to a file, replacing whatever it held; returns 0 when all of it was written. */
+int directory_replace_file(const char *path, const char *content, size_t length);
+/** Removes a file; returns 0 when it is gone afterwards, whether or not it existed. */
+int directory_remove_file(const char *path);
+int directory_is_file(const char *path);
 
 #endif
