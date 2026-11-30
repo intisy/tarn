@@ -124,7 +124,7 @@ static const fixture_case fixture_cases[] = {
      "refused source:0 kind-not-allowed source/ is the source mirror of a repo docs tree, and an org docs tree has "
      "none\n" SNAPSHOT_ABSENT},
     {"generated-stale", 1,
-     "refused docs/source/src/README.md:3 generated-block-stale the block differs from the text tarn-check "
+     "refused docs/source/src/README.md:3 generated-block-stale the block differs from the text tarn "
      "generates, and --write rewrites it\n" SNAPSHOT_ABSENT},
     {"generated-current", 0,
      "warned docs/source/src/README.md:5 prose-to-write the text to write is a placeholder for a person to replace\n"
@@ -167,7 +167,7 @@ static const fixture_case fixture_cases[] = {
     {"org-repos-gone", 0,
      "warned README.md:4 org-names-gone-repo lists intisy/gone, which the snapshot does not list\n"},
     {"org-repos-reordered", 0,
-     "warned README.md:3 generated-block-stale the block differs from the text tarn-check generates, and --write "
+     "warned README.md:3 generated-block-stale the block differs from the text tarn generates, and --write "
      "rewrites it\n"},
     {"older-version", 0,
      "warned docs/VERSION:1 older-version declares tarn 1, and the newest is tarn 2, so the tree is pinned until it "

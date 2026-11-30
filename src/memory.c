@@ -6,7 +6,7 @@
 
 static void *require(void *block) {
     if (block == NULL) {
-        fputs("tarn-check: out of memory\n", stderr);
+        fputs("tarn: out of memory\n", stderr);
         abort();
     }
     return block;

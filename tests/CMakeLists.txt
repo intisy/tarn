@@ -2,7 +2,7 @@ set(TARN_TREES ${CMAKE_CURRENT_BINARY_DIR}/trees)
 set(TARN_SNAPSHOTS ${CMAKE_CURRENT_SOURCE_DIR}/snapshots)
 
 add_executable(check_test check_test.c test_snapshot.c)
-target_link_libraries(check_test PRIVATE tarn_check_objects)
+target_link_libraries(check_test PRIVATE tarn_objects)
 tarn_strict_warnings(check_test)
 
 add_test(NAME prepare-trees
@@ -20,7 +20,7 @@ foreach(case IN LISTS TARN_CASES)
 endforeach()
 
 add_executable(generate_test generate_test.c test_snapshot.c)
-target_link_libraries(generate_test PRIVATE tarn_check_objects)
+target_link_libraries(generate_test PRIVATE tarn_objects)
 tarn_strict_warnings(generate_test)
 
 set(TARN_WRITE_TREES ${CMAKE_CURRENT_BINARY_DIR}/write-trees)
@@ -42,46 +42,48 @@ function(tarn_expect_exit name expected)
     list(JOIN ARGN "|" arguments)
     add_test(NAME cli/${name}
         COMMAND ${CMAKE_COMMAND}
-            -DPROGRAM=$<TARGET_FILE:tarn-check>
+            -DPROGRAM=$<TARGET_FILE:tarn>
             -DARGUMENTS=${arguments}
             -DEXPECTED=${expected}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_exit.cmake)
     set_tests_properties(cli/${name} PROPERTIES FIXTURES_REQUIRED trees)
 endfunction()
 
-tarn_expect_exit(passes-a-clean-tree 0 ${TARN_TREES}/anchor-link)
-tarn_expect_exit(refuses-a-broken-tree 1 ${TARN_TREES}/missing-readme)
-tarn_expect_exit(refuses-an-unknown-option 2 --no-such-option)
-tarn_expect_exit(refuses-a-missing-root 2 ${TARN_TREES}/no-such-tree)
-tarn_expect_exit(refuses-a-public-tree-naming-a-private-repo 1
+tarn_expect_exit(passes-a-clean-tree 0 check ${TARN_TREES}/anchor-link)
+tarn_expect_exit(refuses-a-broken-tree 1 check ${TARN_TREES}/missing-readme)
+tarn_expect_exit(refuses-an-unknown-option 2 check --no-such-option)
+tarn_expect_exit(refuses-a-missing-root 2 check ${TARN_TREES}/no-such-tree)
+tarn_expect_exit(no-command 2)
+tarn_expect_exit(unknown-command 2 no-such-command)
+tarn_expect_exit(refuses-a-public-tree-naming-a-private-repo 1 check
     --snapshot ${TARN_SNAPSHOTS}/intisy.snapshot --repository intisy/public ${TARN_TREES}/boundary-public-names-private)
-tarn_expect_exit(reads-a-crlf-snapshot-with-a-bom 0
+tarn_expect_exit(reads-a-crlf-snapshot-with-a-bom 0 check
     --snapshot ${TARN_SNAPSHOTS}/crlf-bom.snapshot --repository intisy/tarn ${TARN_TREES}/anchor-link)
-tarn_expect_exit(refuses-a-snapshot-without-a-repository 2
+tarn_expect_exit(refuses-a-snapshot-without-a-repository 2 check
     --snapshot ${TARN_SNAPSHOTS}/intisy.snapshot ${TARN_TREES}/anchor-link)
-tarn_expect_exit(refuses-a-repository-without-a-snapshot 2 --repository intisy/tarn ${TARN_TREES}/anchor-link)
-tarn_expect_exit(refuses-a-repository-the-snapshot-lacks 2
+tarn_expect_exit(refuses-a-repository-without-a-snapshot 2 check --repository intisy/tarn ${TARN_TREES}/anchor-link)
+tarn_expect_exit(refuses-a-repository-the-snapshot-lacks 2 check
     --snapshot ${TARN_SNAPSHOTS}/intisy.snapshot --repository intisy/nobody ${TARN_TREES}/anchor-link)
-tarn_expect_exit(refuses-a-malformed-snapshot 2
+tarn_expect_exit(refuses-a-malformed-snapshot 2 check
     --snapshot ${TARN_SNAPSHOTS}/malformed.snapshot --repository intisy/tarn ${TARN_TREES}/anchor-link)
-tarn_expect_exit(refuses-a-snapshot-with-a-blank-line 2
+tarn_expect_exit(refuses-a-snapshot-with-a-blank-line 2 check
     --snapshot ${TARN_SNAPSHOTS}/blank-line.snapshot --repository intisy/tarn ${TARN_TREES}/anchor-link)
-tarn_expect_exit(refuses-a-snapshot-with-a-trailing-space 2
+tarn_expect_exit(refuses-a-snapshot-with-a-trailing-space 2 check
     --snapshot ${TARN_SNAPSHOTS}/trailing-space.snapshot --repository intisy/tarn ${TARN_TREES}/anchor-link)
-tarn_expect_exit(refuses-a-snapshot-with-a-tab 2
+tarn_expect_exit(refuses-a-snapshot-with-a-tab 2 check
     --snapshot ${TARN_SNAPSHOTS}/tab.snapshot --repository intisy/tarn ${TARN_TREES}/anchor-link)
-tarn_expect_exit(refuses-a-snapshot-with-a-missing-word 2
+tarn_expect_exit(refuses-a-snapshot-with-a-missing-word 2 check
     --snapshot ${TARN_SNAPSHOTS}/missing-word.snapshot --repository intisy/tarn ${TARN_TREES}/anchor-link)
-tarn_expect_exit(refuses-a-snapshot-with-an-extra-word 2
+tarn_expect_exit(refuses-a-snapshot-with-an-extra-word 2 check
     --snapshot ${TARN_SNAPSHOTS}/extra-word.snapshot --repository intisy/tarn ${TARN_TREES}/anchor-link)
-tarn_expect_exit(refuses-a-snapshot-listing-a-repo-twice 2
+tarn_expect_exit(refuses-a-snapshot-listing-a-repo-twice 2 check
     --snapshot ${TARN_SNAPSHOTS}/duplicate.snapshot --repository intisy/tarn ${TARN_TREES}/anchor-link)
-tarn_expect_exit(refuses-a-missing-snapshot 2
+tarn_expect_exit(refuses-a-missing-snapshot 2 check
     --snapshot ${TARN_SNAPSHOTS}/no-such.snapshot --repository intisy/tarn ${TARN_TREES}/anchor-link)
 
 add_test(NAME cli/write
     COMMAND ${CMAKE_COMMAND}
-        -DPROGRAM=$<TARGET_FILE:tarn-check>
+        -DPROGRAM=$<TARGET_FILE:tarn>
         -DTREE=${TARN_WRITE_TREES}/write-source-children
         -DWORKING=${CMAKE_CURRENT_BINARY_DIR}/cli-write
         -DFILE=docs/source/src/README.md
@@ -89,12 +91,12 @@ add_test(NAME cli/write
 set_tests_properties(cli/write PROPERTIES FIXTURES_REQUIRED write-trees RESOURCE_LOCK write-trees)
 
 add_test(NAME self
-    COMMAND tarn-check --snapshot ${TARN_SNAPSHOTS}/self.snapshot --repository intisy/tarn ${PROJECT_SOURCE_DIR})
+    COMMAND tarn check --snapshot ${TARN_SNAPSHOTS}/self.snapshot --repository intisy/tarn ${PROJECT_SOURCE_DIR})
 
 add_test(NAME cli/warn-only-prints-every-finding-and-exits-zero
     COMMAND ${CMAKE_COMMAND}
-        -DPROGRAM=$<TARGET_FILE:tarn-check>
-        -DARGUMENTS=--warn-only|${TARN_TREES}/missing-readme
+        -DPROGRAM=$<TARGET_FILE:tarn>
+        -DARGUMENTS=check|--warn-only|${TARN_TREES}/missing-readme
         -DEXPECTED=0
         "-DHAS=^refused docs/guide:0 missing-readme "
         "-DHAS_ALSO=warned \\.:0 snapshot-absent "
@@ -122,8 +124,8 @@ else()
 endif()
 add_test(NAME cli/staleness-trims-a-trailing-separator
     COMMAND ${CMAKE_COMMAND}
-        -DPROGRAM=$<TARGET_FILE:tarn-check>
-        -DARGUMENTS=${TARN_STALE_TREE}
+        -DPROGRAM=$<TARGET_FILE:tarn>
+        -DARGUMENTS=check|${TARN_STALE_TREE}
         -DEXPECTED=0
         "-DHAS=warned docs/source/src:0 source-doc-stale src has commits 20 days"
         -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_exit.cmake)
@@ -134,8 +136,8 @@ function(tarn_expect_git_calls name calls tree)
     set(git_log ${CMAKE_CURRENT_BINARY_DIR}/${name}.git-log)
     add_test(NAME cli/${name}
         COMMAND ${CMAKE_COMMAND}
-            -DPROGRAM=$<TARGET_FILE:tarn-check>
-            "-DARGUMENTS=${ARGN}|${TARN_TREES}/${tree}"
+            -DPROGRAM=$<TARGET_FILE:tarn>
+            "-DARGUMENTS=check|${ARGN}|${TARN_TREES}/${tree}"
             -DEXPECTED=0
             -DGIT_LOG=${git_log}
             -DGIT_CALLS=${calls}
@@ -149,7 +151,7 @@ tarn_expect_git_calls(quick-makes-no-git-call-on-a-shallow-tree none source-doc-
 tarn_expect_git_calls(without-quick-the-stub-sees-git-calls some source-doc-stale --warn-only)
 
 add_executable(adopt_test adopt_test.c test_snapshot.c)
-target_link_libraries(adopt_test PRIVATE tarn_check_objects)
+target_link_libraries(adopt_test PRIVATE tarn_objects)
 tarn_strict_warnings(adopt_test)
 
 set(TARN_ADOPT_TREES ${CMAKE_CURRENT_BINARY_DIR}/adopt-trees)
@@ -188,7 +190,7 @@ tarn_expect_exit(adopt-repo-refuses-an-org-docs-tree 1 adopt repo --standard-ref
 
 add_test(NAME cli/adopt-plans-without-writing
     COMMAND ${CMAKE_COMMAND}
-        -DPROGRAM=$<TARGET_FILE:tarn-check>
+        -DPROGRAM=$<TARGET_FILE:tarn>
         -DARGUMENTS=adopt|repo|--standard-ref|${TARN_STANDARD_REF}|${TARN_TREES}/anchor-link
         -DEXPECTED=0
         "-DHAS=^keep docs/VERSION\nkeep docs/README\\.md\nkeep docs/core/README\\.md\ncreate \\.github/workflows/docs\\.yml\n$"
@@ -197,7 +199,7 @@ set_tests_properties(cli/adopt-plans-without-writing PROPERTIES FIXTURES_REQUIRE
 
 add_test(NAME cli/adopt-writes
     COMMAND ${CMAKE_COMMAND}
-        -DPROGRAM=$<TARGET_FILE:tarn-check>
+        -DPROGRAM=$<TARGET_FILE:tarn>
         -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/adopt-trees/adopt-repo
         -DPREPARE=${CMAKE_CURRENT_SOURCE_DIR}/prepare_trees.cmake
         -DWORKING=${CMAKE_CURRENT_BINARY_DIR}/cli-adopt
@@ -208,7 +210,7 @@ function(tarn_expect_adopt_refusal name)
     list(JOIN ARGN "|" arguments)
     add_test(NAME cli/${name}
         COMMAND ${CMAKE_COMMAND}
-            -DPROGRAM=$<TARGET_FILE:tarn-check>
+            -DPROGRAM=$<TARGET_FILE:tarn>
             -DARGUMENTS=${arguments}
             -DEXPECTED=1
             -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_exit.cmake)
@@ -246,7 +248,7 @@ function(tarn_expect_hook name tree expected_lines)
         COMMAND ${CMAKE_COMMAND}
             -DBASH=${TARN_BASH}
             -DHOOK=${PROJECT_SOURCE_DIR}/hook/session-start.sh
-            -DCHECKER=$<TARGET_FILE:tarn-check>
+            -DPROGRAM=$<TARGET_FILE:tarn>
             -DTREE=${CMAKE_CURRENT_SOURCE_DIR}/hook-trees/${tree}
             -DEXPECTED_LINES=${expected_lines}
             ${ARGN}
@@ -265,10 +267,10 @@ if(TARN_BASH)
     tarn_expect_hook(prints-nothing-for-a-version-that-is-not-strict loose-version 0 -DSTART=guide)
     tarn_expect_hook(prints-nothing-without-the-standard no-standard 0)
     tarn_expect_hook(cuts-at-twenty-lines many-findings 21 -DUNLISTED=25 "-DHAS=^tarn: 5 more lines")
-    tarn_expect_hook(says-how-to-build-a-missing-checker missing-readme 1
-        -DCHECKER=${CMAKE_CURRENT_BINARY_DIR}/no-such-checker "-DHAS=build it from intisy/tarn")
-    tarn_expect_hook(says-how-to-build-a-checker-that-is-not-executable missing-readme 1
-        -DCHECKER=${CMAKE_CURRENT_SOURCE_DIR}/hook-trees/no-standard/README.md "-DHAS=build it from intisy/tarn")
+    tarn_expect_hook(says-how-to-build-a-missing-program missing-readme 1
+        -DPROGRAM=${CMAKE_CURRENT_BINARY_DIR}/no-such-program "-DHAS=build it from intisy/tarn")
+    tarn_expect_hook(says-how-to-build-a-program-that-is-not-executable missing-readme 1
+        -DPROGRAM=${CMAKE_CURRENT_SOURCE_DIR}/hook-trees/no-standard/README.md "-DHAS=build it from intisy/tarn")
     tarn_expect_hook(finds-a-tree-from-a-forward-slash-path missing-readme 1 -DSTART=docs/guide
         -DWALK_FROM=<working>/docs/guide "-DHAS=^refused docs/guide:0 missing-readme ")
     tarn_expect_hook(walk-stops-at-a-drive-letter no-standard 0 -DWALK_FROM=C:/no-such-tarn-folder/deeper)
