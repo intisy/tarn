@@ -1,7 +1,9 @@
 #!/bin/sh
-# A SessionStart hook: prints what the nearest docs tree is missing. It never fails a session, so it always exits 0.
+# A SessionStart hook: prints what the nearest docs tree is missing, then brings the index of the working directory's
+# repo up to date without a word. It never fails a session, so it always exits 0.
 
 line_limit=20
+index_limit_seconds=5
 carriage_return=$(printf '\r')
 
 is_docs_folder_of_a_repo() {
@@ -44,29 +46,49 @@ find_tree_root() {
     return 1
 }
 
-find_checker() {
-    if [ -n "$TARN_CHECK" ]; then
-        [ -x "$TARN_CHECK" ] && printf '%s\n' "$TARN_CHECK"
+find_program() {
+    if [ -n "$TARN_PROGRAM" ]; then
+        [ -x "$TARN_PROGRAM" ] && printf '%s\n' "$TARN_PROGRAM"
         return
     fi
-    command -v tarn-check 2>/dev/null
+    command -v tarn 2>/dev/null
 }
 
 print_findings() {
-    findings=$("$1" --quick "$2" 2>&1 | grep -v ' snapshot-absent ')
+    findings=$("$1" check --quick "$2" 2>&1 | grep -v ' snapshot-absent ')
     [ -z "$findings" ] && return
     printf '%s\n' "$findings" | head -n "$line_limit"
     total=$(printf '%s\n' "$findings" | wc -l | tr -d ' ')
     if [ "$total" -gt "$line_limit" ]; then
-        printf 'tarn: %s more lines, run tarn-check %s for all of them\n' "$((total - line_limit))" "$2"
+        printf 'tarn: %s more lines, run tarn check %s for all of them\n' "$((total - line_limit))" "$2"
     fi
 }
 
-tree_root=$(find_tree_root) || exit 0
-checker=$(find_checker)
-if [ -z "$checker" ]; then
-    echo "tarn: this tree follows the docs standard but tarn-check was not found; build it from intisy/tarn (cmake -S . -B build && cmake --build build) and put it on PATH or set TARN_CHECK"
-    exit 0
+# Exit 2 means the index is empty or knows no repo holding the folder, which is no failure of the index; a run
+# past the limit is stopped, and the next read command finishes it.
+index_working_repo() {
+    "$1" index --repo "$PWD" > /dev/null 2>&1 &
+    index_process=$!
+    deadline=$(($(date +%s) + index_limit_seconds))
+    while kill -0 "$index_process" 2>/dev/null; do
+        if [ "$(date +%s)" -ge "$deadline" ]; then
+            kill "$index_process" 2>/dev/null
+            break
+        fi
+        sleep 0.1
+    done
+    wait "$index_process" 2>/dev/null
+    [ $? -eq 1 ] && printf 'tarn: tarn index --repo %s failed; run it to see why\n' "$PWD"
+    return 0
+}
+
+program=$(find_program)
+if tree_root=$(find_tree_root); then
+    if [ -z "$program" ]; then
+        echo "tarn: this tree follows the docs standard but tarn was not found; build it from intisy/tarn (cmake -S . -B build && cmake --build build) and put it on PATH or set TARN_PROGRAM"
+        exit 0
+    fi
+    print_findings "$program" "$tree_root"
 fi
-print_findings "$checker" "$tree_root"
+[ -n "$program" ] && index_working_repo "$program"
 exit 0

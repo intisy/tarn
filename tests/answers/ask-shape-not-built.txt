@@ -1,0 +1,5 @@
+scope: all orgs, 5 repos, branch development else default, 5 at local refs
+read as  files written  words files writing
+shape  files written  the fact kind writes-file is not built yet
+section  1  acme/beta/tool/docs/README.md:1  docs/README.md  current
+section  2  acme/engine/docs/source/src/README.md:1  docs/source/src/README.md  current

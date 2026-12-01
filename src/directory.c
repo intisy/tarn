@@ -15,6 +15,8 @@
 #include <windows.h>
 #else
 #include <dirent.h>
+#include <errno.h>
+#include <unistd.h>
 #include <sys/stat.h>
 #endif
 
@@ -143,6 +145,70 @@ int directory_make(const char *path) {
     return made ? 0 : -1;
 }
 
+static FILE *open_replacing(const char *path) {
+    wchar_t *wide = widen(path);
+    FILE *file;
+    if (wide == NULL) {
+        return NULL;
+    }
+    file = _wfopen(wide, L"wb");
+    free(wide);
+    return file;
+}
+
+int directory_remove_file(const char *path) {
+    wchar_t *wide = widen(path);
+    int gone;
+    if (wide == NULL) {
+        return -1;
+    }
+    gone = DeleteFileW(wide) != 0 || GetLastError() == ERROR_FILE_NOT_FOUND;
+    free(wide);
+    return gone ? 0 : -1;
+}
+
+/** FILETIME counts 100-nanosecond intervals since 1601; the offset is the seconds from 1601 to 1970. */
+long long directory_modified_time(const char *path) {
+    wchar_t *wide = widen(path);
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    unsigned long long intervals;
+    int found;
+    if (wide == NULL) {
+        return 0;
+    }
+    found = GetFileAttributesExW(wide, GetFileExInfoStandard, &data) != 0;
+    free(wide);
+    if (!found) {
+        return 0;
+    }
+    intervals = ((unsigned long long)data.ftLastWriteTime.dwHighDateTime << 32) | data.ftLastWriteTime.dwLowDateTime;
+    return (long long)(intervals / 10000000ULL) - 11644473600LL;
+}
+
+int directory_is_file(const char *path) {
+    wchar_t *wide = widen(path);
+    DWORD attributes;
+    if (wide == NULL) {
+        return 0;
+    }
+    attributes = GetFileAttributesW(wide);
+    free(wide);
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+char *directory_working(void) {
+    DWORD length = GetCurrentDirectoryW(0, NULL);
+    wchar_t *wide;
+    char *narrowed;
+    if (length == 0) {
+        return NULL;
+    }
+    wide = memory_allocate((size_t)length * sizeof *wide);
+    narrowed = GetCurrentDirectoryW(length, wide) != 0 ? narrow(wide) : NULL;
+    free(wide);
+    return narrowed;
+}
+
 static FILE *open_new_file(const char *path) {
     wchar_t *wide = widen(path);
     FILE *file;
@@ -209,6 +275,39 @@ static FILE *open_new_file(const char *path) {
     return fopen(path, "wbx");
 }
 
+static FILE *open_replacing(const char *path) {
+    return fopen(path, "wb");
+}
+
+int directory_remove_file(const char *path) {
+    return remove(path) == 0 || !directory_is_file(path) ? 0 : -1;
+}
+
+long long directory_modified_time(const char *path) {
+    struct stat status;
+    return stat(path, &status) == 0 ? (long long)status.st_mtime : 0;
+}
+
+char *directory_working(void) {
+    size_t size = 256;
+    for (;;) {
+        char *buffer = memory_allocate(size);
+        if (getcwd(buffer, size) != NULL) {
+            return buffer;
+        }
+        free(buffer);
+        if (errno != ERANGE) {
+            return NULL;
+        }
+        size *= 2;
+    }
+}
+
+int directory_is_file(const char *path) {
+    struct stat status;
+    return stat(path, &status) == 0 && !S_ISDIR(status.st_mode);
+}
+
 #endif
 
 void directory_listing_free(directory_listing *listing) {
@@ -261,8 +360,7 @@ int directory_read_file(const char *path, char **content, size_t *length) {
     return 0;
 }
 
-int directory_create_file(const char *path, const char *content, size_t length) {
-    FILE *file = open_new_file(path);
+static int write_all(FILE *file, const char *content, size_t length) {
     int written;
     if (file == NULL) {
         return -1;
@@ -272,4 +370,38 @@ int directory_create_file(const char *path, const char *content, size_t length) 
         written = 0;
     }
     return written ? 0 : -1;
+}
+
+int directory_create_file(const char *path, const char *content, size_t length) {
+    return write_all(open_new_file(path), content, length);
+}
+
+int directory_replace_file(const char *path, const char *content, size_t length) {
+    return write_all(open_replacing(path), content, length);
+}
+
+static int is_separator(char character) {
+    return character == '/' || character == '\\';
+}
+
+int directory_make_all(const char *path) {
+    char *partial = memory_copy_string(path);
+    size_t index;
+    int made;
+    for (index = 1; partial[index] != '\0'; index++) {
+        if (is_separator(partial[index]) && !is_separator(partial[index - 1]) && partial[index - 1] != ':') {
+            char kept = partial[index];
+            partial[index] = '\0';
+            if (!directory_is_directory(partial)) {
+                directory_make(partial);
+            }
+            partial[index] = kept;
+        }
+    }
+    if (!directory_is_directory(partial)) {
+        directory_make(partial);
+    }
+    made = directory_is_directory(partial);
+    free(partial);
+    return made ? 0 : -1;
 }

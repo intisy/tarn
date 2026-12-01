@@ -1,0 +1,3 @@
+tarn: the pattern is malformed at column 6: no such kind; the kinds are: contains, remote, links-to, explains, answers, names, holds-task-state
+  acme contans ?
+       ^

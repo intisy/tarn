@@ -1,0 +1,8 @@
+scope: org acme and its sub-orgs, 4 repos, branch development else default, 4 at local refs
+org  acme  by family
+  sub-org  acme/beta  by account-name
+    repo  acme/beta/tool  (no purpose sentence)
+  repo  acme/docs  The acme org.  follows tarn 1
+  repo  acme/engine  The acme engine, written in C.  follows tarn 1  1 open task
+  group  acme/shared  by group
+    repo  acme/shared/lib  Shared helpers for the engine.  1 open task

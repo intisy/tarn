@@ -1,0 +1,65 @@
+# Runs `tarn <ARGUMENTS>` in WORKING against the fixture index in INDEX_CACHE and INDEX_STATE and compares what it printed on
+# STREAM (stdout, or stderr) with the golden file ANSWER, after writing the fixture root as <root>, every commit id as
+# <commit> and every day as <date>. EXPECTED is the exit code. PRE runs one command first, and FRESH gives the case its
+# own copy of the index, for a case that writes to it. With TARN_WRITE_ANSWERS set, the golden file is written instead.
+
+if(FRESH)
+    set(private "${PRIVATE}")
+    file(REMOVE_RECURSE "${private}")
+    file(MAKE_DIRECTORY "${private}")
+    file(COPY "${INDEX_CACHE}" DESTINATION "${private}")
+    file(COPY "${INDEX_STATE}" DESTINATION "${private}")
+    get_filename_component(cache_name "${INDEX_CACHE}" NAME)
+    get_filename_component(state_name "${INDEX_STATE}" NAME)
+    set(INDEX_CACHE "${private}/${cache_name}")
+    set(INDEX_STATE "${private}/${state_name}")
+endif()
+
+function(run_tarn argument_text result_variable output_variable errors_variable)
+    string(REPLACE "|" ";" arguments "${argument_text}")
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env "TARN_CACHE=${INDEX_CACHE}" "TARN_STATE=${INDEX_STATE}" "${PROGRAM}"
+            ${arguments}
+        WORKING_DIRECTORY "${WORKING}" RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors)
+    set(${result_variable} "${result}" PARENT_SCOPE)
+    set(${output_variable} "${output}" PARENT_SCOPE)
+    set(${errors_variable} "${errors}" PARENT_SCOPE)
+endfunction()
+
+if(DEFINED PRE)
+    run_tarn("${PRE}" result output errors)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "tarn ${PRE} exited ${result}\n${output}${errors}")
+    endif()
+endif()
+
+run_tarn("${ARGUMENTS}" result output errors)
+if(NOT "${result}" STREQUAL "${EXPECTED}")
+    message(FATAL_ERROR "tarn ${ARGUMENTS} exited ${result}, expected ${EXPECTED}\n${output}${errors}")
+endif()
+if(STREAM STREQUAL "stderr")
+    set(printed "${errors}")
+else()
+    set(printed "${output}")
+endif()
+
+set(hex "[0-9a-f]")
+set(seven "${hex}${hex}${hex}${hex}${hex}${hex}${hex}")
+set(forty "${seven}${seven}${seven}${seven}${seven}${hex}${hex}${hex}${hex}${hex}")
+string(REPLACE "\r\n" "\n" printed "${printed}")
+string(REPLACE "${ROOT}" "<root>" printed "${printed}")
+string(REGEX REPLACE "(^|[^0-9a-zA-Z])${forty}([^0-9a-zA-Z]|$)" "\\1<commit>\\2" printed "${printed}")
+string(REGEX REPLACE "(^|[^0-9a-zA-Z])${seven}([^0-9a-zA-Z]|$)" "\\1<commit>\\2" printed "${printed}")
+string(REGEX REPLACE "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]" "<date>" printed "${printed}")
+
+if(DEFINED ENV{TARN_WRITE_ANSWERS})
+    file(WRITE "${ANSWER}" "${printed}")
+    return()
+endif()
+if(NOT EXISTS "${ANSWER}")
+    message(FATAL_ERROR "no golden answer ${ANSWER}; tarn ${ARGUMENTS} printed:\n${printed}")
+endif()
+file(READ "${ANSWER}" expected)
+string(REPLACE "\r\n" "\n" expected "${expected}")
+if(NOT printed STREQUAL expected)
+    message(FATAL_ERROR "tarn ${ARGUMENTS} printed:\n${printed}\nexpected (${ANSWER}):\n${expected}")
+endif()

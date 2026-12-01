@@ -20,7 +20,7 @@ typedef struct {
     const char *plan;
     /** Files compared byte for byte with their `.expected/` twin after the write. */
     const char *files[MOST_FILES];
-    /** The report tarn-check gives the adopted tree, refusing what a kept file leaves wrong. */
+    /** The report tarn check gives the adopted tree, refusing what a kept file leaves wrong. */
     const char *report;
     /** NULL, or the snapshot file and the repository both the adoption and the check run with. */
     const char *snapshot;

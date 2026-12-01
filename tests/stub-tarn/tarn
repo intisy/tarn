@@ -1,0 +1,4 @@
+#!/bin/sh
+# A tarn whose index never finishes, so the hook has to stop it; every other command succeeds silently.
+[ "$1" = index ] && exec sleep 60
+exit 0

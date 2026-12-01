@@ -1,0 +1,10 @@
+scope: repo acme/engine, 1 repo, branch development else default, 1 at local refs
+repo  acme/engine  org acme  follows tarn 1  main at <commit> (local branch)
+  purpose  The acme engine, written in C.
+  remote  https://github.com/acme/engine.git
+  doc  acme/engine/docs/README.md  engine
+  doc  acme/engine/docs/queue.md  Event queue
+  doc  acme/engine/docs/source/README.md  docs/source/README.md
+  doc  acme/engine/docs/source/src/README.md  docs/source/src/README.md
+  facts  no fact kind is built yet
+  task  AC-1  open  Make the engine fast  acme/docs/TASKS.md:5

@@ -1,6 +1,6 @@
 ---
 name: tarn
-description: Read and write docs under the tarn standard. Use when a repo or org has a docs/VERSION or a root VERSION reading "tarn <n>", when asked where a doc belongs, or when tarn-check reports refusals.
+description: Ask tarn about a project before reading its code, and read and write docs under the tarn standard. Use for any question about how a project under an indexed root is built or why, when a repo or org has a docs/VERSION or a root VERSION reading "tarn <n>", when asked where a doc belongs, or when tarn check reports refusals.
 ---
 
 # Docs under the tarn standard
@@ -14,6 +14,27 @@ to open. When a rule here and a definition seem to differ, the definition wins.
 Copy this `skill/` folder into your agent's skills directory under the skill's name, for Claude Code
 `~/.claude/skills/tarn/`, so the folder holds `SKILL.md`. Nothing else is needed; the checker is built separately (see
 Checking).
+
+## Asking before reading
+
+For a question about a project, ask `tarn` before opening any file:
+
+1. Run `tarn ask --json "<the question in its own words>"`. Its `scope` says which orgs and repos answered, at which
+   branch, and how old the last fetch is; carry that with every fact you use. Items of kind `task`, `purpose` and
+   `match` are facts: use them as given, with where they were read (`at`). Items of kind `section` are ranked docs;
+   read them in rank order and stop at the first that answers. A `shape` item saying a fact kind is not built means
+   there are no facts of that kind yet: say so rather than guess.
+2. Descend with `tarn show <name>`: every line ends in a name to show next (an org, a repo, a folder, a file, or
+   `<file>:<line>` for a section), and `tarn open <name>` prints the path to read.
+3. For exact structure use `tarn query '<subject> <kind>[*] <object> [<column>=<value> ...]'`; a pattern naming an
+   unknown kind is refused with the list of kinds.
+4. Open code only when the docs and facts stop, starting at any `computed at <file>:<line>` tarn names.
+5. When code answered what the docs did not say, propose the doc change in the repo that owns the answer, and add the
+   question to the project's FAQ where the global FAQ rule says to.
+
+The scope defaults to the org of the working directory; give `--all`, `--org <org>` or `--repo <repo>` for another.
+An empty index is built once with `tarn index --root <the folder holding the orgs>`, which is remembered; the session
+hook keeps the working repo's index current, and `tarn index --fetch` reads the remotes first.
 
 ## Reading
 
@@ -38,6 +59,6 @@ A file whose kind has no definition is not allowed in a docs tree.
 
 ## Checking
 
-Build `tarn-check` from `intisy/tarn` (`cmake -S . -B build && cmake --build build`) and run it on the repo root; the
+Build `tarn` from `intisy/tarn` (`cmake -S . -B build && cmake --build build`) and run `tarn check` on the repo root; the
 usage it prints on a bad argument lists its options, and the definitions describe what each rule it reports means. Each line reads `refused|warned <path>:<line> <rule> <text>`; fix every
 `refused` before finishing.
