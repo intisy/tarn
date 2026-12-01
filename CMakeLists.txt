@@ -64,6 +64,7 @@ add_library(tarn_objects OBJECT
     src/hosts.c
     src/ignore.c
     src/indexer.c
+    src/languages.c
     src/layout.c
     src/lexer.c
     src/links.c

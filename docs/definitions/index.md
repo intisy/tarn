@@ -43,12 +43,13 @@ kept where its folder puts it and marked `account differs`, and `show` on any fo
 1. One SQLite file, `index.sqlite`, in tarn's cache place: `%LOCALAPPDATA%\tarn\cache` on Windows,
    `~/Library/Caches/tarn` on macOS, `$XDG_CACHE_HOME/tarn`, else `~/.cache/tarn`, on Linux, with `TARN_CACHE`
    overriding. The remembered root is one line in `config` in the machine-state place by the same rule, with
-   `TARN_STATE` overriding. Deleting the index loses nothing; a store of another schema is deleted and built again.
+   `TARN_STATE` overriding. Deleting the index loses nothing; a store of another schema, or one written by readers
+   that yielded other rows from an unchanged file, is deleted and built again.
 2. Each repo is read at its development branch and its default branch from the remote refs of the last fetch, else
    from the local branch of that name, else `HEAD`; never from the working tree, which is only marked dirty. A read
    command reads the refs of the repos in scope first and indexes again those that moved, so an answer is never older
    than the local refs, and its first line states the scope, the branch and the fetch times. `tarn index --fetch`
-   fetches first.
+   fetches first, and names every repo whose fetch failed; that repo is read at the refs it had, never silently.
 3. A repo is written in one transaction, so an interrupted index leaves every repo fully old or fully new, and of a
    repo whose refs moved only the files whose blob changed are read again.
 4. Every fact carries its repo, branch, commit, file, line and the extractor that read it.

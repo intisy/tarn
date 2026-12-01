@@ -128,6 +128,29 @@ static void write_unread_text(const tarn_index_summary *summary) {
     }
 }
 
+static void write_fetches_failed_json(const tarn_index_summary *summary) {
+    size_t index;
+    fputs(", \"fetches_failed\": [", stdout);
+    for (index = 0; index < summary->fetches_failed.count; index++) {
+        fputs(index > 0 ? ", " : "", stdout);
+        answer_write_json_string(summary->fetches_failed.items[index], stdout);
+    }
+    fputs("]", stdout);
+}
+
+/** A fetch that failed is named, never silent: the repo was read at refs that may be old. */
+static void write_fetches_failed_text(const tarn_index_summary *summary) {
+    size_t index;
+    if (summary->fetches_failed.count == 0) {
+        return;
+    }
+    printf(", %zu %s failed, read at the refs they had:", summary->fetches_failed.count,
+           summary->fetches_failed.count == 1 ? "fetch" : "fetches");
+    for (index = 0; index < summary->fetches_failed.count; index++) {
+        printf("%s %s", index > 0 ? "," : "", summary->fetches_failed.items[index]);
+    }
+}
+
 static void write_summary(const index_command *parsed, const char *root, const tarn_index_summary *summary) {
     if (parsed->json) {
         fputs("{\"command\": \"index\", \"root\": ", stdout);
@@ -137,6 +160,7 @@ static void write_summary(const index_command *parsed, const char *root, const t
                summary->repos_read, summary->repos_unchanged, summary->repos_failed, summary->repos_empty,
                summary->repos_vendored, summary->blobs_read, summary->objects_unreadable);
         write_unread_json(summary);
+        write_fetches_failed_json(summary);
         fputs("}\n", stdout);
         return;
     }
@@ -148,6 +172,7 @@ static void write_summary(const index_command *parsed, const char *root, const t
                summary->objects_unreadable == 1 ? "object" : "objects");
     }
     write_unread_text(summary);
+    write_fetches_failed_text(summary);
     fputs("\n", stdout);
 }
 
@@ -172,6 +197,7 @@ static int index_root(const index_command *parsed, const tarn_place_paths *place
     result = tarn_index_root(store, &layout, &options, &summary) == 0 ? 0 : EXIT_REFUSED;
     if (result == 0) {
         write_summary(parsed, root, &summary);
+        tarn_index_summary_free(&summary);
     } else {
         fputs("tarn: the index refused a write\n", stderr);
     }
@@ -235,6 +261,7 @@ static int index_new_clone(const index_command *parsed, const tarn_place_paths *
         result = tarn_index_placed_repo(store, &layout, repo, &options, &summary) == 0 ? 0 : EXIT_REFUSED;
         if (result == 0) {
             write_summary(parsed, root, &summary);
+            tarn_index_summary_free(&summary);
         }
     }
     if (read) {
@@ -263,6 +290,7 @@ static int index_one_repo(const index_command *parsed, const tarn_place_paths *p
         result = tarn_index_known_repo(store, root, repo, &options, &summary) == 0 ? 0 : EXIT_REFUSED;
         if (result == 0) {
             write_summary(parsed, root, &summary);
+            tarn_index_summary_free(&summary);
         } else {
             fprintf(stderr, "tarn: %s could not be read\n", repo);
         }
