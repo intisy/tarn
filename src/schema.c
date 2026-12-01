@@ -24,7 +24,7 @@ static const char fixed_tables[] =
     "CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);\n"
     "CREATE TABLE org(key TEXT PRIMARY KEY, name TEXT, kind TEXT, reason TEXT, parent TEXT);\n"
     "CREATE TABLE repo(key TEXT PRIMARY KEY, name TEXT, org TEXT, parent TEXT, root_commit TEXT, host TEXT,\n"
-    "  account TEXT, remote_url TEXT, account_differs INTEGER DEFAULT 0, dirty INTEGER DEFAULT 0, follows_tarn TEXT,\n"
+    "  account TEXT, remote_name TEXT, remote_url TEXT, account_differs INTEGER DEFAULT 0, dirty INTEGER DEFAULT 0, follows_tarn TEXT,\n"
     "  purpose TEXT, indexed_at INTEGER, vendored INTEGER DEFAULT 0, empty INTEGER DEFAULT 0, index_time INTEGER);\n"
     "CREATE TABLE location(repo TEXT, path TEXT, PRIMARY KEY(repo, path));\n"
     "CREATE TABLE branch_read(repo TEXT, role TEXT, branch TEXT, ref TEXT, commit_id TEXT, source TEXT,\n"
@@ -53,7 +53,10 @@ static const char fixed_tables[] =
     "CREATE TABLE faq(repo TEXT, file TEXT, blob TEXT, line INTEGER, question TEXT, targets TEXT);\n"
     "CREATE INDEX faq_by_content ON faq(repo, file, blob);\n"
     "CREATE TABLE gap(asked_at INTEGER, question TEXT, scope TEXT);\n"
-    "CREATE TABLE content(id INTEGER PRIMARY KEY, repo TEXT, file TEXT, blob TEXT, UNIQUE(repo, file, blob));\n";
+    "CREATE TABLE content(id INTEGER PRIMARY KEY, repo TEXT, file TEXT, blob TEXT, UNIQUE(repo, file, blob));\n"
+    "CREATE TABLE host_listing(host TEXT, account TEXT, listed_at INTEGER, status TEXT, PRIMARY KEY(host, account));\n"
+    "CREATE TABLE host_repo(host TEXT, account TEXT, name TEXT, private INTEGER, archived INTEGER, default_branch TEXT,\n"
+    "  follows_tarn TEXT, purpose TEXT, PRIMARY KEY(host, account, name));\n";
 
 static const char common_fact_columns[] = "content INTEGER, line INTEGER, extractor TEXT";
 

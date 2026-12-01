@@ -32,5 +32,6 @@ int command_open_run(int argument_count, char **arguments);
 int command_ask_run(int argument_count, char **arguments);
 int command_query_run(int argument_count, char **arguments);
 int command_gaps_run(int argument_count, char **arguments);
+int command_hosts_run(int argument_count, char **arguments);
 
 #endif

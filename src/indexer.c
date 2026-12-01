@@ -600,9 +600,9 @@ static int store_repo_row(tarn_store *store, const tarn_layout *layout, const ta
     const tarn_remote *remote = tarn_remotes_primary(&node->remotes);
     sqlite3_stmt *statement =
         prepare(store, "INSERT INTO repo(key, name, org, parent, host, account, remote_url, account_differs, "
-                       "vendored) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT(key) DO UPDATE SET name = "
-                       "?2, org = ?3, parent = ?4, host = ?5, account = ?6, remote_url = ?7, account_differs = ?8, "
-                       "vendored = ?9");
+                       "vendored, remote_name) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(key) DO "
+                       "UPDATE SET name = ?2, org = ?3, parent = ?4, host = ?5, account = ?6, remote_url = ?7, "
+                       "account_differs = ?8, vendored = ?9, remote_name = ?10");
     bind_text(statement, 1, tarn_node_key(node));
     bind_text(statement, 2, node->name);
     bind_text(statement, 3, owner_key(layout, node->owner));
@@ -612,6 +612,7 @@ static int store_repo_row(tarn_store *store, const tarn_layout *layout, const ta
     bind_text(statement, 7, remote != NULL ? remote->url : NULL);
     bind_text(statement, 8, node->account_differs);
     bind_number(statement, 9, node->vendored);
+    bind_text(statement, 10, remote != NULL ? remote->repo_name : NULL);
     return finish(statement);
 }
 
