@@ -30,5 +30,7 @@ void process_output_free(process_output *out);
 long process_run_count(void);
 /** This process's own id, which names a folder no other running tarn picks. */
 long process_own_id(void);
+/** Whether a process of that id is running, one another user owns included. */
+int process_is_alive(long process_id);
 
 #endif

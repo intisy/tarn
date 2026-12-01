@@ -1,5 +1,6 @@
 #include "org_repos.h"
 
+#include "hosts.h"
 #include "memory.h"
 #include "snapshot.h"
 #include "text.h"
@@ -65,9 +66,34 @@ static int compare_repos(const void *left, const void *right) {
     return strcmp((*(const snapshot_repo *const *)left)->full_name, (*(const snapshot_repo *const *)right)->full_name);
 }
 
+/**
+ * The purpose as plain text in a Markdown line: no control character, and `<`, `[` and `]` escaped, so a sentence
+ * another repo wrote cannot open a tag or a link in this one.
+ */
+static char *plain_purpose(const char *purpose) {
+    char *stripped = memory_copy_string(purpose);
+    char *plain = memory_allocate(strlen(purpose) * 2 + 1);
+    size_t length = 0;
+    const char *scan;
+    hosts_strip_controls(stripped);
+    for (scan = stripped; *scan != '\0'; scan++) {
+        if (*scan == '<' || *scan == '[' || *scan == ']') {
+            plain[length++] = '\\';
+        }
+        plain[length++] = *scan;
+    }
+    plain[length] = '\0';
+    free(stripped);
+    return plain;
+}
+
 static char *format_line(const snapshot_repo *repo) {
     const char *marker = repo->follows ? "" : not_following;
-    const char *text = repo->purpose != NULL ? repo->purpose : no_purpose;
+    char *text = repo->purpose != NULL ? plain_purpose(repo->purpose) : memory_copy_string(no_purpose);
+    if (text[0] == '\0') {
+        free(text);
+        text = memory_copy_string(no_purpose);
+    }
     int length = snprintf(NULL, 0, "- [%s](%s%s) - %s%s", repo->full_name, github_url, repo->full_name, text, marker);
     char *line;
     if (length < 0) {
@@ -78,6 +104,7 @@ static char *format_line(const snapshot_repo *repo) {
                  marker) != length) {
         abort();
     }
+    free(text);
     return line;
 }
 

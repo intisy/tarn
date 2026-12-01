@@ -10,10 +10,10 @@
  */
 typedef struct check_index check_index;
 
-/** How a name stands in the identifier index at a commit. */
-typedef enum { NAME_ABSENT, NAME_REFERENCED, NAME_DECLARED } name_presence;
-
-/** Makes the folder and opens the index for the checkout; NULL when neither can be made. */
+/**
+ * Makes the folder, only its owner may enter, and opens the index for the checkout; NULL when neither can be made.
+ * Folders an earlier check left when its process died are removed first.
+ */
 check_index *check_index_open(const char *temporary_folder, const char *checkout);
 /** Closes the index and deletes its folder. */
 void check_index_close(check_index *index);
@@ -29,10 +29,7 @@ int check_index_has_path(check_index *index, const char *commit, const char *nam
  * identifier index answers for those names at that commit. Returns 0, or -1 when git cannot be asked.
  */
 int check_index_read_names(check_index *index, const char *commit, const string_list *names);
-/**
- * Whether a file of commit's tree posts name as an identifier, NAME_DECLARED when a header does; ask after
- * check_index_read_names covered the name.
- */
-name_presence check_index_name(check_index *index, const char *commit, const char *name);
+/** Whether a file of commit's tree posts name as an identifier; ask after check_index_read_names covered the name. */
+int check_index_holds_name(check_index *index, const char *commit, const char *name);
 
 #endif

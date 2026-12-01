@@ -17,6 +17,7 @@
 #define MOST_FOLDER_ATTEMPTS 100
 
 static const char repo_key[] = ".";
+static const char folder_prefix[] = "tarn-check-";
 
 struct check_index {
     char *folder;
@@ -54,9 +55,9 @@ static char *make_folder(const char *temporary_folder) {
     for (attempt = 0; attempt < MOST_FOLDER_ATTEMPTS; attempt++) {
         char name[64];
         char *folder;
-        snprintf(name, sizeof name, "tarn-check-%ld-%d", process_own_id(), attempt);
+        snprintf(name, sizeof name, "%s%ld-%d", folder_prefix, process_own_id(), attempt);
         folder = path_join(temporary_folder, name);
-        if (directory_make(folder) == 0) {
+        if (directory_make_private(folder) == 0) {
             return folder;
         }
         free(folder);
@@ -78,9 +79,47 @@ static void remove_folder(const char *folder) {
     directory_remove_folder(folder);
 }
 
+/** The process id a check folder's name `tarn-check-<pid>-<n>` carries, or 0 for any other name. */
+static long folder_process(const char *name) {
+    const char *scan = name + sizeof folder_prefix - 1;
+    long process_id = 0;
+    if (strncmp(name, folder_prefix, sizeof folder_prefix - 1) != 0 || *scan < '0' || *scan > '9') {
+        return 0;
+    }
+    while (*scan >= '0' && *scan <= '9' && process_id < 100000000L) {
+        process_id = process_id * 10 + (*scan++ - '0');
+    }
+    if (*scan++ != '-' || *scan < '0' || *scan > '9') {
+        return 0;
+    }
+    scan += strspn(scan, "0123456789");
+    return *scan == '\0' ? process_id : 0;
+}
+
+/** Removes the folders a check left when its process died before it could, which no running check still uses. */
+static void sweep_dead_folders(const char *temporary_folder) {
+    directory_listing listing;
+    size_t index;
+    if (directory_list(temporary_folder, &listing) != 0) {
+        return;
+    }
+    for (index = 0; index < listing.count; index++) {
+        long process_id = folder_process(listing.entries[index].name);
+        if (listing.entries[index].is_directory && process_id > 0 && process_id != process_own_id() &&
+            !process_is_alive(process_id)) {
+            char *folder = path_join(temporary_folder, listing.entries[index].name);
+            remove_folder(folder);
+            free(folder);
+        }
+    }
+    directory_listing_free(&listing);
+}
+
 check_index *check_index_open(const char *temporary_folder, const char *checkout) {
     check_index *index;
-    char *folder = make_folder(temporary_folder);
+    char *folder;
+    sweep_dead_folders(temporary_folder);
+    folder = make_folder(temporary_folder);
     char *store_path;
     if (folder == NULL) {
         return NULL;
@@ -363,21 +402,18 @@ int check_index_read_names(check_index *index, const char *commit, const string_
     return result;
 }
 
-name_presence check_index_name(check_index *index, const char *commit, const char *name) {
-    sqlite3_stmt *query = prepare(index, "SELECT max(CASE WHEN f.path GLOB '*.h' OR f.path GLOB '*.hh' OR f.path GLOB "
-                                         "'*.hpp' THEN 2 ELSE 1 END) FROM fact_references r JOIN file f ON f.repo = "
-                                         "r.repo AND f.path = r.file AND f.blob = r.blob WHERE f.repo = ?1 AND f.role "
-                                         "= ?2 AND r.identifier = ?3");
-    int presence = 0;
+int check_index_holds_name(check_index *index, const char *commit, const char *name) {
+    sqlite3_stmt *query = prepare(index, "SELECT 1 FROM fact_references r JOIN file f ON f.repo = r.repo AND f.path = "
+                                         "r.file AND f.blob = r.blob WHERE f.repo = ?1 AND f.role = ?2 AND "
+                                         "r.identifier = ?3 LIMIT 1");
+    int held;
     if (query == NULL) {
-        return NAME_ABSENT;
+        return 0;
     }
     sqlite3_bind_text(query, 1, repo_key, -1, SQLITE_STATIC);
     sqlite3_bind_text(query, 2, commit, -1, SQLITE_STATIC);
     sqlite3_bind_text(query, 3, name, -1, SQLITE_STATIC);
-    if (sqlite3_step(query) == SQLITE_ROW) {
-        presence = sqlite3_column_int(query, 0);
-    }
+    held = sqlite3_step(query) == SQLITE_ROW;
     sqlite3_finalize(query);
-    return presence == 2 ? NAME_DECLARED : presence == 1 ? NAME_REFERENCED : NAME_ABSENT;
+    return held;
 }

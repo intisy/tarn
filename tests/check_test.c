@@ -59,6 +59,7 @@ static const snapshot_case snapshot_cases[] = {
     {"boundary-archived", "archived.snapshot", "intisy/docs"},
     {"org-repos-archived", "archived.snapshot", "intisy/docs"},
     {"org-repos-hand-text", "intisy.snapshot", "intisy/docs"},
+    {"org-repos-purpose-escaped", "escaped.snapshot", "intisy/docs"},
 };
 
 static const fixture_case fixture_cases[] = {
@@ -85,6 +86,10 @@ static const fixture_case fixture_cases[] = {
      PURPOSE_MISSING("README.md") SNAPSHOT_ABSENT},
     {"section-duplicated", 0,
      "warned docs/timers.md:5 section-duplicated repeats 97% of the section at docs/clocks.md:5\n" SNAPSHOT_ABSENT},
+    {"org-repos-purpose-escaped", 0, ""},
+    {"section-duplicated-boundaries", 0,
+     "warned docs/above.md:5 section-duplicated repeats 40% of the section at docs/above.md:1\n"
+     "warned docs/long.md:5 section-duplicated repeats 100% of the section at docs/long.md:1\n" SNAPSHOT_ABSENT},
     {"org-repos-hand-text", 0,
      "warned README.md:3 generated-block-stale the block differs from the text tarn generates, and --write "
      "rewrites it\n"},

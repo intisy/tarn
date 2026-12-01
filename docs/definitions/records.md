@@ -22,3 +22,5 @@ The `records/` folder, and the records half of an org docs tree as a whole.
 5. A public org docs tree holds no records. Checked with a repos snapshot that marks the tree's own repo `public`,
    every record at its root is refused as `record-in-public-tree`. Without a snapshot its visibility is unknown, so
    records pass.
+6. A record is never rewritten. Where a plan or a spec is superseded, one line under its title says so and names the
+   replacement; that marker is the one permitted addition, and it never touches the body.

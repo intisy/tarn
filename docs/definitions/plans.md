@@ -12,6 +12,5 @@ The `plans/` folder: approved plans for building a spec.
 
 1. One file per plan, named `YYYY-MM-DD-topic.md`.
 2. A plan is approved before it turns into code.
-3. A record is never rewritten. Where a plan is superseded, one line under its title says so and names the replacement;
-   that marker is the one permitted addition, and it never touches the body.
+3. A plan is a record: never rewritten, superseded only by the marker of `records.md` rule 6.
 4. The descent tree never links to a plan as the place an answer lives.
