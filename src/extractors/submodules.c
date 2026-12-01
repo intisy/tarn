@@ -32,7 +32,7 @@ static char *trimmed(const char *text, size_t length) {
 static void emit_submodule(const tarn_source *source, const submodule *section, tarn_emit *emit) {
     const char *commit;
     char *target;
-    const char *values[4];
+    const char *values[5];
     if (section->path == NULL || section->url == NULL) {
         if (section->line > 0) {
             tarn_emit_unread(emit);
@@ -45,6 +45,7 @@ static void emit_submodule(const tarn_source *source, const submodule *section, 
     values[1] = commit;
     values[2] = section->path;
     values[3] = commit == NULL ? "no gitlink at its path" : NULL;
+    values[4] = "exact";
     tarn_emit_fact(emit, "pins", section->line, values);
     free(target);
 }

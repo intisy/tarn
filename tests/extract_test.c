@@ -214,6 +214,45 @@ static void cmake_sibling_rereads_when_the_folder_appears(const char *work_folde
     free_fixture(&made);
 }
 
+static size_t unread_by(const tarn_index_summary *summary, const char *extractor) {
+    size_t index;
+    for (index = 0; index < tarn_extractor_count; index++) {
+        if (strcmp(tarn_extractors[index]->name, extractor) == 0) {
+            return summary->unread[index];
+        }
+    }
+    return (size_t)-1;
+}
+
+/** A path CMake computes is a pin at its file and line carrying the expression, never dropped and never unread. */
+static void cmake_computed_path_is_a_computed_pin(const char *work_folder) {
+    static const char *const files[] = {
+        "cmake/weivel.cmake",
+        "function(spisor_add_weivel_standard)\n"
+        "    spisor_weivel_sibling(core)\n"
+        "    add_subdirectory(${spisor_weivel_checkout} ${CMAKE_BINARY_DIR}/weivel/core EXCLUDE_FROM_ALL)\n"
+        "endfunction()\n"
+        "add_subdirectory(\"${CMAKE_SOURCE_DIR}/libs/$<CONFIG>\")\n"
+        "FetchContent_Declare(core GIT_REPOSITORY https://github.com/${CORE_ACCOUNT}/core.git GIT_TAG " CORE_COMMIT ")\n"
+        "add_subdirectory(${CMAKE_SOURCE_DIR}/siblings/standard)\n",
+        NULL};
+    static const char computed_sql[] = "SELECT group_concat(row, '; ') FROM (SELECT target || ' ' || coalesce(pinned, '-') "
+                                       "|| ' ' || coalesce(resolution, '-') || ' ' || file || ':' || line AS row FROM "
+                                       "fact_pins ORDER BY line)";
+    extract_fixture made;
+    tarn_index_summary summary;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    summary = index_fixture(&made);
+    expect_answer(made.store, computed_sql,
+                  "${spisor_weivel_checkout} - computed cmake/weivel.cmake:3; "
+                  "${CMAKE_SOURCE_DIR}/libs/$<CONFIG> - computed cmake/weivel.cmake:5; "
+                  "https://github.com/${CORE_ACCOUNT}/core.git " CORE_COMMIT " computed cmake/weivel.cmake:6; "
+                  "standard - exact cmake/weivel.cmake:7");
+    EXPECT_TRUE(unread_by(&summary, "cmake") == 0);
+    free_fixture(&made);
+}
+
 static void cmake_fetchcontent_with_commit(const char *work_folder) {
     static const char *const files[] = {
         "CMakeLists.txt",
@@ -481,6 +520,7 @@ static const test_case cases[] = {
     {"cmake-sibling-is-a-pin-without-commit", cmake_sibling_is_a_pin_without_commit},
     {"cmake-sibling-answers-per-branch", cmake_sibling_answers_per_branch},
     {"cmake-sibling-rereads-when-the-folder-appears", cmake_sibling_rereads_when_the_folder_appears},
+    {"cmake-computed-path-is-a-computed-pin", cmake_computed_path_is_a_computed_pin},
     {"cmake-fetchcontent-with-commit", cmake_fetchcontent_with_commit},
     {"submodule-with-its-gitlink-commit", submodule_with_its_gitlink_commit},
     {"moved-gitlink-rereads-the-pin", moved_gitlink_rereads_the_pin},
