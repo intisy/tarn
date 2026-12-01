@@ -33,8 +33,16 @@ extern const char *const tarn_content_tables[];
  */
 char *tarn_schema_script(void);
 /**
- * A digest of the schema script, stored in `meta` and compared on open, so any change to a table, the fact kinds
- * included, rebuilds the index without a version number to keep by hand.
+ * What the readers emit from an unchanged file. A file is read again only when its blob changes, so a change to an
+ * extractor or to the written layer that alters what an unchanged file yields raises this by one, or an index keeps
+ * the old rows for every file that did not change.
+ */
+#define TARN_READERS 2
+
+/**
+ * A digest of the schema script and TARN_READERS, stored in `meta` and compared on open, so any change to a table, the
+ * fact kinds included, rebuilds the index without a number to keep by hand, and a change to what the readers emit
+ * rebuilds it by the one number.
  */
 char *tarn_schema_digest(void);
 

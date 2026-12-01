@@ -1,4 +1,5 @@
 #include "command.h"
+#include "languages.h"
 #include "memory.h"
 #include "pattern.h"
 #include "rank.h"
@@ -10,7 +11,7 @@
 #include <string.h>
 #include <time.h>
 
-static const char usage[] = "usage: tarn ask \"<words>\" [--json] [--records] [--limit <n>] [--all | --org <org> | "
+static const char usage[] = "usage: tarn ask \"<words>\" [--json] [--limit <n>] [--tests] [--all | --org <org> | "
                             "--repo <repo>] [--branch development|default]\n";
 
 #define DEFAULT_LIMIT 10
@@ -259,9 +260,13 @@ static void add_fact_item(read_context *context, const char *kind, const char *c
     answer_item *item = answer_add_item(&context->answer, "fact", 1);
     const char *at = columns + strcspn(columns, " ");
     int column = 7;
+    char *where = sqlite3_mprintf("%s/%s:%lld", (const char *)sqlite3_column_text(row, 2),
+                                  (const char *)sqlite3_column_text(row, 3), sqlite3_column_int64(row, 4));
+    const char *resolution = read_column_value(columns, "resolution", row, 6);
+    int computed = resolution != NULL && strcmp(resolution, "computed") == 0;
     answer_add_text(item, "subject", (const char *)sqlite3_column_text(row, 0), ANSWER_SHOW_VALUE);
     answer_add_text(item, "fact_kind", kind, ANSWER_SHOW_VALUE);
-    answer_add_text(item, "object", (const char *)sqlite3_column_text(row, 1), ANSWER_SHOW_VALUE);
+    read_add_fact_object(item, (const char *)sqlite3_column_text(row, 1), resolution, where);
     while (*at == ' ') {
         at++;
     }
@@ -280,12 +285,8 @@ static void add_fact_item(read_context *context, const char *kind, const char *c
             at++;
         }
     }
-    {
-        char *where = sqlite3_mprintf("%s/%s:%lld", (const char *)sqlite3_column_text(row, 2),
-                                      (const char *)sqlite3_column_text(row, 3), sqlite3_column_int64(row, 4));
-        answer_add_text(item, "at", where, ANSWER_SHOW_VALUE);
-        sqlite3_free(where);
-    }
+    answer_add_text(item, "at", where, computed ? ANSWER_SHOW_HIDDEN : ANSWER_SHOW_VALUE);
+    sqlite3_free(where);
 }
 
 /**
@@ -331,6 +332,228 @@ static int answer_fact_shape(read_context *context, const ask_shape *shape, cons
     free(sql);
     string_list_free(&parameters);
     return count > 0;
+}
+
+/** Whether a file lies under a folder named `test`, `tests` or `testing`, so what it writes only a test writes. */
+static int is_test_path(const char *file) {
+    static const char *const folders[] = {"test/", "tests/", "testing/"};
+    size_t index;
+    for (index = 0; index < sizeof folders / sizeof folders[0]; index++) {
+        const char *found = strstr(file, folders[index]);
+        while (found != NULL) {
+            if (found == file || found[-1] == '/') {
+                return 1;
+            }
+            found = strstr(found + 1, folders[index]);
+        }
+    }
+    return 0;
+}
+
+/** The sites of one target: the repos that touch it with their site counts, and their orgs, both as text. */
+typedef struct {
+    string_list repos;
+    string_list orgs;
+    size_t sites;
+} file_side;
+
+static void side_init(file_side *side) {
+    string_list_init(&side->repos);
+    string_list_init(&side->orgs);
+    side->sites = 0;
+}
+
+static void side_free(file_side *side) {
+    string_list_free(&side->repos);
+    string_list_free(&side->orgs);
+}
+
+static void side_add(file_side *side, const char *repo, const char *org) {
+    if (!string_list_contains(&side->repos, repo)) {
+        string_list_push(&side->repos, repo);
+    }
+    if (org != NULL && !string_list_contains(&side->orgs, org)) {
+        string_list_push(&side->orgs, org);
+    }
+    side->sites++;
+}
+
+/** Adds `<name>` as `<verb> <repos> (<n> sites; orgs <orgs>)`, nothing when no site touches the target. */
+static void add_side_field(answer_item *item, const char *name, const char *verb, const file_side *side) {
+    char *repos;
+    char *orgs;
+    char *text;
+    if (side->sites == 0) {
+        return;
+    }
+    repos = joined_list(&side->repos, ", ");
+    orgs = joined_list(&side->orgs, ", ");
+    text = sqlite3_mprintf("%s %s (%lld %s; %s %s)", verb, repos, (long long)side->sites,
+                           side->sites == 1 ? "site" : "sites", side->orgs.count == 1 ? "org" : "orgs", orgs);
+    answer_add_shown(item, name, repos, text);
+    sqlite3_free(text);
+    free(repos);
+    free(orgs);
+}
+
+/** Every site of a kind in scope touching target, test files left out unless asked for, into side. */
+static void collect_side(read_context *context, const char *table, const char *target, file_side *side) {
+    char *sql = sqlite3_mprintf("SELECT f.repo, f.file, r.org FROM \"%w\" f JOIN scope_file c ON c.repo = f.repo AND "
+                                "c.file = f.file AND c.blob = f.blob JOIN repo r ON r.key = f.repo WHERE f.target = ?1 "
+                                "AND f.resolution <> 'computed' ORDER BY f.repo, f.file, f.line",
+                                table);
+    sqlite3_stmt *query = read_prepare(context, sql);
+    sqlite3_free(sql);
+    sqlite3_bind_text(query, 1, target, -1, SQLITE_STATIC);
+    while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        if (context->options.tests || !is_test_path((const char *)sqlite3_column_text(query, 1))) {
+            side_add(side, (const char *)sqlite3_column_text(query, 0), (const char *)sqlite3_column_text(query, 2));
+        }
+    }
+    sqlite3_finalize(query);
+}
+
+static void add_site_items(read_context *context, const char *table, const char *target) {
+    char *sql = sqlite3_mprintf("SELECT f.repo, f.file, f.line, f.via FROM \"%w\" f JOIN scope_file c ON c.repo = "
+                                "f.repo AND c.file = f.file AND c.blob = f.blob WHERE f.target = ?1 AND f.resolution <> "
+                                "'computed' ORDER BY f.repo, f.file, f.line",
+                                table);
+    sqlite3_stmt *query = read_prepare(context, sql);
+    sqlite3_free(sql);
+    sqlite3_bind_text(query, 1, target, -1, SQLITE_STATIC);
+    while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        const char *file = (const char *)sqlite3_column_text(query, 1);
+        const char *via = (const char *)sqlite3_column_text(query, 3);
+        answer_item *item;
+        char *where;
+        if (!context->options.tests && is_test_path(file)) {
+            continue;
+        }
+        item = answer_add_item(&context->answer, "site", 2);
+        where = sqlite3_mprintf("%s/%s:%lld", (const char *)sqlite3_column_text(query, 0), file,
+                                sqlite3_column_int64(query, 2));
+        answer_add_text(item, "at", where, ANSWER_SHOW_VALUE);
+        if (via != NULL && via[0] != '\0') {
+            char *text = sqlite3_mprintf("via %s", via);
+            answer_add_shown(item, "via", via, text);
+            sqlite3_free(text);
+        }
+        sqlite3_free(where);
+    }
+    sqlite3_finalize(query);
+}
+
+/** One resolved target: who writes it and who reads it, then each of the shape's sites. */
+static void add_exact_group(read_context *context, const char *table, const char *target) {
+    answer_item *item = answer_add_item(&context->answer, "target", 1);
+    file_side writers;
+    file_side readers;
+    side_init(&writers);
+    side_init(&readers);
+    collect_side(context, "fact_writes_file", target, &writers);
+    collect_side(context, "fact_reads_file", target, &readers);
+    answer_add_text(item, "target", target, ANSWER_SHOW_VALUE);
+    answer_add_text(item, "resolution", "exact", ANSWER_SHOW_VALUE);
+    add_side_field(item, "written_by", "written by", &writers);
+    add_side_field(item, "read_by", "read by", &readers);
+    side_free(&writers);
+    side_free(&readers);
+    add_site_items(context, table, target);
+}
+
+/** A computed site is a group of its own: where it is and the expression, never guessed and never dropped. */
+static void add_computed_group(read_context *context, sqlite3_stmt *row) {
+    answer_item *item = answer_add_item(&context->answer, "target", 1);
+    char *where = sqlite3_mprintf("%s/%s:%lld", (const char *)sqlite3_column_text(row, 0),
+                                  (const char *)sqlite3_column_text(row, 1), sqlite3_column_int64(row, 2));
+    char *repo = sqlite3_mprintf("by %s (org %s)", (const char *)sqlite3_column_text(row, 0),
+                                 sqlite3_column_text(row, 4) != NULL ? (const char *)sqlite3_column_text(row, 4) : "none");
+    read_add_fact_object(item, (const char *)sqlite3_column_text(row, 3), "computed", where);
+    answer_add_shown(item, "repo", (const char *)sqlite3_column_text(row, 0), repo);
+    sqlite3_free(where);
+    sqlite3_free(repo);
+}
+
+/** Each language in scope with no sink table, and the repos holding code in it, as `not extracted (<language>)`. */
+static void add_not_extracted(read_context *context) {
+    sqlite3_stmt *query = read_prepare(context, "SELECT l.language, group_concat(l.repo, ', ') FROM (SELECT DISTINCT "
+                                                "g.language, g.repo FROM language g JOIN scope_read s ON s.repo = g.repo "
+                                                "AND s.role = g.role WHERE g.language <> ?1 ORDER BY g.repo) l GROUP BY "
+                                                "l.language ORDER BY l.language");
+    sqlite3_bind_text(query, 1, TARN_LANGUAGE_WITH_SINKS, -1, SQLITE_STATIC);
+    while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        answer_item *item = answer_add_item(&context->answer, "not_extracted", 0);
+        char *text = sqlite3_mprintf("(%s)", (const char *)sqlite3_column_text(query, 0));
+        answer_add_shown(item, "language", (const char *)sqlite3_column_text(query, 0), text);
+        answer_add_text(item, "repos", (const char *)sqlite3_column_text(query, 1), ANSWER_SHOW_VALUE);
+        sqlite3_free(text);
+    }
+    sqlite3_finalize(query);
+}
+
+/**
+ * `files written` and `files read` (spec 6.5): the shape's facts in scope grouped by resolved target, each group with
+ * the repos and orgs that write and read it, every computed site a group of its own, test files' sites left out
+ * unless `--tests`, and the languages in scope whose writes are not extracted.
+ */
+static int answer_file_shape(read_context *context, const ask_shape *shape, const ask_reading *reading) {
+    const char *object = shape_object(reading);
+    char *table = sqlite3_mprintf("fact_%s", strcmp(shape->fact_kind, "writes-file") == 0 ? "writes_file" : "reads_file");
+    char *sql = sqlite3_mprintf("SELECT f.repo, f.file, f.line, f.target, r.org, f.resolution FROM \"%w\" f JOIN "
+                                "scope_file c ON c.repo = f.repo AND c.file = f.file AND c.blob = f.blob JOIN repo r ON "
+                                "r.key = f.repo WHERE (?1 = '?' OR f.target = ?1 OR instr(f.target, ?1) > 0) ORDER BY "
+                                "f.resolution = 'computed', f.target, f.repo, f.file, f.line",
+                                table);
+    sqlite3_stmt *query = read_prepare(context, sql);
+    string_list targets;
+    size_t computed = 0;
+    size_t sites = 0;
+    size_t tests = 0;
+    answer_item *item;
+    char *note;
+    string_list_init(&targets);
+    sqlite3_bind_text(query, 1, object, -1, SQLITE_STATIC);
+    while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        const char *target = (const char *)sqlite3_column_text(query, 3);
+        if (!context->options.tests && is_test_path((const char *)sqlite3_column_text(query, 1))) {
+            tests++;
+            continue;
+        }
+        sites++;
+        if (strcmp((const char *)sqlite3_column_text(query, 5), "computed") == 0) {
+            computed++;
+        } else if (!string_list_contains(&targets, target)) {
+            string_list_push(&targets, target);
+        }
+    }
+    item = answer_add_item(&context->answer, "shape", 0);
+    note = sqlite3_mprintf("%lld %s %s: %lld %s resolved, %lld computed; read from CMake only, the gate decided "
+                           "against path extractors for C, TypeScript and shell; %lld in test files left out%s",
+                           (long long)sites, shape->fact_kind, sites == 1 ? "site" : "sites", (long long)targets.count,
+                           targets.count == 1 ? "target" : "targets", (long long)computed, (long long)tests,
+                           context->options.tests ? "" : " (--tests counts them)");
+    answer_add_text(item, "name", shape->name, ANSWER_SHOW_VALUE);
+    answer_add_text(item, "note", note, ANSWER_SHOW_VALUE);
+    sqlite3_free(note);
+    {
+        size_t index;
+        for (index = 0; index < targets.count; index++) {
+            add_exact_group(context, table, targets.items[index]);
+        }
+    }
+    sqlite3_reset(query);
+    while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        if (strcmp((const char *)sqlite3_column_text(query, 5), "computed") == 0 &&
+            (context->options.tests || !is_test_path((const char *)sqlite3_column_text(query, 1)))) {
+            add_computed_group(context, query);
+        }
+    }
+    sqlite3_finalize(query);
+    add_not_extracted(context);
+    string_list_free(&targets);
+    sqlite3_free(sql);
+    sqlite3_free(table);
+    return sites > 0;
 }
 
 /** Whether the length bytes at text equal word, ignoring ASCII case. */
@@ -459,6 +682,10 @@ static int answer_shape(read_context *context, const ask_reading *reading) {
         free(columns);
         return answer_references(context, reading->question, reading);
     }
+    if (strcmp(reading->shape->fact_kind, "writes-file") == 0 || strcmp(reading->shape->fact_kind, "reads-file") == 0) {
+        free(columns);
+        return answer_file_shape(context, reading->shape, reading);
+    }
     {
         int answered = answer_fact_shape(context, reading->shape, columns, reading);
         free(columns);
@@ -510,37 +737,43 @@ static int resolve_target(read_context *context, const char *faq_repo, const cha
     return key->repo != NULL;
 }
 
-/** The first section of the doc a target names, or of its folder's README. */
-static int add_target_section(read_context *context, const doc_key *key, size_t *rank, string_list *listed) {
-    sqlite3_stmt *query = read_prepare(context, "SELECT s.file, s.line, s.title, s.tarn_kind FROM section s"
-                                                READ_SCOPED_SECTION "WHERE s.repo = ?1 AND (s.file = ?2 OR s.file = "
-                                                "?2 || '/README.md') ORDER BY s.file = ?2 DESC, s.line LIMIT 1");
-    int added = 0;
-    sqlite3_bind_text(query, 1, key->repo, -1, SQLITE_STATIC);
-    sqlite3_bind_text(query, 2, key->file, -1, SQLITE_STATIC);
-    if (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
-        const char *file = (const char *)sqlite3_column_text(query, 0);
-        char *doc = sqlite3_mprintf("%s/%s", key->repo, file);
-        if (!string_list_contains(listed, doc)) {
-            answer_item *item = answer_add_item(&context->answer, "section", 1);
-            char *name = sqlite3_mprintf("%s:%lld", doc, sqlite3_column_int64(query, 1));
-            answer_add_number(item, "rank", (long long)++*rank, ANSWER_SHOW_VALUE);
-            answer_add_text(item, "name", name, ANSWER_SHOW_VALUE);
-            answer_add_text(item, "title", (const char *)sqlite3_column_text(query, 2), ANSWER_SHOW_VALUE);
-            answer_add_text(item, "via", "faq", ANSWER_SHOW_NAMED);
-            answer_add_text(item, "repo", key->repo, ANSWER_SHOW_HIDDEN);
-            answer_add_text(item, "file", file, ANSWER_SHOW_HIDDEN);
-            string_list_push(listed, doc);
-            sqlite3_free(name);
-            added = 1;
-        }
-        sqlite3_free(doc);
-    }
-    sqlite3_finalize(query);
-    return added;
+/** A section's tarn kind as shown, and `record` set in JSON for one kept as written, so a reader can weigh it. */
+static void add_kind_fields(answer_item *item, const char *kind) {
+    answer_add_text(item, "tarn_kind", kind, ANSWER_SHOW_VALUE);
+    answer_add_number(item, "record", tarn_rank_is_record(kind), ANSWER_SHOW_HIDDEN);
 }
 
-static void follow_faq_targets(read_context *context, sqlite3_stmt *entry, size_t *rank, string_list *listed) {
+static char *section_key(const ranked_section *section) {
+    return sqlite3_mprintf("%s/%s:%lld", section->repo, section->file, section->line);
+}
+
+/** The section of the doc a target names, or of its folder's README, that best matches the question's words. */
+static void add_target_section(read_context *context, const ask_reading *reading, const doc_key *key, size_t *rank,
+                               string_list *listed) {
+    ranked_section best;
+    char *name;
+    answer_item *item;
+    if (!tarn_rank_best_in_doc(context, &reading->terms, key->repo, key->file, &best)) {
+        return;
+    }
+    name = section_key(&best);
+    if (!string_list_contains(listed, name)) {
+        item = answer_add_item(&context->answer, "section", 1);
+        answer_add_number(item, "rank", (long long)++*rank, ANSWER_SHOW_VALUE);
+        answer_add_text(item, "name", name, ANSWER_SHOW_VALUE);
+        answer_add_text(item, "title", best.title, ANSWER_SHOW_VALUE);
+        add_kind_fields(item, best.kind);
+        answer_add_text(item, "via", "faq", ANSWER_SHOW_NAMED);
+        answer_add_text(item, "repo", best.repo, ANSWER_SHOW_HIDDEN);
+        answer_add_text(item, "file", best.file, ANSWER_SHOW_HIDDEN);
+        string_list_push(listed, name);
+    }
+    sqlite3_free(name);
+    tarn_ranked_section_free(&best);
+}
+
+static void follow_faq_targets(read_context *context, const ask_reading *reading, sqlite3_stmt *entry, size_t *rank,
+                               string_list *listed) {
     const char *repo = (const char *)sqlite3_column_text(entry, 0);
     const char *targets = (const char *)sqlite3_column_text(entry, 4);
     const char *at = targets != NULL ? targets : "";
@@ -549,7 +782,7 @@ static void follow_faq_targets(read_context *context, sqlite3_stmt *entry, size_
         char *target = memory_copy_bytes(at, length);
         doc_key key;
         if (resolve_target(context, repo, target, &key)) {
-            add_target_section(context, &key, rank, listed);
+            add_target_section(context, reading, &key, rank, listed);
         }
         free(key.repo);
         free(key.file);
@@ -579,20 +812,18 @@ static int answer_faq(read_context *context, const ask_reading *reading, size_t 
         answer_add_text(item, "question", (const char *)sqlite3_column_text(query, 3), ANSWER_SHOW_VALUE);
         answer_add_text(item, "at", where, ANSWER_SHOW_VALUE);
         sqlite3_free(where);
-        follow_faq_targets(context, query, rank, listed);
+        follow_faq_targets(context, reading, query, rank, listed);
         found = 1;
     }
     sqlite3_finalize(query);
     return found;
 }
 
-static answer_item *listed_item(tarn_answer *answer, const ranked_doc *doc) {
+static answer_item *listed_item(tarn_answer *answer, const char *name) {
     size_t index;
     for (index = 0; index < answer->count; index++) {
-        const char *repo = answer_field_value(&answer->items[index], "repo");
-        const char *file = answer_field_value(&answer->items[index], "file");
-        if (strcmp(answer->items[index].kind, "section") == 0 && repo != NULL && file != NULL &&
-            strcmp(repo, doc->repo) == 0 && strcmp(file, doc->file) == 0) {
+        const char *listed = answer_field_value(&answer->items[index], "name");
+        if (strcmp(answer->items[index].kind, "section") == 0 && listed != NULL && strcmp(listed, name) == 0) {
             return &answer->items[index];
         }
     }
@@ -600,43 +831,40 @@ static answer_item *listed_item(tarn_answer *answer, const ranked_doc *doc) {
 }
 
 /**
- * Lists the ranked docs after those an FAQ entry led to. Each doc carries `section_rank`, its place in the ranking
+ * Lists the ranked sections after those an FAQ entry led to. Each carries `section_rank`, its place in the ranking
  * alone, so how well the sections rank can be read apart from what the FAQ adds.
  */
-static void add_ranked(read_context *context, const ranked_docs *docs, size_t *rank, string_list *listed) {
+static void add_ranked(read_context *context, const ranked_sections *sections, size_t *rank, string_list *listed) {
     size_t index;
-    for (index = 0; index < docs->count; index++) {
-        const ranked_doc *doc = &docs->items[index];
-        char *key = sqlite3_mprintf("%s/%s", doc->repo, doc->file);
-        char *name;
+    for (index = 0; index < sections->count; index++) {
+        const ranked_section *section = &sections->items[index];
+        char *name = section_key(section);
         char score[32];
         answer_item *item;
-        if (string_list_contains(listed, key)) {
-            item = listed_item(&context->answer, doc);
+        if (string_list_contains(listed, name)) {
+            item = listed_item(&context->answer, name);
             if (item != NULL) {
                 answer_add_number(item, "section_rank", (long long)index + 1, ANSWER_SHOW_HIDDEN);
             }
-            sqlite3_free(key);
+            sqlite3_free(name);
             continue;
         }
-        string_list_push(listed, key);
-        name = sqlite3_mprintf("%s:%lld", key, doc->line);
+        string_list_push(listed, name);
         item = answer_add_item(&context->answer, "section", 0);
         answer_add_number(item, "rank", (long long)++*rank, ANSWER_SHOW_VALUE);
         answer_add_text(item, "name", name, ANSWER_SHOW_VALUE);
-        answer_add_text(item, "title", doc->title, ANSWER_SHOW_VALUE);
-        answer_add_text(item, "tarn_kind", doc->kind, ANSWER_SHOW_VALUE);
-        if (read_repo_dirty(context, doc->repo)) {
+        answer_add_text(item, "title", section->title, ANSWER_SHOW_VALUE);
+        add_kind_fields(item, section->kind);
+        if (read_repo_dirty(context, section->repo)) {
             answer_add_text(item, "dirty", "dirty", ANSWER_SHOW_VALUE);
         }
-        answer_add_text(item, "repo", doc->repo, ANSWER_SHOW_HIDDEN);
-        answer_add_text(item, "file", doc->file, ANSWER_SHOW_HIDDEN);
-        snprintf(score, sizeof score, "%.4f", doc->score);
+        answer_add_text(item, "repo", section->repo, ANSWER_SHOW_HIDDEN);
+        answer_add_text(item, "file", section->file, ANSWER_SHOW_HIDDEN);
+        snprintf(score, sizeof score, "%.4f", section->score);
         answer_add_text(item, "score", score, ANSWER_SHOW_HIDDEN);
-        answer_add_text(item, "excerpt", doc->excerpt, ANSWER_SHOW_HIDDEN);
+        answer_add_text(item, "excerpt", section->excerpt, ANSWER_SHOW_HIDDEN);
         answer_add_number(item, "section_rank", (long long)index + 1, ANSWER_SHOW_HIDDEN);
         sqlite3_free(name);
-        sqlite3_free(key);
     }
 }
 
@@ -656,7 +884,7 @@ static void record_gap(read_context *context, const char *question) {
 
 static int ask(read_context *context, const char *question) {
     ask_reading reading;
-    ranked_docs docs;
+    ranked_sections sections;
     rank_options options;
     string_list listed;
     size_t rank = 0;
@@ -667,20 +895,19 @@ static int ask(read_context *context, const char *question) {
     string_list_init(&listed);
     answered |= answer_faq(context, &reading, &rank, &listed);
     options.entity_orgs = &reading.orgs;
-    options.records = context->options.records;
     options.limit = context->options.limit > 0 ? context->options.limit : DEFAULT_LIMIT;
-    if (tarn_rank_docs(context, &reading.terms, &options, &docs) != 0) {
+    if (tarn_rank_sections(context, &reading.terms, &options, &sections) != 0) {
         fprintf(stderr, "tarn: the index refused the search: %s\n",
                 sqlite3_errmsg(tarn_store_database(context->store)));
         string_list_free(&listed);
         free_reading(&reading);
         return EXIT_REFUSED;
     }
-    add_ranked(context, &docs, &rank, &listed);
+    add_ranked(context, &sections, &rank, &listed);
     if (!answered && rank == 0) {
         record_gap(context, question);
     }
-    tarn_ranked_docs_free(&docs);
+    tarn_ranked_sections_free(&sections);
     string_list_free(&listed);
     free_reading(&reading);
     return 0;

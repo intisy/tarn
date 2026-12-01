@@ -22,7 +22,7 @@ typedef struct {
     char *value;
 } scope_choice;
 
-int read_parse_options(int argument_count, char **arguments, const char *usage, int accepts_records,
+int read_parse_options(int argument_count, char **arguments, const char *usage, int accepts_ask_options,
                        read_options *options) {
     int index;
     memset(options, 0, sizeof *options);
@@ -34,9 +34,9 @@ int read_parse_options(int argument_count, char **arguments, const char *usage, 
             options->json = 1;
         } else if (strcmp(argument, "--all") == 0) {
             options->all = 1;
-        } else if (strcmp(argument, "--records") == 0 && accepts_records) {
-            options->records = 1;
-        } else if (strcmp(argument, "--limit") == 0 && accepts_records && has_value &&
+        } else if (strcmp(argument, "--tests") == 0 && accepts_ask_options) {
+            options->tests = 1;
+        } else if (strcmp(argument, "--limit") == 0 && accepts_ask_options && has_value &&
                    atoi(arguments[index + 1]) > 0) {
             options->limit = (size_t)atoi(arguments[++index]);
         } else if (strcmp(argument, "--org") == 0 && has_value) {
@@ -571,14 +571,43 @@ sqlite3_stmt *read_tasks_naming(read_context *context, const char *key, int open
                     "SELECT t.identifier, t.state, t.title, t.repo, t.file, t.line FROM task t JOIN file f ON "
                     "f.repo = t.repo AND f.path = t.file AND f.blob = t.blob AND f.role = (SELECT role FROM "
                     "branch_read b WHERE b.repo = t.repo ORDER BY role = 'development' DESC LIMIT 1) WHERE "
-                    "(instr(' ' || t.names || ' ', ' ' || ?1 || ' ') > 0 OR instr(' ' || t.names || ' ', ' ' || ?2 "
-                    "|| ' ') > 0) AND (NOT ?3 OR t.state IN ('open', 'active', 'blocked')) ORDER BY t.state IN "
+                    "(t.repo = ?1 OR instr(' ' || t.names || ' ', ' ' || ?1 || ' ') > 0 OR instr(' ' || t.names || ' ', "
+                    "' ' || ?2 || ' ') > 0) AND (NOT ?3 OR t.state IN ('open', 'active', 'blocked')) ORDER BY t.state IN "
                     "('open', 'active', 'blocked') DESC, t.repo, t.file, t.line");
     sqlite3_bind_text(query, 1, aliases.items[0], -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(query, 2, aliases.items[aliases.count - 1], -1, SQLITE_TRANSIENT);
     sqlite3_bind_int(query, 3, open_only);
     string_list_free(&aliases);
     return query;
+}
+
+void read_add_fact_object(answer_item *item, const char *object, const char *resolution, const char *where) {
+    if (resolution != NULL && strcmp(resolution, "computed") == 0) {
+        char *text = sqlite3_mprintf("computed at %s", where);
+        answer_add_text(item, "object", object, ANSWER_SHOW_HIDDEN);
+        answer_add_shown(item, "computed_at", where, text);
+        answer_add_text(item, "expression", object, ANSWER_SHOW_VALUE);
+        sqlite3_free(text);
+    } else {
+        answer_add_text(item, "object", object, ANSWER_SHOW_VALUE);
+    }
+}
+
+const char *read_column_value(const char *columns, const char *name, sqlite3_stmt *row, int first) {
+    const char *at = columns;
+    int column = first;
+    while (*at != '\0') {
+        size_t length = strcspn(at, " ");
+        if (length == strlen(name) && strncmp(at, name, length) == 0) {
+            return (const char *)sqlite3_column_text(row, column);
+        }
+        column++;
+        at += length;
+        while (*at == ' ') {
+            at++;
+        }
+    }
+    return NULL;
 }
 
 sqlite3_stmt *read_prepare(read_context *context, const char *sql) {

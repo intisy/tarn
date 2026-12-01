@@ -1,6 +1,7 @@
 #include "rank.h"
 
 #include "memory.h"
+#include "written.h"
 #include "sqlite3.h"
 
 #include <stdlib.h>
@@ -21,10 +22,7 @@ typedef struct {
 } kind_weight;
 
 static const kind_weight kind_weights[] = {
-    {"current", 1.0},
-    {"other", 0.5},
-    {"record", 0.3},
-    {"archived", 0.1},
+    {"current", 1.0}, {"other", 0.5}, {"record", 0.3}, {"superseded", 0.15}, {"archived", 0.1},
 };
 
 static const char *const common_words[] = {
@@ -128,6 +126,10 @@ static double weight_of(const char *kind) {
     return kind_weights[1].weight;
 }
 
+int tarn_rank_is_record(const char *kind) {
+    return strcmp(kind, "record") == 0 || strcmp(kind, "superseded") == 0 || strcmp(kind, "archived") == 0;
+}
+
 /** The source mirror describes code folder by folder; it answers where a thing is, rarely how or why. */
 static double mirror_weight(const char *file) {
     return strncmp(file, "docs/source/", strlen("docs/source/")) == 0 ? SOURCE_MIRROR_WEIGHT : 1.0;
@@ -165,73 +167,119 @@ static char *excerpt_of(const char *body) {
     return excerpt;
 }
 
-static ranked_doc *find_doc(ranked_docs *docs, const char *repo, const char *file) {
-    size_t index;
-    for (index = 0; index < docs->count; index++) {
-        if (strcmp(docs->items[index].repo, repo) == 0 && strcmp(docs->items[index].file, file) == 0) {
-            return &docs->items[index];
-        }
-    }
-    return NULL;
+void tarn_ranked_section_free(ranked_section *section) {
+    free(section->repo);
+    free(section->file);
+    free(section->title);
+    free(section->kind);
+    free(section->excerpt);
 }
 
-static void take_section(ranked_docs *docs, sqlite3_stmt *row, double score) {
-    const char *repo = (const char *)sqlite3_column_text(row, 0);
-    const char *file = (const char *)sqlite3_column_text(row, 1);
-    ranked_doc *doc = find_doc(docs, repo, file);
-    if (doc != NULL && doc->score >= score) {
-        return;
-    }
-    if (doc == NULL) {
-        docs->items = memory_resize(docs->items, (docs->count + 1) * sizeof *docs->items);
-        doc = &docs->items[docs->count++];
-        doc->repo = memory_copy_string(repo);
-        doc->file = memory_copy_string(file);
-    } else {
-        free(doc->title);
-        free(doc->kind);
-        free(doc->excerpt);
-    }
-    doc->line = sqlite3_column_int64(row, 2);
-    doc->title = memory_copy_string((const char *)sqlite3_column_text(row, 3));
-    doc->kind = memory_copy_string((const char *)sqlite3_column_text(row, 4));
-    doc->excerpt = excerpt_of((const char *)sqlite3_column_text(row, 5));
-    doc->score = score;
+/** Appends the section a row holds: repo, file, line, title, kind and body, in that order. */
+static void take_section(ranked_sections *sections, sqlite3_stmt *row, double score) {
+    ranked_section *section;
+    sections->items = memory_resize(sections->items, (sections->count + 1) * sizeof *sections->items);
+    section = &sections->items[sections->count++];
+    section->repo = memory_copy_string((const char *)sqlite3_column_text(row, 0));
+    section->file = memory_copy_string((const char *)sqlite3_column_text(row, 1));
+    section->line = sqlite3_column_int64(row, 2);
+    section->title = memory_copy_string((const char *)sqlite3_column_text(row, 3));
+    section->kind = memory_copy_string((const char *)sqlite3_column_text(row, 4));
+    section->excerpt = excerpt_of((const char *)sqlite3_column_text(row, 5));
+    section->score = score;
 }
 
-static int compare_docs(const void *left, const void *right) {
-    const ranked_doc *first = left;
-    const ranked_doc *second = right;
-    int by_file;
+static int compare_sections(const void *left, const void *right) {
+    const ranked_section *first = left;
+    const ranked_section *second = right;
+    int order;
     if (first->score != second->score) {
         return first->score < second->score ? 1 : -1;
     }
-    by_file = strcmp(first->repo, second->repo);
-    return by_file != 0 ? by_file : strcmp(first->file, second->file);
+    order = strcmp(first->repo, second->repo);
+    if (order == 0) {
+        order = strcmp(first->file, second->file);
+    }
+    return order != 0 ? order : (first->line > second->line) - (first->line < second->line);
 }
 
-static void keep_best(ranked_docs *docs, size_t limit) {
+static int same_doc(const ranked_section *first, const ranked_section *second) {
+    return strcmp(first->repo, second->repo) == 0 && strcmp(first->file, second->file) == 0;
+}
+
+static size_t kept_of_doc(const ranked_sections *sections, size_t kept, const ranked_section *section) {
     size_t index;
-    if (docs->count > 1) {
-        qsort(docs->items, docs->count, sizeof *docs->items, compare_docs);
+    size_t count = 0;
+    for (index = 0; index < kept; index++) {
+        count += (size_t)same_doc(&sections->items[index], section);
     }
-    for (index = limit; index < docs->count; index++) {
-        free(docs->items[index].repo);
-        free(docs->items[index].file);
-        free(docs->items[index].title);
-        free(docs->items[index].kind);
-        free(docs->items[index].excerpt);
+    return count;
+}
+
+/** Sorts by score and keeps the best limit sections, at most RANK_SECTIONS_PER_DOC of any one doc. */
+static void keep_best(ranked_sections *sections, size_t limit) {
+    size_t index;
+    size_t kept = 0;
+    if (sections->count > 1) {
+        qsort(sections->items, sections->count, sizeof *sections->items, compare_sections);
     }
-    if (docs->count > limit) {
-        docs->count = limit;
+    for (index = 0; index < sections->count; index++) {
+        if (kept < limit && kept_of_doc(sections, kept, &sections->items[index]) < RANK_SECTIONS_PER_DOC) {
+            sections->items[kept++] = sections->items[index];
+        } else {
+            tarn_ranked_section_free(&sections->items[index]);
+        }
+    }
+    sections->count = kept;
+}
+
+/** Whether the marker line of old's doc names candidate's doc as its replacement. */
+static int is_replaced_by(read_context *context, const ranked_section *old, const ranked_section *candidate) {
+    sqlite3_stmt *query;
+    int found;
+    if (strcmp(old->repo, candidate->repo) != 0 || same_doc(old, candidate)) {
+        return 0;
+    }
+    query = read_prepare(context, "SELECT 1 FROM link l JOIN scope_file r ON r.repo = l.repo AND r.file = l.file AND "
+                                  "r.blob = l.blob WHERE l.relation = 'superseded-by' AND l.repo = ?1 AND l.file = ?2 "
+                                  "AND l.target = ?3");
+    sqlite3_bind_text(query, 1, old->repo, -1, SQLITE_STATIC);
+    sqlite3_bind_text(query, 2, old->file, -1, SQLITE_STATIC);
+    sqlite3_bind_text(query, 3, candidate->file, -1, SQLITE_STATIC);
+    found = query != NULL && sqlite3_step(query) == SQLITE_ROW;
+    sqlite3_finalize(query);
+    return found;
+}
+
+/** Moves each superseded section that ranks above its replacement to just below the replacement's first section. */
+static void below_replacements(read_context *context, ranked_sections *sections) {
+    size_t index = 0;
+    while (index < sections->count) {
+        size_t later;
+        int moved = 0;
+        if (strcmp(sections->items[index].kind, TARN_KIND_SUPERSEDED) == 0) {
+            for (later = index + 1; later < sections->count && !moved; later++) {
+                if (is_replaced_by(context, &sections->items[index], &sections->items[later])) {
+                    ranked_section old = sections->items[index];
+                    memmove(&sections->items[index], &sections->items[index + 1],
+                            (later - index) * sizeof *sections->items);
+                    sections->items[later] = old;
+                    moved = 1;
+                }
+            }
+        }
+        if (!moved) {
+            index++;
+        }
     }
 }
 
-int tarn_rank_docs(read_context *context, const string_list *terms, const rank_options *options, ranked_docs *docs) {
+int tarn_rank_sections(read_context *context, const string_list *terms, const rank_options *options,
+                       ranked_sections *sections) {
     char *expression;
     sqlite3_stmt *query;
-    docs->items = NULL;
-    docs->count = 0;
+    sections->items = NULL;
+    sections->count = 0;
     if (terms->count == 0) {
         return 0;
     }
@@ -242,32 +290,60 @@ int tarn_rank_docs(read_context *context, const string_list *terms, const rank_o
                          BODY_WEIGHT "), repo.org FROM section_search JOIN section ON section.id = "
                          "section_search.rowid JOIN scope_file r ON r.repo = section.repo AND r.file = section.file "
                          "AND r.blob = section.blob JOIN repo ON repo.key = section.repo WHERE section_search MATCH ?1 "
-                         "AND (?3 OR " READ_EFFECTIVE_KIND("section", "r") " NOT IN ('record', 'archived')) ORDER BY "
-                         "bm25(section_search, " TITLE_WEIGHT ", " BODY_WEIGHT ") LIMIT ?2");
+                         "ORDER BY bm25(section_search, " TITLE_WEIGHT ", " BODY_WEIGHT ") LIMIT ?2");
     if (query == NULL) {
         free(expression);
         return -1;
     }
     sqlite3_bind_text(query, 1, expression, -1, SQLITE_STATIC);
     sqlite3_bind_int(query, 2, CANDIDATE_SECTIONS);
-    sqlite3_bind_int(query, 3, options->records);
     while (sqlite3_step(query) == SQLITE_ROW) {
         const char *kind = (const char *)sqlite3_column_text(query, 4);
-        take_section(docs, query,
+        take_section(sections, query,
                      -sqlite3_column_double(query, 6) * weight_of(kind) *
                          mirror_weight((const char *)sqlite3_column_text(query, 1)) *
                          boost_of(options, (const char *)sqlite3_column_text(query, 7)));
     }
     sqlite3_finalize(query);
     free(expression);
-    keep_best(docs, options->limit);
+    keep_best(sections, options->limit);
+    below_replacements(context, sections);
     return 0;
 }
 
-void tarn_ranked_docs_free(ranked_docs *docs) {
-    keep_best(docs, 0);
-    free(docs->items);
-    docs->items = NULL;
+int tarn_rank_best_in_doc(read_context *context, const string_list *terms, const char *repo, const char *file,
+                          ranked_section *best) {
+    char *expression = match_expression(terms);
+    sqlite3_stmt *query = read_prepare(
+        context, "WITH matched(id, score) AS (SELECT rowid, bm25(section_search, " TITLE_WEIGHT ", " BODY_WEIGHT ") FROM "
+                 "section_search WHERE ?3 <> '' AND section_search MATCH ?3) SELECT s.repo, s.file, s.line, s.title, "
+                 READ_EFFECTIVE_KIND("s", "r") ", s.body FROM section s" READ_SCOPED_SECTION "LEFT JOIN matched m ON "
+                 "m.id = s.id WHERE s.repo = ?1 AND (s.file = ?2 OR s.file = ?2 || '/README.md') ORDER BY s.file = ?2 "
+                 "DESC, m.score IS NULL, m.score, s.line LIMIT 1");
+    int found = 0;
+    sqlite3_bind_text(query, 1, repo, -1, SQLITE_STATIC);
+    sqlite3_bind_text(query, 2, file, -1, SQLITE_STATIC);
+    sqlite3_bind_text(query, 3, expression, -1, SQLITE_STATIC);
+    if (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        ranked_sections one = {NULL, 0};
+        take_section(&one, query, 0.0);
+        *best = one.items[0];
+        free(one.items);
+        found = 1;
+    }
+    sqlite3_finalize(query);
+    free(expression);
+    return found;
+}
+
+void tarn_ranked_sections_free(ranked_sections *sections) {
+    size_t index;
+    for (index = 0; index < sections->count; index++) {
+        tarn_ranked_section_free(&sections->items[index]);
+    }
+    free(sections->items);
+    sections->items = NULL;
+    sections->count = 0;
 }
 
 /** A word's length without a plural `s`, so `clocks` and `clock` share a stem and `use` and `user` do not. */

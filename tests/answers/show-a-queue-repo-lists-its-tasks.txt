@@ -1,0 +1,14 @@
+scope: repo acme/docs, 1 repo, branch development else default, 1 at local refs
+repo  acme/docs  org acme  follows tarn 1  main at <commit> (local branch)
+  purpose  The acme org.
+  remote  https://github.com/acme/docs.git
+  doc  acme/docs/README.md  acme
+  doc  acme/docs/RULES.md  Rules
+  doc  acme/docs/guide/timers.md  Timers
+  facts  calls-workflow  0
+  facts  reads-env  0
+  facts  pins  0
+  facts  writes-file  0
+  facts  reads-file  0
+  facts  references  0
+  task  AC-1  open  Make the engine fast  acme/docs/TASKS.md:5

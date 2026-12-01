@@ -223,6 +223,56 @@ static void crlf_bom_and_non_ascii_read_as_plain(const char *work_folder) {
     free_fixture(&made);
 }
 
+/** `RULES.md` and `CLAUDE.md` are pruned when a rule stops applying, so they are current, not records. */
+static void rules_and_claude_are_current(const char *work_folder) {
+    static const char *const files[] = {"RULES.md", "# Rules\n\nText.\n", "CLAUDE.md", "# Claude\n\n@RULES.md\n",
+                                        "TASKS.md", "# Queue\n\nText.\n", NULL};
+    written_fixture made;
+    make_repo(work_folder, &made, files);
+    index_fixture(&made);
+    expect_answer(made.store, "SELECT group_concat(file || ' ' || tarn_kind, ', ') FROM (SELECT * FROM section ORDER BY "
+                              "file)",
+                  "CLAUDE.md current, RULES.md current, TASKS.md record");
+    free_fixture(&made);
+}
+
+/** A record whose status line says it is superseded is kinded so, linked to the replacement its line names. */
+static void superseded_record_names_its_replacement(const char *work_folder) {
+    static const char *const files[] = {
+        "specs/old-design.md", "# Old\n\n> **Superseded** 2026-11-01 by `new-design.md`.\n\n## Part\n\nText.\n",
+        "specs/other-design.md", "# Other\n\nStatus: **superseded** by [the new one](new-design.md).\n",
+        "specs/new-design.md", "# New\n\nStatus: approved. It supersedes `old-design.md`.\n", NULL};
+    written_fixture made;
+    make_repo(work_folder, &made, files);
+    index_fixture(&made);
+    expect_answer(made.store, "SELECT group_concat(row, ', ') FROM (SELECT DISTINCT file || ' ' || tarn_kind AS row "
+                              "FROM section ORDER BY file)",
+                  "specs/new-design.md record, specs/old-design.md superseded, specs/other-design.md superseded");
+    expect_answer(made.store, "SELECT group_concat(file || ' ' || target, ', ') FROM (SELECT * FROM link WHERE "
+                              "relation = 'superseded-by' ORDER BY file)",
+                  "specs/old-design.md specs/new-design.md, specs/other-design.md specs/new-design.md");
+    free_fixture(&made);
+}
+
+/** A link in an FAQ entry's `Today` half is the measurement's provenance: a plain link, never an answer target. */
+static void faq_today_links_are_provenance(const char *work_folder) {
+    static const char *const files[] = {
+        "FAQ.md",
+        "# FAQ\n\n## 1. Where is it?\n\n**Intended.** In [the guide](guide.md).\n\n**Today, measured 2026-11-30** "
+        "from [the record](records/run.md):\n\n- and [the log](records/log.md)\n\n## 2. Next?\n\nIn [next](next.md).\n",
+        NULL};
+    written_fixture made;
+    make_repo(work_folder, &made, files);
+    index_fixture(&made);
+    expect_answer(made.store, "SELECT group_concat(question || '|' || targets, '; ') FROM (SELECT * FROM faq ORDER BY "
+                              "line)",
+                  "Where is it?|guide.md; Next?|next.md");
+    expect_answer(made.store, "SELECT group_concat(target, ' ') FROM (SELECT * FROM link WHERE relation = 'links-to' "
+                              "ORDER BY line)",
+                  "records/run.md records/log.md");
+    free_fixture(&made);
+}
+
 static const test_case cases[] = {
     {"descent-doc-sections-are-current", descent_doc_sections_are_current},
     {"records-and-archives-are-kinded", records_and_archives_are_kinded},
@@ -234,6 +284,9 @@ static const test_case cases[] = {
     {"org-tree-purpose-and-to-write", org_tree_purpose_and_to_write},
     {"content-md-is-not-read", content_md_is_not_read},
     {"crlf-bom-and-non-ascii-read-as-plain", crlf_bom_and_non_ascii_read_as_plain},
+    {"rules-and-claude-are-current", rules_and_claude_are_current},
+    {"superseded-record-names-its-replacement", superseded_record_names_its_replacement},
+    {"faq-today-links-are-provenance", faq_today_links_are_provenance},
 };
 
 int main(int argument_count, char **arguments) {

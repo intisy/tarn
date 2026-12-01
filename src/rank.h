@@ -6,7 +6,10 @@
 
 #include <stddef.h>
 
-/** One doc in a ranked answer, by its best-matching section. */
+/** At most this many sections of one doc in a ranked answer, each cited at its own heading. */
+#define RANK_SECTIONS_PER_DOC 2
+
+/** One section in a ranked answer. */
 typedef struct {
     char *repo;
     char *file;
@@ -15,18 +18,16 @@ typedef struct {
     char *kind;
     char *excerpt;
     double score;
-} ranked_doc;
+} ranked_section;
 
 typedef struct {
-    ranked_doc *items;
+    ranked_section *items;
     size_t count;
-} ranked_docs;
+} ranked_sections;
 
 typedef struct {
     /** Orgs the question names, by key; the sections of their repos rank higher. */
     const string_list *entity_orgs;
-    /** Records and archived docs are ranked too, below the current ones, rather than left out. */
-    int records;
     size_t limit;
 } rank_options;
 
@@ -36,15 +37,27 @@ typedef struct {
  */
 void tarn_rank_terms(const char *question, string_list *terms);
 /**
- * Ranks the docs in scope for terms by their best section: BM25 over title and body, times the weight of the doc's tarn
- * kind (an org docs tree's own files count as current, every file of a repo under an `archive` folder as archived),
- * times a lower weight for the source mirror, times the boost for a section in an org the question names. Returns 0,
- * or -1 when the index refused the search.
+ * Ranks the sections in scope for terms: BM25 over title and body, times the weight of the doc's tarn kind (current,
+ * then other, then a record, a superseded record and an archived doc, each a fixed demotion and none left out; an org
+ * docs tree's own files count as current, every file of a repo under an `archive` folder as archived), times a lower
+ * weight for the source mirror, times the boost for a section in an org the question names. Keeps the best limit
+ * sections, at most RANK_SECTIONS_PER_DOC of one doc, and puts a superseded doc below the doc its marker names when
+ * both rank. Returns 0, or -1 when the index refused the search.
  * @implNote Boosting the repos a question names was measured against the fifteen proof questions and lost: a question
  * naming Java and TypeScript to compare them pulls each repo's own docs above the doc that compares them.
  */
-int tarn_rank_docs(read_context *context, const string_list *terms, const rank_options *options, ranked_docs *docs);
-void tarn_ranked_docs_free(ranked_docs *docs);
+int tarn_rank_sections(read_context *context, const string_list *terms, const rank_options *options,
+                       ranked_sections *sections);
+/**
+ * The section of one doc in scope (the file, else the README of a folder by that path) that best matches terms, else
+ * its first; returns 1 with best filled, or 0 when the doc is not in scope.
+ */
+int tarn_rank_best_in_doc(read_context *context, const string_list *terms, const char *repo, const char *file,
+                          ranked_section *best);
+void tarn_ranked_sections_free(ranked_sections *sections);
+void tarn_ranked_section_free(ranked_section *section);
+/** Whether a tarn kind is kept as written rather than pruned: a record, a superseded record or an archived doc. */
+int tarn_rank_is_record(const char *kind);
 /**
  * Whether an FAQ entry's question matches the asked words: at least 2 of its meaningful words, and at least 60% of
  * them, are among the asked words.

@@ -10,8 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static const char *const record_files[] = {"TASKS.md", "DECISIONS.md", "HANDOFF.md", "FAQ.md", "RULES.md",
-                                           "CLAUDE.md"};
+static const char *const record_files[] = {"TASKS.md", "DECISIONS.md", "HANDOFF.md", "FAQ.md"};
 static const char *const record_folders[] = {"plans", "specs", "records"};
 static const char *const archive_folders[] = {"archive", "archived"};
 static const char source_mirror[] = "docs/source/";
@@ -98,9 +97,119 @@ void tarn_written_insert_link(tarn_store *store, const tarn_written_source *sour
     sqlite3_finalize(statement);
 }
 
+/** The first paragraph after a doc's first heading, as indexes into its lines: [first, end). */
+static int status_paragraph(const markdown_document *document, size_t *first, size_t *end) {
+    size_t index = 0;
+    while (index < document->text.count &&
+           (document->fenced[index] || markdown_heading_level(document->text.lines[index].text) == 0)) {
+        index++;
+    }
+    index++;
+    while (index < document->text.count && text_is_blank(document->text.lines[index].text)) {
+        index++;
+    }
+    *first = index;
+    while (index < document->text.count && !text_is_blank(document->text.lines[index].text) &&
+           markdown_heading_level(document->text.lines[index].text) == 0) {
+        index++;
+    }
+    *end = index;
+    return *end > *first;
+}
+
+static int starts_ignoring_case(const char *text, const char *word) {
+    size_t index;
+    for (index = 0; word[index] != '\0'; index++) {
+        if (tolower((unsigned char)text[index]) != word[index]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** Whether a status line reads as superseded: it opens with the word, marks and `Largely` aside, or says `Status:` it. */
+static int reads_superseded(const char *line) {
+    const char *at = line;
+    const char *status = strstr(line, "Status:");
+    while (*at != '\0' && (strchr("> *_", *at) != NULL || (unsigned char)*at >= 0x80)) {
+        at++;
+    }
+    if (starts_ignoring_case(at, "largely ")) {
+        at += strlen("largely ");
+    }
+    if (starts_ignoring_case(at, "superseded")) {
+        return 1;
+    }
+    if (status == NULL) {
+        return 0;
+    }
+    status += strlen("Status:");
+    while (*status == ' ' || *status == '*') {
+        status++;
+    }
+    return starts_ignoring_case(status, "superseded");
+}
+
+/** Each `.md` a status line names in a code span, resolved against the file's folder when it holds no slash. */
+static void insert_code_span_replacements(tarn_store *store, const tarn_written_source *source, const text_line *line) {
+    const char *open = strchr(line->text, '`');
+    while (open != NULL) {
+        const char *close = strchr(open + 1, '`');
+        char *name;
+        if (close == NULL) {
+            return;
+        }
+        name = memory_copy_bytes(open + 1, (size_t)(close - open - 1));
+        if (text_ends_with(name, ".md") && strchr(name, ' ') == NULL) {
+            char *folder = path_parent(source->path);
+            char *target = strchr(name, '/') == NULL ? path_join(folder, name) : memory_copy_string(name);
+            tarn_written_insert_link(store, source, line->number, target, "superseded-by");
+            free(target);
+            free(folder);
+        }
+        free(name);
+        open = strchr(close + 1, '`');
+    }
+}
+
+/**
+ * A record whose status line, the first paragraph under its title, says it is superseded (`records.md` rule 6) is
+ * kinded superseded, and each doc that line names is linked as its replacement.
+ */
+static const char *superseded_kind(tarn_store *store, const tarn_written_source *source,
+                                   const markdown_document *document) {
+    size_t first;
+    size_t end;
+    size_t index;
+    int superseded = 0;
+    if (!status_paragraph(document, &first, &end)) {
+        return TARN_KIND_RECORD;
+    }
+    for (index = first; index < end && !superseded; index++) {
+        superseded = reads_superseded(document->text.lines[index].text);
+    }
+    if (!superseded) {
+        return TARN_KIND_RECORD;
+    }
+    for (index = 0; index < document->link_count; index++) {
+        size_t line = document->links[index].line;
+        if (line >= document->text.lines[first].number && line <= document->text.lines[end - 1].number &&
+            text_ends_with(document->links[index].target, ".md")) {
+            tarn_written_insert_link(store, source, line, document->links[index].target, "superseded-by");
+        }
+    }
+    for (index = first; index < end; index++) {
+        insert_code_span_replacements(store, source, &document->text.lines[index]);
+    }
+    return TARN_KIND_SUPERSEDED;
+}
+
 static void index_sections(tarn_store *store, const tarn_written_source *source, const markdown_document *document) {
     const char *kind = tarn_written_kind(source->path);
     size_t index;
+    if (strcmp(kind, TARN_KIND_RECORD) == 0) {
+        kind = superseded_kind(store, source, document);
+    }
     for (index = 0; index < document->section_count; index++) {
         insert_section(store, source, &document->sections[index], kind);
     }

@@ -1,2 +1,2 @@
-scope: all orgs, 5 repos, branch development else default, 5 at local refs
+scope: all orgs, 7 repos, branch development else default, 7 at local refs
 gap  <date>  zzqx flibber  in all orgs

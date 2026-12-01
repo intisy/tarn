@@ -5,6 +5,7 @@
 #include "extractor.h"
 #include "layout.h"
 #include "store.h"
+#include "string_list.h"
 
 #include <stddef.h>
 
@@ -29,7 +30,12 @@ typedef struct {
     size_t objects_unreadable;
     /** Per extractor, in the order of tarn_extractors, the constructs it met and could not read. */
     size_t unread[TARN_EXTRACTOR_COUNT + 1];
+    /** The repos whose `git fetch` failed under `--fetch`, by key; each is still read at the refs it has. */
+    string_list fetches_failed;
 } tarn_index_summary;
+
+/** Frees what a summary holds beyond its counts. */
+void tarn_index_summary_free(tarn_index_summary *summary);
 
 /**
  * Indexes every repo of the layout, each in one transaction: a repo whose refs did not move since the last run is not

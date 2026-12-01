@@ -5,6 +5,7 @@
 #include "git_batch.h"
 #include "git_folder.h"
 #include "git_log.h"
+#include "languages.h"
 #include "memory.h"
 #include "path.h"
 #include "schema.h"
@@ -471,8 +472,9 @@ static int refs_moved(tarn_store *store, const char *repo, const tarn_branch_cho
 
 static void forget_role(tarn_store *store, const char *repo, const char *role) {
     char *statement = sqlite3_mprintf("DELETE FROM branch_read WHERE repo = %Q AND role = %Q; DELETE FROM file WHERE "
-                                      "repo = %Q AND role = %Q; DELETE FROM unreadable WHERE repo = %Q AND role = %Q",
-                                      repo, role, repo, role, repo, role);
+                                      "repo = %Q AND role = %Q; DELETE FROM unreadable WHERE repo = %Q AND role = %Q; "
+                                      "DELETE FROM language WHERE repo = %Q AND role = %Q",
+                                      repo, role, repo, role, repo, role, repo, role);
     tarn_store_execute(store, statement);
     sqlite3_free(statement);
     tarn_store_content_collect(store, repo);
@@ -515,6 +517,33 @@ static int store_unreadable(repo_read *read) {
     return result;
 }
 
+/**
+ * Replaces the role's count of code files per language, every tracked file outside `vendor/` counted, read or not, so
+ * an answer can name the languages it does not extract.
+ */
+static int store_languages(repo_read *read, const git_tree *tree) {
+    char *forget = sqlite3_mprintf("DELETE FROM language WHERE repo = %Q AND role = %Q", read->repo, read->choice->role);
+    sqlite3_stmt *statement;
+    size_t index;
+    int result = tarn_store_execute(read->store, forget);
+    sqlite3_free(forget);
+    statement = prepare(read->store, "INSERT INTO language(repo, role, language, files) VALUES (?1, ?2, ?3, 1) ON "
+                                     "CONFLICT(repo, role, language) DO UPDATE SET files = files + 1");
+    for (index = 0; result == 0 && statement != NULL && index < tree->count; index++) {
+        const git_tree_entry *entry = &tree->items[index];
+        const char *language = entry->gitlink || is_vendored(entry->path) ? NULL : tarn_language_of(entry->path);
+        if (language != NULL) {
+            sqlite3_reset(statement);
+            bind_text(statement, 1, read->repo);
+            bind_text(statement, 2, read->choice->role);
+            bind_text(statement, 3, language);
+            result = sqlite3_step(statement) == SQLITE_DONE ? 0 : -1;
+        }
+    }
+    sqlite3_finalize(statement);
+    return statement != NULL ? result : -1;
+}
+
 static int read_role(repo_read *read) {
     git_tree tree;
     size_t index;
@@ -534,6 +563,9 @@ static int read_role(repo_read *read) {
     read->tree = &tree;
     result = read_changed_files(read, &tree);
     read->tree = NULL;
+    if (result == 0) {
+        result = store_languages(read, &tree);
+    }
     git_tree_free(&tree);
     if (result == 0) {
         result = store_unreadable(read);
@@ -718,8 +750,8 @@ static int read_repo(tarn_store *store, const char *repo, const char *checkout, 
     tarn_branch_choices choices;
     char *signature;
     int moved;
-    if (options->fetch) {
-        git_fetch(checkout);
+    if (options->fetch && git_fetch(checkout) != 0) {
+        string_list_push(&summary->fetches_failed, repo);
     }
     if (tarn_branches_choose(checkout, options->branches, 0, &choices) != 0) {
         summary->repos_failed++;
@@ -750,6 +782,10 @@ static int read_repo(tarn_store *store, const char *repo, const char *checkout, 
     }
     update_follows(store, repo);
     return 0;
+}
+
+void tarn_index_summary_free(tarn_index_summary *summary) {
+    string_list_free(&summary->fetches_failed);
 }
 
 static const char *owner_key(const tarn_layout *layout, size_t index) {

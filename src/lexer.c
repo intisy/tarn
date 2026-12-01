@@ -600,3 +600,33 @@ lexer_token lexer_next(tarn_lexer *lexer) {
     lexer->previous = token;
     return token;
 }
+
+int lexer_next_generator_identifier(const lexer_token *token, lexer_generator_scan *scan, lexer_token *identifier) {
+    size_t line = token->line;
+    size_t index;
+    for (index = 0; index < scan->position; index++) {
+        line += token->start[index] == '\n';
+    }
+    while (scan->position < token->length) {
+        const char *at = token->start + scan->position;
+        if (at[0] == '$' && scan->position + 1 < token->length && at[1] == '<') {
+            scan->depth++;
+            scan->position += 2;
+        } else if (at[0] == '>' && scan->depth > 0) {
+            scan->depth--;
+            scan->position++;
+        } else if (scan->depth > 0 && is_identifier_start(at[0]) &&
+                   (scan->position == 0 || !is_identifier_part(at[-1]))) {
+            size_t start = scan->position;
+            while (scan->position < token->length && is_identifier_part(token->start[scan->position])) {
+                scan->position++;
+            }
+            *identifier = make_token(TOKEN_IDENTIFIER, token->start + start, scan->position - start, line);
+            return 1;
+        } else {
+            line += at[0] == '\n';
+            scan->position++;
+        }
+    }
+    return 0;
+}

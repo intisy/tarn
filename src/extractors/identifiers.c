@@ -95,9 +95,21 @@ static int same_identifier(const posting *first, const posting *second) {
     return first->length == second->length && memcmp(first->start, second->start, first->length) == 0;
 }
 
+static void add_posting(posting **postings, size_t *count, size_t *capacity, const lexer_token *token) {
+    if (*count == *capacity) {
+        *capacity = *capacity == 0 ? 256 : *capacity * 2;
+        *postings = memory_resize(*postings, *capacity * sizeof **postings);
+    }
+    (*postings)[*count].start = token->start;
+    (*postings)[*count].length = token->length;
+    (*postings)[*count].line = token->line;
+    (*count)++;
+}
+
 /**
  * Posts each identifier outside comments and strings once per file, at the line it first appears on; the other lines
- * are found on demand by reading the file again, which keeps the index to one row per name and file.
+ * are found on demand by reading the file again, which keeps the index to one row per name and file. In CMake the
+ * names inside a generator expression are posted too, quoted or not.
  */
 static int extract(const tarn_source *source, tarn_emit *emit) {
     tarn_lexer lexer;
@@ -110,17 +122,15 @@ static int extract(const tarn_source *source, tarn_emit *emit) {
     syntax_of(source->path, &syntax);
     lexer_init(&lexer, source->content, source->length, syntax);
     for (token = lexer_next(&lexer); token.kind != TOKEN_END; token = lexer_next(&lexer)) {
-        if (token.kind != TOKEN_IDENTIFIER) {
-            continue;
+        if (token.kind == TOKEN_IDENTIFIER) {
+            add_posting(&postings, &count, &capacity, &token);
+        } else if (syntax == LEXER_CMAKE && (token.kind == TOKEN_WORD || token.kind == TOKEN_STRING)) {
+            lexer_generator_scan scan = {0, 0};
+            lexer_token inside;
+            while (lexer_next_generator_identifier(&token, &scan, &inside)) {
+                add_posting(&postings, &count, &capacity, &inside);
+            }
         }
-        if (count == capacity) {
-            capacity = capacity == 0 ? 256 : capacity * 2;
-            postings = memory_resize(postings, capacity * sizeof *postings);
-        }
-        postings[count].start = token.start;
-        postings[count].length = token.length;
-        postings[count].line = token.line;
-        count++;
     }
     if (count > 1) {
         qsort(postings, count, sizeof *postings, compare_postings);

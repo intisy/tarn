@@ -317,23 +317,40 @@ static void append_fact_edges(sql_text *sql, const tarn_fact_kind *fact) {
     free(first);
 }
 
-/** A subject or object condition on column; `?` adds none. */
-static void append_match(sql_text *sql, const char *column, const char *value, string_list *parameters) {
+/**
+ * A subject or object condition on column; `?` adds none. With resolution, the column holding a fact's resolution, a
+ * computed fact's expression text matches too, ignoring case: the text as a part of it, or the glob over it, so
+ * `pins *core*` finds `${WEIVEL_CORE_SOURCE_DIR}`.
+ */
+static void append_match(sql_text *sql, const char *column, const char *resolution, const char *value,
+                         string_list *parameters) {
     char *condition;
+    char *computed = NULL;
     if (strcmp(value, "?") == 0) {
         return;
     }
     if (strchr(value, '*') != NULL) {
-        condition = sqlite3_mprintf(" AND %s GLOB ?", column);
+        if (resolution != NULL) {
+            computed = sqlite3_mprintf(" OR (%s = 'computed' AND lower(%s) GLOB lower(?))", resolution, column);
+        }
+        condition = sqlite3_mprintf(" AND (%s GLOB ?%s)", column, computed != NULL ? computed : "");
         string_list_push(parameters, value);
     } else {
-        condition = sqlite3_mprintf(" AND (%s = ? OR substr(%s, -length(?) - 1) = '/' || ?)", column, column);
+        if (resolution != NULL) {
+            computed = sqlite3_mprintf(" OR (%s = 'computed' AND instr(lower(%s), lower(?)) > 0)", resolution, column);
+        }
+        condition = sqlite3_mprintf(" AND (%s = ? OR substr(%s, -length(?) - 1) = '/' || ?%s)", column, column,
+                                    computed != NULL ? computed : "");
         string_list_push(parameters, value);
         string_list_push(parameters, value);
         string_list_push(parameters, value);
     }
+    if (computed != NULL) {
+        string_list_push(parameters, value);
+    }
     append(sql, condition);
     sqlite3_free(condition);
+    sqlite3_free(computed);
 }
 
 static size_t column_position(const char *columns, const char *name) {
@@ -372,14 +389,15 @@ static void append_column_list(sql_text *sql, const char *prefix, size_t count) 
     }
 }
 
-static void append_chain(sql_text *sql, const tarn_pattern *pattern, size_t count, string_list *parameters) {
+static void append_chain(sql_text *sql, const tarn_pattern *pattern, size_t count, const char *resolution,
+                         string_list *parameters) {
     char *depth;
     append(sql, ", chain(start, subject, object, repo, file, line, depth");
     append_column_list(sql, "", count);
     append(sql, ") AS (SELECT subject, subject, object, repo, file, line, 1");
     append_column_list(sql, "", count);
     append(sql, " FROM matched WHERE 1");
-    append_match(sql, "subject", pattern->subject, parameters);
+    append_match(sql, "subject", NULL, pattern->subject, parameters);
     append(sql, " UNION SELECT chain.start, matched.subject, matched.object, matched.repo, matched.file, "
                 "matched.line, chain.depth + 1");
     append_column_list(sql, "matched.", count);
@@ -390,7 +408,7 @@ static void append_chain(sql_text *sql, const tarn_pattern *pattern, size_t coun
     append(sql, " SELECT start, object, repo, file, line, min(depth)");
     append_column_list(sql, "", count);
     append(sql, " FROM chain WHERE 1");
-    append_match(sql, "object", pattern->object, parameters);
+    append_match(sql, "object", resolution, pattern->object, parameters);
     append(sql, " GROUP BY start, object ORDER BY start, min(depth), object");
 }
 
@@ -398,7 +416,10 @@ char *tarn_pattern_sql(const tarn_pattern *pattern, string_list *parameters) {
     const pattern_relation *relation = find_relation(pattern->kind);
     char *columns = tarn_pattern_columns(pattern->kind);
     size_t count = column_count(columns);
+    size_t resolution_position = relation == NULL ? column_position(columns, "resolution") : 0;
+    char resolution[32];
     sql_text sql = {NULL, 0};
+    snprintf(resolution, sizeof resolution, "c%zu", resolution_position);
     append(&sql, "WITH RECURSIVE ");
     if (relation != NULL && relation->prelude != NULL) {
         append(&sql, relation->prelude);
@@ -415,13 +436,13 @@ char *tarn_pattern_sql(const tarn_pattern *pattern, string_list *parameters) {
     append_filters(&sql, pattern, columns, parameters);
     append(&sql, ")");
     if (pattern->chain) {
-        append_chain(&sql, pattern, count, parameters);
+        append_chain(&sql, pattern, count, resolution_position > 0 ? resolution : NULL, parameters);
     } else {
         append(&sql, " SELECT subject, object, repo, file, line, 1");
         append_column_list(&sql, "", count);
         append(&sql, " FROM matched WHERE 1");
-        append_match(&sql, "subject", pattern->subject, parameters);
-        append_match(&sql, "object", pattern->object, parameters);
+        append_match(&sql, "subject", NULL, pattern->subject, parameters);
+        append_match(&sql, "object", resolution_position > 0 ? resolution : NULL, pattern->object, parameters);
         append(&sql, " ORDER BY subject, object, repo, file, line");
     }
     free(columns);

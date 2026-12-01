@@ -83,7 +83,8 @@ add_executable(indexer_test indexer_test.c test_assert.c test_git.c)
 target_link_libraries(indexer_test PRIVATE tarn_objects)
 tarn_strict_warnings(indexer_test)
 foreach(case IN ITEMS branch-choice without-a-remote local-commits-ahead branch-local second-run-reads-no-blob
-        moved-ref-rereads-one-blob dirty-tree-recorded-not-indexed fetch-runs-git-fetch read-command-reindexes-moved-repo
+        moved-ref-rereads-one-blob dirty-tree-recorded-not-indexed fetch-runs-git-fetch failed-fetch-is-named
+        read-command-reindexes-moved-repo
         vendored-repo-not-indexed identical-blob-stored-once forget-roles-gone file-forget-keeps-shared-content
         unchanged-repo-starts-no-git unborn-head-is-empty fetch-refreshes-fetch-time remote-url-without-userinfo
         vendor-folder-in-a-repo-not-indexed unreadable-blob-skipped-and-counted unreadable-tree-skipped-and-counted
@@ -98,7 +99,8 @@ tarn_strict_warnings(written_test)
 foreach(case IN ITEMS descent-doc-sections-are-current records-and-archives-are-kinded tasks-yield-state-and-names
         faq-yields-targets-not-sections source-mirror-explains-its-folder purpose-is-the-first-sentence
         org-tree-purpose-and-to-write content-md-is-not-read crlf-bom-and-non-ascii-read-as-plain
-        decisions-yield-revision-and-title)
+        decisions-yield-revision-and-title rules-and-claude-are-current superseded-record-names-its-replacement
+        faq-today-links-are-provenance)
     tarn_test_case(written ${case})
     set_tests_properties(written/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()
@@ -182,6 +184,16 @@ tarn_expect_answer(ask-who-calls-a-workflow 0 . ask "who calls merge.yml" --all)
 tarn_expect_answer(ask-who-uses-a-symbol 0 . ask "who uses engine_run" --all)
 tarn_expect_answer(ask-who-uses-a-part-of-a-name 0 . ask "who uses the run function" --all)
 tarn_expect_answer(ask-json 0 . ask "how does the host drain the event queue" --all --json)
+tarn_expect_answer(ask-searches-records-below-current 0 . ask "when does the host check each deadline" --all)
+tarn_expect_answer(ask-reads-rules-as-current 0 . ask "how is every limit kept" --all)
+tarn_expect_answer(ask-ranks-a-superseded-spec-below-its-replacement 0 . ask "how does the tick counter tick" --all)
+tarn_expect_answer(ask-follows-no-today-link 0 . ask "where are the limits kept" --all --json)
+tarn_expect_answer(ask-cites-the-best-section-of-an-faq-target 0 . ask "how does a timeout fire when the host drains the queue"
+    --all)
+tarn_expect_answer(ask-files-written-with-tests 0 . ask "which files are we writing to" --all --tests)
+tarn_expect_answer(show-a-queue-repo-lists-its-tasks 0 . show acme/docs)
+tarn_expect_answer(query-pins-match-a-computed-expression 0 . query "? pins *place*" --all)
+tarn_expect_answer(query-pins-computed-json 0 . query "? pins *place*" --all --json)
 tarn_expect_answer(query-unknown-subject 0 . query "? names acme/engine" --all)
 tarn_expect_answer(query-chain 0 . query "acme contains* ?" --all)
 tarn_expect_answer(query-column-filter 0 . query "? names engine state=open" --all)
@@ -528,7 +540,9 @@ foreach(case IN ITEMS workflow-uses-with-ref-and-inputs workflow-env-keys cmake-
         cmake-file-writes-exact-and-computed package-json-git-dependencies vendored-files-not-extracted
         crlf-bom-and-non-ascii-extract-as-plain unread-constructs-counted identifiers-skip-comments-and-strings
         identifiers-only-from-languages-read-by-their-rules identifiers-posted-once-per-file vendored-code-never-posted
-        changed-file-forgets-its-old-facts workflow-block-scalar-body-not-read workflow-bom-before-the-first-key)
+        changed-file-forgets-its-old-facts workflow-block-scalar-body-not-read workflow-bom-before-the-first-key
+        cmake-variable-set-once-resolves cmake-function-hands-back-a-variable cmake-parameter-read-at-each-call
+        cmake-unsure-variable-stays-computed identifiers-inside-generator-expressions workflow-secrets-and-with-names)
     tarn_test_case(extract ${case})
     set_tests_properties(extract/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()
