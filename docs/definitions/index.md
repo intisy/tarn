@@ -21,7 +21,9 @@ tarn finds the tree from the disk, the remotes and the hosts; it reads no file w
    a checkout inside a checkout (`siblings/`, a data folder, a vendored clone) is a nested checkout, never a repo.
 3. A grouping folder is any other folder on the way from the root to a repo. A folder whose name starts with `.` is
    skipped.
-4. Every direct grouping child of the root is an org, whatever its repos' accounts are.
+4. Every direct grouping child of the root is an org, whatever its repos' accounts are. A checkout directly under the
+   root is a repo that belongs to no org, unless it holds further checkouts (a superproject): then it is an org named
+   after its folder, and its own checkout is one of that org's repos. There is no org named after the root itself.
 5. Below an org, a grouping folder is a sub-org when it holds an org docs tree (a repo whose root `VERSION` reads
    `tarn <n>`) or its name equals, ignoring case, the host account of a repo inside it; any other is a group of its
    nearest enclosing org or sub-org.
@@ -29,10 +31,11 @@ tarn finds the tree from the disk, the remotes and the hosts; it reads no file w
    with no checkout is shown as `not on disk` under the org whose checkouts use that account.
 7. A link (a junction or a symbolic link) is never followed, so a repo is never reached twice; a repo is one repo by
    its root commit and its remote, however many checkouts it has.
-8. A repo under a grouping folder named `vendor` is someone else's code: listed with its remote and never read.
+8. A repo with a grouping folder named `vendor` anywhere on its path is vendored, someone else's code: listed with its
+   remote and never read.
 
-A tree that does not follow the convention degrades rather than failing: a root whose children are repos is one org
-named after the root, a repo with no remote is placed by its folder, a repo whose account differs from its folder's is
+A tree that does not follow the convention degrades rather than failing: a root whose children are repos holds repos
+of no org (rule 4), a repo with no remote is placed by its folder, a repo whose account differs from its folder's is
 kept where its folder puts it and marked `account differs`, and `show` on any folder says which rule placed it.
 
 ## What it holds, and where
