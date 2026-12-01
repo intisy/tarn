@@ -16,8 +16,7 @@ adopts it, and it does not rewrite records such as plans, specs and decisions.
 ## Versions
 
 Every docs tree declares the version it follows in one small file, and the checker judges it against that version, so a
-tree is never misread by rules written for another version. Version 2 is the current one, and `tarn upgrade`
-moves a version 1 tree to it.
+tree is never misread by rules written for another version. Version 2 is the current one.
 
 ## Adopting
 

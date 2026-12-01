@@ -82,8 +82,8 @@ static int accept_version(const check_context *context, const char *path, versio
     }
     if (version.number >= 1 && version.number < CHECK_VERSION) {
         report_add(context->out, SEVERITY_REFUSED, path, 1, "version-old",
-                   "declares tarn %ld, which this checker no longer reads; tarn upgrade --write moves the tree to "
-                   "tarn %d",
+                   "declares tarn %ld, which this checker no longer reads; its caller pins the last tarn commit of "
+                   "that version until the tree moves to tarn %d",
                    version.number, CHECK_VERSION);
         return 0;
     }
