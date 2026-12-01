@@ -277,16 +277,10 @@ add_test(NAME cli/warn-only-prints-every-finding-and-exits-zero
         -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_exit.cmake)
 set_tests_properties(cli/warn-only-prints-every-finding-and-exits-zero PROPERTIES FIXTURES_REQUIRED trees)
 
-if(CMAKE_HOST_WIN32)
-    set(TARN_STUB_GIT git.cmd)
-else()
-    set(TARN_STUB_GIT git)
-endif()
 set(TARN_STUB_GIT_FOLDER ${CMAKE_CURRENT_BINARY_DIR}/stub-git)
-file(REMOVE_RECURSE ${TARN_STUB_GIT_FOLDER})
-file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/stub-git/${TARN_STUB_GIT} DESTINATION ${TARN_STUB_GIT_FOLDER}
-    FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/stub-git/${TARN_STUB_GIT})
+add_executable(stub_git stub_git.c)
+set_target_properties(stub_git PROPERTIES OUTPUT_NAME git RUNTIME_OUTPUT_DIRECTORY $<1:${TARN_STUB_GIT_FOLDER}>)
+tarn_strict_warnings(stub_git)
 file(TO_NATIVE_PATH ${TARN_STUB_GIT_FOLDER} TARN_STUB_GIT_PATH)
 set_tests_properties(check/source-doc-stale check/source-doc-shallow PROPERTIES ENVIRONMENT "PATH=${TARN_STUB_GIT_PATH}")
 
