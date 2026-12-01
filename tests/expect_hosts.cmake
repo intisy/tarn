@@ -1,6 +1,7 @@
 # `tarn hosts` against a stub curl first on PATH: pagination, a 403 on one account reported while the others are
 # stored, public repos only without a token, the token kept out of the argument list and the store, a missing curl
-# refused by name, a listed repo with no checkout shown by `map` as not on disk, and the repos snapshot `--snapshot`
+# refused by name, a token's quote and backslash escaped for curl's configuration and a token holding a line break
+# refused, a listed repo with no checkout shown by `map` as not on disk, and the repos snapshot `--snapshot`
 # writes, never for an account the host refused. What a host answers is not
 # trusted: an account is percent-encoded into its URL, a name GitHub never gives a repo is refused and counted, an
 # answer over the size limit is refused, and a control character in a purpose never reaches the terminal. WORK is the
@@ -197,6 +198,22 @@ run_tarn(0 map --all)
 expect_in("${tarn_output}" "repo  delta/good  The \\[2Jgood repo\\.  not on disk" "a purpose without its control characters")
 expect_not_in("${tarn_output}" "${escape}" "a control character printed")
 expect_not_in("${tarn_output}" "evil|bad/name|31mred|xxxxxxxxxx" "a refused name printed")
+
+file(REMOVE "${WORK}/curl-input.log")
+set(ENV{TARN_TOKEN} "quote\"and\\slash")
+run_tarn(0 hosts --account acme)
+unset(ENV{TARN_TOKEN})
+file(READ "${WORK}/curl-input.log" input_log)
+expect_in("${input_log}" "Bearer quote\\\\\"and\\\\\\\\slash\"\n" "a quote and a backslash escaped for curl's config")
+
+file(REMOVE "${WORK}/curl-input.log")
+set(ENV{TARN_TOKEN} "first\nurl = \"https://example.invalid/\"")
+run_tarn(1 hosts --account acme)
+unset(ENV{TARN_TOKEN})
+expect_in("${tarn_output}" "holds a line break" "a token with a line break refused")
+if(EXISTS "${WORK}/curl-input.log")
+    string(APPEND failures "curl was run with a token holding a line break\n")
+endif()
 
 if(NOT failures STREQUAL "")
     message(FATAL_ERROR "${failures}")
