@@ -100,7 +100,43 @@ static void fact_tables_keyed_by_content(const char *work_folder) {
     tarn_store_close(store);
 }
 
+/** A posting kind interns its names and keys its rows by name and content without a row id, posting a name once. */
+static void postings_interned_and_keyed_by_name(const char *work_folder) {
+    tarn_store *store = open_store(work_folder);
+    tarn_emit *emit = tarn_emit_open(store);
+    const char *values[1] = {"engine_run"};
+    tarn_emit_begin(emit, "org/app", "a.c", "0123456789abcdef0123456789abcdef01234567", "identifiers");
+    EXPECT_TRUE(tarn_emit_fact(emit, "references", 3, values) == 0);
+    EXPECT_TRUE(tarn_emit_fact(emit, "references", 9, values) == 0);
+    tarn_emit_begin(emit, "org/app", "b.c", "0123456789abcdef0123456789abcdef01234568", "identifiers");
+    EXPECT_TRUE(tarn_emit_fact(emit, "references", 4, values) == 0);
+    EXPECT_TRUE(count_rows(store, "SELECT count(*) FROM fact_references WHERE identifier = 'engine_run' AND extractor = "
+                                  "'identifiers'") == 2);
+    EXPECT_TRUE(count_rows(store, "SELECT line FROM fact_references WHERE file = 'a.c'") == 3);
+    EXPECT_TRUE(count_rows(store, "SELECT count(*) FROM name WHERE text = 'engine_run'") == 1);
+    EXPECT_TRUE(count_rows(store, "SELECT count(*) FROM sqlite_master WHERE name = 'fact_references_data' AND sql LIKE "
+                                  "'%WITHOUT ROWID%'") == 1);
+    EXPECT_TRUE(count_rows(store, "SELECT count(*) FROM pragma_table_info('fact_references_data')") == 3);
+    tarn_emit_close(emit);
+    tarn_store_close(store);
+}
+
+/** A kind one extractor alone emits stores no extractor; its view names it all the same. */
+static void implied_extractor_not_stored(const char *work_folder) {
+    tarn_store *store = open_store(work_folder);
+    size_t kind;
+    for (kind = 0; kind < tarn_fact_kind_count; kind++) {
+        char *sql = sqlite3_mprintf("SELECT count(*) FROM pragma_table_info('fact_%q_data') WHERE name = 'extractor'",
+                                    tarn_fact_kinds[kind].name);
+        EXPECT_TRUE(count_rows(store, sql) == (strchr(tarn_fact_kinds[kind].extractor, ' ') != NULL));
+        sqlite3_free(sql);
+    }
+    tarn_store_close(store);
+}
+
 static const test_case cases[] = {
+    {"postings-interned-and-keyed-by-name", postings_interned_and_keyed_by_name},
+    {"implied-extractor-not-stored", implied_extractor_not_stored},
     {"unknown-kind-refused", unknown_kind_refused},
     {"kind-refused-from-an-extractor-it-does-not-name", kind_refused_from_an_extractor_it_does_not_name},
     {"unread-counted-per-source", unread_counted_per_source},
