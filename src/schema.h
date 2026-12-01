@@ -1,8 +1,6 @@
 #ifndef TARN_SCHEMA_H
 #define TARN_SCHEMA_H
 
-#include "string_list.h"
-
 #include <stddef.h>
 
 typedef struct {
@@ -19,13 +17,10 @@ extern const size_t tarn_fact_kind_count;
 extern const char *const tarn_repo_tables[];
 /**
  * The tables read from a file's content, each row keyed by `repo`, `file` and `blob` rather than by role, so a file
- * identical at both branches is read and stored once and each role's `file` row points at it. The fact tables are
- * keyed the same way and are not listed here; tarn_content_table_names lists both.
+ * identical at both branches is read and stored once and each role's `file` row points at it. The fact rows are keyed
+ * the same way through the `content` table's id, in `fact_<name>_data`, read through the view `fact_<name>`.
  */
 extern const char *const tarn_content_tables[];
-
-/** Every table keyed by content, the fact tables included, as a list of new strings the caller frees. */
-void tarn_content_table_names(string_list *names);
 
 /**
  * The whole schema as one script of statements, the fact tables generated from `kinds.def`, as a new string the caller

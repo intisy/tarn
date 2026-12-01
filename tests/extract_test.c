@@ -417,6 +417,24 @@ static void vendored_code_never_posted(const char *work_folder) {
     free_fixture(&made);
 }
 
+/** A file whose blob changed leaves no fact and no content row of its old blob behind. */
+static void changed_file_forgets_its_old_facts(const char *work_folder) {
+    static const char *const files[] = {".github/workflows/ci.yml", "env:\n  OLD_NAME: one\n", NULL};
+    extract_fixture made;
+    char *repo;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    repo = path_join(made.root, "org/app");
+    commit_file(repo, ".github/workflows/ci.yml", "env:\n  NEW_NAME: two\n", "rename");
+    index_fixture(&made);
+    expect_answer(made.store, env_sql, "NEW_NAME:2");
+    expect_answer(made.store, "SELECT count(*) FROM content", "1");
+    expect_answer(made.store, "SELECT count(*) FROM fact_reads_env_data", "1");
+    free(repo);
+    free_fixture(&made);
+}
+
 static const test_case cases[] = {
     {"workflow-uses-with-ref-and-inputs", workflow_uses_with_ref_and_inputs},
     {"workflow-env-keys", workflow_env_keys},
@@ -432,6 +450,7 @@ static const test_case cases[] = {
     {"identifiers-skip-comments-and-strings", identifiers_skip_comments_and_strings},
     {"identifiers-posted-once-per-file", identifiers_posted_once_per_file},
     {"vendored-code-never-posted", vendored_code_never_posted},
+    {"changed-file-forgets-its-old-facts", changed_file_forgets_its_old_facts},
 };
 
 int main(int argument_count, char **arguments) {

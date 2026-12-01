@@ -192,13 +192,31 @@ static int delete_repo_rows(tarn_store *store, const char *table, const char *re
     return deleted;
 }
 
-int tarn_store_content_collect(tarn_store *store, const char *repo) {
-    string_list tables;
+/** Deletes the fact rows of the content rows the condition selects, then those content rows. */
+static int forget_facts(tarn_store *store, const char *content_condition) {
     size_t index;
     int result = 0;
-    tarn_content_table_names(&tables);
-    for (index = 0; result == 0 && index < tables.count; index++) {
-        const char *table = tables.items[index];
+    char *statement;
+    for (index = 0; result == 0 && index < tarn_fact_kind_count; index++) {
+        statement = sqlite3_mprintf("DELETE FROM \"fact_%w_data\" WHERE content IN (SELECT id FROM content c WHERE %s)",
+                                    tarn_fact_kinds[index].name, content_condition);
+        result = tarn_store_execute(store, statement);
+        sqlite3_free(statement);
+    }
+    if (result == 0) {
+        statement = sqlite3_mprintf("DELETE FROM content AS c WHERE %s", content_condition);
+        result = tarn_store_execute(store, statement);
+        sqlite3_free(statement);
+    }
+    return result;
+}
+
+int tarn_store_content_collect(tarn_store *store, const char *repo) {
+    size_t index;
+    int result = 0;
+    char *condition;
+    for (index = 0; result == 0 && tarn_content_tables[index] != NULL; index++) {
+        const char *table = tarn_content_tables[index];
         char *statement = sqlite3_mprintf("DELETE FROM \"%w\" WHERE repo = %Q AND NOT EXISTS (SELECT 1 FROM file WHERE "
                                           "file.repo = \"%w\".repo AND file.path = \"%w\".file AND file.blob = "
                                           "\"%w\".blob)",
@@ -206,23 +224,32 @@ int tarn_store_content_collect(tarn_store *store, const char *repo) {
         result = tarn_store_execute(store, statement);
         sqlite3_free(statement);
     }
-    string_list_free(&tables);
+    condition = sqlite3_mprintf("c.repo = %Q AND NOT EXISTS (SELECT 1 FROM file WHERE file.repo = c.repo AND "
+                                "file.path = c.file AND file.blob = c.blob)",
+                                repo);
+    if (result == 0) {
+        result = forget_facts(store, condition);
+    }
+    sqlite3_free(condition);
     return result;
 }
 
 /** Deletes the content rows of one file at one blob, which the caller has found no role still points at. */
 static int forget_content(tarn_store *store, const char *repo, const char *file, const char *blob) {
-    string_list tables;
     size_t index;
     int result = 0;
-    tarn_content_table_names(&tables);
-    for (index = 0; result == 0 && index < tables.count; index++) {
+    char *condition;
+    for (index = 0; result == 0 && tarn_content_tables[index] != NULL; index++) {
         char *statement = sqlite3_mprintf("DELETE FROM \"%w\" WHERE repo = %Q AND file = %Q AND blob = %Q",
-                                          tables.items[index], repo, file, blob);
+                                          tarn_content_tables[index], repo, file, blob);
         result = tarn_store_execute(store, statement);
         sqlite3_free(statement);
     }
-    string_list_free(&tables);
+    condition = sqlite3_mprintf("c.repo = %Q AND c.file = %Q AND c.blob = %Q", repo, file, blob);
+    if (result == 0) {
+        result = forget_facts(store, condition);
+    }
+    sqlite3_free(condition);
     return result;
 }
 
@@ -282,13 +309,10 @@ int tarn_store_repo_forget(tarn_store *store, const char *repo) {
             return -1;
         }
     }
-    for (index = 0; index < tarn_fact_kind_count; index++) {
-        char *table = sqlite3_mprintf("fact_%s", tarn_fact_kinds[index].name);
-        int deleted = delete_repo_rows(store, table, repo);
-        sqlite3_free(table);
-        if (deleted != 0) {
-            return -1;
-        }
+    {
+        char *condition = sqlite3_mprintf("c.repo = %Q", repo);
+        int forgotten = forget_facts(store, condition);
+        sqlite3_free(condition);
+        return forgotten;
     }
-    return 0;
 }

@@ -1,6 +1,7 @@
 #include "schema.h"
 
 #include "memory.h"
+#include "sqlite3.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,9 +52,10 @@ static const char fixed_tables[] =
     "CREATE INDEX decision_by_content ON decision(repo, file, blob);\n"
     "CREATE TABLE faq(repo TEXT, file TEXT, blob TEXT, line INTEGER, question TEXT, targets TEXT);\n"
     "CREATE INDEX faq_by_content ON faq(repo, file, blob);\n"
-    "CREATE TABLE gap(asked_at INTEGER, question TEXT, scope TEXT);\n";
+    "CREATE TABLE gap(asked_at INTEGER, question TEXT, scope TEXT);\n"
+    "CREATE TABLE content(id INTEGER PRIMARY KEY, repo TEXT, file TEXT, blob TEXT, UNIQUE(repo, file, blob));\n";
 
-static const char common_fact_columns[] = "repo TEXT, file TEXT, blob TEXT, line INTEGER, extractor TEXT";
+static const char common_fact_columns[] = "content INTEGER, line INTEGER, extractor TEXT";
 
 static void append(char **script, size_t *length, const char *text) {
     size_t added = strlen(text);
@@ -81,43 +83,54 @@ static void append_kind_columns(char **script, size_t *length, const char *colum
     }
 }
 
-static void append_fact_table(char **script, size_t *length, const tarn_fact_kind *kind) {
-    char *first = memory_copy_bytes(kind->columns, strcspn(kind->columns, " "));
-    append(script, length, "CREATE TABLE fact_");
-    append(script, length, kind->name);
-    append(script, length, "(");
-    append(script, length, common_fact_columns);
-    append_kind_columns(script, length, kind->columns);
-    append(script, length, ");\nCREATE INDEX fact_");
-    append(script, length, kind->name);
-    append(script, length, "_by_content ON fact_");
-    append(script, length, kind->name);
-    append(script, length, "(repo, file, blob);\n");
-    if (first[0] != '\0') {
-        append(script, length, "CREATE INDEX fact_");
-        append(script, length, kind->name);
-        append(script, length, "_by_object ON fact_");
-        append(script, length, kind->name);
-        append(script, length, "(");
-        append(script, length, first);
-        append(script, length, ");\n");
+/** The view's select list of the kind's own columns: `, d.<column>` for each. */
+static void append_view_columns(char **script, size_t *length, const char *columns) {
+    const char *start = columns;
+    while (*start != '\0') {
+        size_t word = strcspn(start, " ");
+        if (word > 0) {
+            char *column = memory_copy_bytes(start, word);
+            append(script, length, ", d.");
+            append(script, length, column);
+            free(column);
+        }
+        start += word;
+        while (*start == ' ') {
+            start++;
+        }
     }
-    free(first);
 }
 
-void tarn_content_table_names(string_list *names) {
-    size_t index;
-    string_list_init(names);
-    for (index = 0; tarn_content_tables[index] != NULL; index++) {
-        string_list_push(names, tarn_content_tables[index]);
+/**
+ * A kind's rows live in `fact_<name>_data`, each pointing at its content by id, and the view `fact_<name>` reads them
+ * with the repo, file and blob of that content.
+ * @implNote Keeping the repo, file and blob on every row made the identifier index 600 MB on the real tree, against
+ * 115 MB with the content id, since a file posts hundreds of names.
+ */
+static void append_fact_table(char **script, size_t *length, const tarn_fact_kind *kind) {
+    char *first = memory_copy_bytes(kind->columns, strcspn(kind->columns, " "));
+    char *part = sqlite3_mprintf("CREATE TABLE fact_%s_data(%s", kind->name, common_fact_columns);
+    append(script, length, part);
+    sqlite3_free(part);
+    append_kind_columns(script, length, kind->columns);
+    part = sqlite3_mprintf(");\nCREATE INDEX fact_%s_by_content ON fact_%s_data(content);\n", kind->name, kind->name);
+    append(script, length, part);
+    sqlite3_free(part);
+    if (first[0] != '\0') {
+        part = sqlite3_mprintf("CREATE INDEX fact_%s_by_object ON fact_%s_data(%s);\n", kind->name, kind->name, first);
+        append(script, length, part);
+        sqlite3_free(part);
     }
-    for (index = 0; index < tarn_fact_kind_count; index++) {
-        char *table = memory_allocate(strlen(tarn_fact_kinds[index].name) + 6);
-        strcpy(table, "fact_");
-        strcat(table, tarn_fact_kinds[index].name);
-        string_list_push(names, table);
-        free(table);
-    }
+    part = sqlite3_mprintf("CREATE VIEW fact_%s AS SELECT c.repo AS repo, c.file AS file, c.blob AS blob, d.line AS line, "
+                           "d.extractor AS extractor",
+                           kind->name);
+    append(script, length, part);
+    sqlite3_free(part);
+    append_view_columns(script, length, kind->columns);
+    part = sqlite3_mprintf(" FROM fact_%s_data d JOIN content c ON c.id = d.content;\n", kind->name);
+    append(script, length, part);
+    sqlite3_free(part);
+    free(first);
 }
 
 char *tarn_schema_script(void) {
