@@ -522,3 +522,12 @@ set_tests_properties(hosts/list-what-is-not-on-disk PROPERTIES ENVIRONMENT "${TA
 add_test(NAME index/unreadable-object-marked
     COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/index/unreadable
         -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_unreadable.cmake)
+
+add_executable(process_test process_test.c test_assert.c)
+target_link_libraries(process_test PRIVATE tarn_objects)
+tarn_strict_warnings(process_test)
+foreach(case IN ITEMS working-folder-never-searched relative-path-entry-never-searched
+        absolute-entry-after-them-is-searched pathext-honoured batch-file-refuses-what-cmd-would-expand)
+    tarn_test_case(process ${case})
+    set_tests_properties(process/${case} PROPERTIES ENVIRONMENT "TARN_STUB_PROGRAM=$<TARGET_FILE:stub_curl>")
+endforeach()
