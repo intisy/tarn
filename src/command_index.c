@@ -12,9 +12,11 @@
 #include <string.h>
 
 static const char usage[] = "usage: tarn index [--fetch] [--root <folder>] [--branch local|remote] [--repo <folder or "
-                            "repo>] [--json]\n"
+                            "repo>] [--exclude <glob> ... | --exclude-none] [--json]\n"
                             "--root is remembered for every later command; --repo indexes the one repo holding a "
-                            "folder, or named by its key; a new clone under the root is placed by its org's folders.\n";
+                            "folder, or named by its key; a new clone under the root is placed by its org's folders.\n"
+                            "--exclude leaves out every file whose <repo>/<path> the glob matches, remembered by the "
+                            "index for every later read until --exclude or --exclude-none replaces it.\n";
 
 typedef struct {
     int fetch;
@@ -22,11 +24,15 @@ typedef struct {
     tarn_branch_mode branches;
     const char *root;
     const char *repo;
+    /** Set when `--exclude` or `--exclude-none` was given, so the remembered globs are replaced by excludes. */
+    int set_excludes;
+    string_list excludes;
 } index_command;
 
 static int parse_index_command(int argument_count, char **arguments, index_command *parsed) {
     int index;
     memset(parsed, 0, sizeof *parsed);
+    string_list_init(&parsed->excludes);
     parsed->branches = TARN_BRANCHES_REMOTE;
     for (index = 1; index < argument_count; index++) {
         const char *argument = arguments[index];
@@ -39,6 +45,11 @@ static int parse_index_command(int argument_count, char **arguments, index_comma
             parsed->root = arguments[++index];
         } else if (strcmp(argument, "--repo") == 0 && has_value) {
             parsed->repo = arguments[++index];
+        } else if (strcmp(argument, "--exclude") == 0 && has_value && arguments[index + 1][0] != '\0') {
+            parsed->set_excludes = 1;
+            string_list_push(&parsed->excludes, arguments[++index]);
+        } else if (strcmp(argument, "--exclude-none") == 0) {
+            parsed->set_excludes = 1;
         } else if (strcmp(argument, "--branch") == 0 && has_value && strcmp(arguments[index + 1], "local") == 0) {
             parsed->branches = TARN_BRANCHES_LOCAL;
             index++;
@@ -324,6 +335,12 @@ static int run_index(const index_command *parsed, const tarn_place_paths *places
         free(root);
         return EXIT_REFUSED;
     }
+    if (parsed->set_excludes && tarn_index_set_excludes(store, &parsed->excludes) < 0) {
+        fputs("tarn: the index refused to remember the exclusions\n", stderr);
+        tarn_store_close(store);
+        free(root);
+        return EXIT_REFUSED;
+    }
     result = parsed->repo != NULL ? index_one_repo(parsed, places, store, working)
                                   : index_root(parsed, places, store, root);
     tarn_store_close(store);
@@ -338,11 +355,13 @@ int command_index_run(int argument_count, char **arguments) {
     char *working;
     int result;
     if (!parse_index_command(argument_count, arguments, &parsed)) {
+        string_list_free(&parsed.excludes);
         fputs(usage, stderr);
         return EXIT_BAD_USAGE;
     }
     if (tarn_places(&environment, &places) != 0) {
         fputs("tarn: the cache and state places cannot be found; set TARN_CACHE and TARN_STATE\n", stderr);
+        string_list_free(&parsed.excludes);
         return EXIT_REFUSED;
     }
     working = directory_working();
@@ -356,5 +375,6 @@ int command_index_run(int argument_count, char **arguments) {
     }
     free(working);
     tarn_place_paths_free(&places);
+    string_list_free(&parsed.excludes);
     return result;
 }

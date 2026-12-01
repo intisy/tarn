@@ -3,4 +3,6 @@ read as  sections  words every limit kept
 faq  Where are the limits kept?  acme/docs/FAQ.md:10
   section  1  acme/docs/RULES.md:3  Limits  current  via faq
 section  2  acme/docs/records/<date>-review.md:1  Review  record
-section  3  acme/docs/specs/<date>-old-ticks-design.md:5  Ticks  superseded
+section  3  acme/docs/guide/sinks.md:9  Budget  current
+section  4  acme/docs/guide/sinks.md:1  Sink watermark  current
+section  5  acme/docs/specs/<date>-old-ticks-design.md:5  Ticks  superseded

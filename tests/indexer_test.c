@@ -214,6 +214,36 @@ static void second_run_reads_no_blob(const char *work_folder) {
     free_fixture(&made);
 }
 
+/** A file an exclusion glob matches is never read, and leaves the index when the glob is added and returns when it goes. */
+static void excluded_file_never_read(const char *work_folder) {
+    fixture made;
+    tarn_store *store = open_store(work_folder);
+    tarn_index_options options;
+    tarn_index_summary summary;
+    string_list globs;
+    static const char count_sql[] = "SELECT count(*) FROM file WHERE repo = 'org/app' AND path = 'notes.md'";
+    make_fixture(work_folder, &made);
+    options = default_options(&made);
+    index_root(store, &made, &options);
+    expect_answer(store, count_sql, "2");
+    string_list_init(&globs);
+    string_list_push(&globs, "org/app/note*.md");
+    EXPECT_TRUE(tarn_index_set_excludes(store, &globs) == 1);
+    EXPECT_TRUE(tarn_index_set_excludes(store, &globs) == 0);
+    summary = index_root(store, &made, &options);
+    EXPECT_TRUE(summary.repos_read == 1);
+    expect_answer(store, count_sql, "0");
+    expect_answer(store, "SELECT count(*) FROM file WHERE repo = 'org/app' AND path = 'docs/README.md'", "2");
+    string_list_free(&globs);
+    string_list_init(&globs);
+    EXPECT_TRUE(tarn_index_set_excludes(store, &globs) == 1);
+    index_root(store, &made, &options);
+    expect_answer(store, count_sql, "2");
+    string_list_free(&globs);
+    tarn_store_close(store);
+    free_fixture(&made);
+}
+
 static void push_a_change(const fixture *made) {
     commit_file(made->seed, "docs/dev.md", "Changed in development.\n", "change");
     run_git(made->seed, "push", "-q", "origin", "development");
@@ -625,6 +655,7 @@ static const test_case cases[] = {
     {"forget-roles-gone", forget_roles_gone},
     {"file-forget-keeps-shared-content", file_forget_keeps_shared_content},
     {"unchanged-repo-starts-no-git", unchanged_repo_starts_no_git},
+    {"excluded-file-never-read", excluded_file_never_read},
     {"unborn-head-is-empty", unborn_head_is_empty},
     {"fetch-refreshes-fetch-time", fetch_refreshes_fetch_time},
     {"remote-url-without-userinfo", remote_url_without_userinfo},

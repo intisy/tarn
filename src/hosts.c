@@ -205,10 +205,10 @@ int hosts_github_file(const char *account, const char *name, const char *path, c
         *content = answer.body;
         answer.body = NULL;
         result = HOSTS_FILE_READ;
-    } else if (run == 0 && answer.status == 404) {
-        result = HOSTS_FILE_ABSENT;
     } else if (run == 0 && answer.rate_limited) {
         result = HOSTS_FILE_RATE_LIMITED;
+    } else if (run == 0 && answer.status >= 400 && answer.status < 500) {
+        result = HOSTS_FILE_ABSENT;
     } else {
         result = -1;
     }

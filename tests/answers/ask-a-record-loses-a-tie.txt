@@ -1,0 +1,4 @@
+scope: all orgs, 7 repos, branch development else default, 7 at local refs
+read as  sections  words lane carry
+section  1  acme/engine/docs/lanes.md:1  Lanes  current
+section  2  acme/docs/records/<date>-lanes.md:1  Lanes  record

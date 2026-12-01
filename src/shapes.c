@@ -307,3 +307,91 @@ int shape_changed(read_context *context, const tarn_target *target, const char *
     sqlite3_free(entity);
     return added > 0 ? 1 : added < 0 ? -1 : 0;
 }
+
+/** Adds the open tasks a queue repo holds as `task` items under a `queue` item with its counts; 1 when it holds any. */
+static int add_queue(read_context *context, const char *repo) {
+    sqlite3_stmt *query = read_prepare(context, "SELECT t.identifier, t.state, t.title, t.file, t.line FROM task t JOIN "
+                                                "scope_file s ON s.repo = t.repo AND s.file = t.file AND s.blob = "
+                                                "t.blob WHERE t.repo = ?1 ORDER BY t.file, t.line");
+    size_t queue_index = context->answer.count;
+    long long open = 0;
+    long long closed = 0;
+    char *text;
+    answer_add_text(answer_add_item(&context->answer, "queue", 0), "repo", repo, ANSWER_SHOW_VALUE);
+    sqlite3_bind_text(query, 1, repo, -1, SQLITE_STATIC);
+    while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        const char *state = (const char *)sqlite3_column_text(query, 1);
+        if (state != NULL && (strcmp(state, "open") == 0 || strcmp(state, "active") == 0 || strcmp(state, "blocked") == 0)) {
+            answer_item *item = answer_add_item(&context->answer, "task", 1);
+            char *where = sqlite3_mprintf("%s/%s:%lld", repo, (const char *)sqlite3_column_text(query, 3),
+                                          sqlite3_column_int64(query, 4));
+            answer_add_text(item, "identifier", (const char *)sqlite3_column_text(query, 0), ANSWER_SHOW_VALUE);
+            answer_add_text(item, "state", state, ANSWER_SHOW_VALUE);
+            answer_add_text(item, "title", (const char *)sqlite3_column_text(query, 2), ANSWER_SHOW_VALUE);
+            answer_add_text(item, "at", where, ANSWER_SHOW_VALUE);
+            sqlite3_free(where);
+            open++;
+        } else {
+            closed++;
+        }
+    }
+    sqlite3_finalize(query);
+    text = sqlite3_mprintf("%lld open, %lld closed", open, closed);
+    answer_add_shown(&context->answer.items[queue_index], "open", text, text);
+    sqlite3_free(text);
+    return open + closed > 0;
+}
+
+int shape_queue(read_context *context, const string_list *repos, const string_list *orgs) {
+    sqlite3_stmt *query = read_prepare(context, "SELECT DISTINCT s.repo FROM scope_file s JOIN repo r ON r.key = s.repo "
+                                                "WHERE (s.file = 'TASKS.md' OR s.file GLOB '*/TASKS.md') AND (s.repo = ?1 "
+                                                "OR (?2 AND (r.org = ?1 OR r.org GLOB ?1 || '/*'))) ORDER BY s.repo");
+    const string_list *names = repos->count > 0 ? repos : orgs;
+    size_t index;
+    int found = 0;
+    for (index = 0; query != NULL && index < names->count; index++) {
+        sqlite3_reset(query);
+        sqlite3_bind_text(query, 1, names->items[index], -1, SQLITE_STATIC);
+        sqlite3_bind_int(query, 2, repos->count == 0);
+        while (sqlite3_step(query) == SQLITE_ROW) {
+            char *repo = memory_copy_string((const char *)sqlite3_column_text(query, 0));
+            found |= add_queue(context, repo);
+            free(repo);
+        }
+    }
+    sqlite3_finalize(query);
+    return found;
+}
+
+int shape_reads_env(read_context *context, const char *variable) {
+    sqlite3_stmt *query = prepare_pattern(context, "reads-env", "?", variable);
+    char *columns = tarn_pattern_columns("reads-env");
+    size_t shape_index = context->answer.count;
+    long long count = 0;
+    char *note;
+    answer_add_text(answer_add_item(&context->answer, "shape", 0), "name", "reads-env", ANSWER_SHOW_VALUE);
+    while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        const char *name = read_column_value(columns, "variable", query, FIRST_KIND_COLUMN);
+        const char *passed_to = read_column_value(columns, "passed_to", query, FIRST_KIND_COLUMN);
+        answer_item *item = answer_add_item(&context->answer, "fact", 1);
+        char *where = sqlite3_mprintf("%s/%s:%lld", (const char *)sqlite3_column_text(query, 2),
+                                      (const char *)sqlite3_column_text(query, 3), sqlite3_column_int64(query, 4));
+        char *text = passed_to != NULL ? sqlite3_mprintf("passes %s to %s", name, passed_to)
+                                       : sqlite3_mprintf("reads %s", name);
+        answer_add_text(item, "subject", (const char *)sqlite3_column_text(query, 0), ANSWER_SHOW_VALUE);
+        answer_add_text(item, "variable", name, ANSWER_SHOW_HIDDEN);
+        answer_add_shown(item, "passed_to", passed_to != NULL ? passed_to : "", text);
+        answer_add_text(item, "at", where, ANSWER_SHOW_VALUE);
+        sqlite3_free(text);
+        sqlite3_free(where);
+        count++;
+    }
+    note = sqlite3_mprintf("%lld reads-env %s%s%s, each with the workflow or action its job or step uses", count,
+                           count == 1 ? "fact" : "facts", strcmp(variable, "?") != 0 ? " naming " : "",
+                           strcmp(variable, "?") != 0 ? variable : "");
+    answer_add_text(&context->answer.items[shape_index], "note", note, ANSWER_SHOW_VALUE);
+    sqlite3_free(note);
+    sqlite3_finalize(query);
+    free(columns);
+    return count > 0;
+}

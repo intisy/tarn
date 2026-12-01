@@ -30,8 +30,8 @@ tarn finds the tree from the disk, the remotes and the hosts; it reads no file w
 6. What is not on disk comes from the hosts: `tarn hosts` lists every account the local remotes name, and a listed repo
    with no checkout is shown as `not on disk` under the org whose checkouts use that account. An account the host
    refuses, while listing it or while reading a listed repo's files, is reported with the reason (`rate-limited` for a
-   429, or a 403 whose headers say the limit is spent) and keeps its previous listing; a rate limit is never read as
-   an absent file.
+   429, or a 403 whose headers say the limit is spent) and keeps its previous listing; a rate limit or a server error
+   is never read as an absent file, while any other 4xx for a file is, and a moved repo's redirect is followed.
 7. A link (a junction or a symbolic link) is never followed, so a repo is never reached twice; a repo is one repo by
    its root commit and its remote, however many checkouts it has.
 8. A repo with a grouping folder named `vendor` anywhere on its path is vendored, someone else's code: listed with its
@@ -56,16 +56,20 @@ kept where its folder puts it and marked `account differs`, and `show` on any fo
 3. A repo is written in one transaction, so an interrupted index leaves every repo fully old or fully new, and of a
    repo whose refs moved only the files whose blob changed are read again.
 4. Every fact carries its repo, branch, commit, file, line and the extractor that read it.
-5. `tarn check` never opens this index. It builds its own of the one repo it checks, in a new folder under the
+5. `tarn index --exclude <glob>` (repeatable) leaves out every file whose `<repo>/<path>` the glob matches, from
+   that index and every later read, until `--exclude` or `--exclude-none` replaces the globs; a change of globs reads
+   every repo again. The proof uses it to keep its own question records out of what it grades.
+6. `tarn check` never opens this index. It builds its own of the one repo it checks, in a new folder under the
    system's temporary folder, and deletes it afterwards (see `category.md`).
 
 ## Fact kinds
 
 A fact kind is a named relation with typed columns, emitted by an extractor while a repo is read. The kinds built:
 
-- `calls-workflow` (`workflow`, `ref`, `inputs`) and `reads-env` (`variable`): from the `.yml` and `.yaml` files
-  directly in `.github/workflows/`. A `reads-env` variable is an `env:` key, or the name of a secret or variable a
-  `${{ secrets.X }}` or `${{ vars.X }}` passes under `env:`, `with:` or a reusable call's `secrets:`.
+- `calls-workflow` (`workflow`, `ref`, `inputs`) and `reads-env` (`variable`, `passed_to`): from the `.yml` and
+  `.yaml` files directly in `.github/workflows/`. A `reads-env` variable is an `env:` key, or the name of a secret or
+  variable a `${{ secrets.X }}` or `${{ vars.X }}` passes under `env:`, `with:` or a reusable call's `secrets:`;
+  `passed_to` is the reusable workflow or action the same job or step `uses:`, when it has one.
 - `pins` (`target`, `pinned`, `path`, `note`, `resolution`): from CMake (`FetchContent_Declare` with its `GIT_TAG`,
   `add_subdirectory` of a sibling checkout, whose commit lives in a file tarn does not read and is said so), from
   `package.json` git dependencies and from `.gitmodules` with the commit each submodule records. A CMake variable the
@@ -87,7 +91,7 @@ names from that list.
 
 | Language | Writes | Reads |
 |---|---|---|
-| CMake (`CMakeLists.txt`, `.cmake`) | `file(WRITE ...)`, `file(APPEND ...)`, the output of `configure_file` | `file(READ ...)`, `file(STRINGS ...)`, the input of `configure_file` |
+| CMake (`CMakeLists.txt`, `.cmake`) | `file(WRITE ...)`, `file(APPEND ...)`, `file(CONFIGURE OUTPUT ...)`, the `DESTINATION` of `file(COPY ...)` and `file(INSTALL ...)`, the destination of `file(COPY_FILE ...)`, the output of `configure_file` | `file(READ ...)`, `file(STRINGS ...)`, the sources of `file(COPY ...)`, `file(INSTALL ...)` and `file(COPY_FILE ...)`, the input of `configure_file` |
 
 A path left as literals once the variables the file determines are replaced is reported exact; any other is reported
 `computed at <file>:<line>` with its expression as written (`computed_at` and `expression` in JSON), never guessed
@@ -131,7 +135,13 @@ Every other language is not read, and these are named in every answer about refe
 1. Shapes, the named forms `tarn ask` reads words as, each also selected by typing its name as the first word:
    `files written`, `files read`, `who-writes <path|place>`, `who-calls <workflow>`, `who-calls <symbol>`,
    `uses <name>`, `pins <repo>`, `pinned-by <repo>`, `explains <repo|folder|file>`,
-   `changed <repo|folder|file> [since <day|commit>]`, `tasks <repo>` and `what-is <name>`.
+   `changed <repo|folder|file> [since <day|commit>]`, `reads-env [<variable>]`, `tasks <repo|org>` and
+   `what-is <name>`.
+   - `reads-env` answers a question about a secret or variable (one that says secret or variable, or names one in
+     capitals and asks who passes or reads it): each fact with the workflow or action the same job or step `uses:`,
+     `<repo> passes <variable> to <uses>`.
+   - `tasks` about a queue (the words say queue) answers as `show` does: the queue of the repo named, else of each repo
+     of the org named that holds a `TASKS.md`, with its counts and its open tasks; otherwise the tasks naming the repo.
    - `who-writes` is `files written` about one target, and names CMake as the one language it covers.
    - `pinned-by` lists every pin naming the repo by `<account>/<name>`, or, for a pin of a sibling folder, which names
      no account, by the folder's name, which any repo of that name would match and the answer says; a computed pin
@@ -147,13 +157,15 @@ Every other language is not read, and these are named in every answer about refe
    a glob, any other text matches a name equal to it or ending in `/<text>`, `*` after the kind follows a chain of any
    length, and a filter matches one column. A malformed pattern is refused with exit 2 and the column at fault.
 3. `tarn ask "<words>"` finds the entities the words name, runs a shape when the words fit one, always adds the ranked
-   sections, and prints how it read the question. Every kind of doc is searched: a record (the queue, decisions,
-   handoff, FAQ, plans, specs and records) ranks below a current doc of equal score, a superseded record (its status
-   line says so, `records.md` rule 6) and an archived file below a record, and a superseded record below the
-   replacement its status line names. At most two sections of one doc are listed, each at its own heading, and each
-   carries its tarn kind (`record` set in JSON for a record). A matching FAQ entry is never an answer: the
-   best-matching section of each doc its links lead to is, and a link in the entry's `Today` half is the measurement's
-   provenance and is not followed. A question with no fact and no good section goes to the local gap log that
+   sections, and prints how it read the question. Every kind of doc is searched, and a record (the queue, decisions,
+   handoff, FAQ, plans, specs and records) loses ties and nothing more: it ranks below a current doc whose score is
+   within a quarter of its own, and above one it beats by more, which shares only incidental words with the question.
+   A superseded record (its status line says so, `records.md` rule 6) loses the same margin to a record and ranks below
+   the replacement its status line names; an archived file ranks below all. At most two sections of one doc are
+   listed, each at its own heading, and each carries its tarn kind (`record` set in JSON for a record). A matching FAQ
+   entry is never an answer: of each doc its links lead to, the section holding the most of the question's words is,
+   its score breaking a tie, and a link in the entry's `Today` half is the measurement's provenance and is not
+   followed. A question with no fact and no good section goes to the local gap log that
    `tarn gaps` lists.
 4. A queue's tasks belong to the repo that holds the queue and to every repo their text names, so `show`, `map` and the
    `tasks` shape count them for both.

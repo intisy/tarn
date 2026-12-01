@@ -4,8 +4,8 @@ faq  How does the engine keep time without a clock?  acme/docs/FAQ.md:3
   section  1  acme/docs/guide/timers.md:1  Timers  current  via faq
   section  2  acme/engine/docs/README.md:1  engine  current  via faq
 section  3  acme/shared/lib/docs/README.md:1  docs/README.md  current
-section  4  acme/docs/README.md:1  acme  current
-section  5  acme/engine/docs/source/README.md:1  docs/source/README.md  current
-section  6  acme/docs/TASKS.md:11  AC-2 Retire the old engine  record
-section  7  acme/engine/docs/source/src/README.md:1  docs/source/src/README.md  current
-section  8  acme/docs/TASKS.md:5  AC-1 Make the engine fast  record
+section  4  acme/docs/TASKS.md:11  AC-2 Retire the old engine  record
+section  5  acme/docs/TASKS.md:5  AC-1 Make the engine fast  record
+section  6  acme/docs/README.md:1  acme  current
+section  7  acme/engine/docs/source/README.md:1  docs/source/README.md  current
+section  8  acme/engine/docs/source/src/README.md:1  docs/source/src/README.md  current
