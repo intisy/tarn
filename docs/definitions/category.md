@@ -86,10 +86,13 @@ never opens the index of the cache place, so a check never depends on a develope
    identifier (`tarn_store_open`, `tarn_store_open()`), that the repo held at the commit `git blame` gives for the line
    and no longer holds at the commit being checked. A path is held when the commit's tree has it as a file or folder,
    or as the end of one after a `/`; an identifier when the identifier index posts it from a code file at that commit,
-   so a word in a comment or a string is no identifier. A name the repo held and no longer holds is refused: no fact
-   says which repo declares a name, so any file posting it counts. A name the repo never held is an ordinary word in
-   backticks, or another repo's name, and passes, and so does a line not committed
-   yet, a line inside a generated block (whose names another repo owns) and fenced code. A link needs no such rule:
+   so a word in a comment or a string is no identifier, and a file under `vendor/` posts nothing. An identifier the
+   index no longer posts is still held while any tracked file outside the docs tree holds it as a whole word at the
+   commit being checked, since the index reads code only and a name lives on in data, definition and build files too
+   (a fact kind in `kinds.def`); an org tree, whose docs tree is the whole repo, has no such file. A name the repo held
+   and no longer holds is refused: no fact says which repo declares a name, so any file posting it counts. A name the
+   repo never held is an ordinary word in backticks, or another repo's name, and passes, and so does a line not
+   committed yet, a line inside a generated block (whose names another repo owns) and fenced code. A link needs no such rule:
    a link to a gone file is already refused as `dead-link`. The rule asks git, so a tree that is not a checkout is not
    checked and `--quick` skips it. A shallow clone, whose one commit dates every line alike, and a check that cannot
    make its own index (no temporary folder, or one it cannot write) are skipped with one warning,
