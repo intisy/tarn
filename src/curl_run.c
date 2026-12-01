@@ -106,7 +106,8 @@ static char *take_body(char *data, int *rate_limited) {
 
 int curl_run_get(const char *url, const char *token, const char *accept, curl_answer *answer) {
     char limit[32];
-    const char *arguments[] = {"curl",   "-sS", "-g", "--include", "--max-filesize", limit, "--config", "-", "-w",
+    const char *arguments[] = {"curl",     "-sS",           "-g", "--include", "--location", "--max-redirs", "3",
+                               "--max-filesize", limit, "--config", "-",         "-w",
                                "\\n%{http_code}", url, NULL};
     process_output output;
     size_t length;
