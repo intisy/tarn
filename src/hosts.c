@@ -135,6 +135,9 @@ static int list_pages(const char *base, const char *account, const char *token, 
         }
         if (run != 0 || answer.status != 200) {
             listing->refused_status = answer.status;
+            if (run == 0 && answer.rate_limited) {
+                listing->refused_reason = "rate-limited";
+            }
             curl_answer_free(&answer);
             return -1;
         }
@@ -182,20 +185,34 @@ int hosts_github_list(const char *account, const char *token, host_listing *list
     return result;
 }
 
-char *hosts_github_file(const char *account, const char *name, const char *path, const char *token) {
+int hosts_github_file(const char *account, const char *name, const char *path, const char *token, char **content,
+                      int *status) {
     char *account_segment = encoded_segment(account);
     char *name_segment = encoded_segment(name);
     char *url = memory_allocate(strlen(account_segment) + strlen(name_segment) + strlen(path) + 64);
     curl_answer answer;
-    char *content = NULL;
+    int run;
+    int result;
+    *content = NULL;
     sprintf(url, "https://api.github.com/repos/%s/%s/contents/%s", account_segment, name_segment, path);
     free(account_segment);
     free(name_segment);
-    if (curl_run_get(url, token, "application/vnd.github.raw", &answer) == 0 && answer.status == 200) {
-        content = answer.body;
+    run = curl_run_get(url, token, "application/vnd.github.raw", &answer);
+    *status = answer.status;
+    if (run == CURL_RUN_MISSING) {
+        result = HOSTS_CURL_MISSING;
+    } else if (run == 0 && answer.status == 200) {
+        *content = answer.body;
         answer.body = NULL;
+        result = HOSTS_FILE_READ;
+    } else if (run == 0 && answer.status == 404) {
+        result = HOSTS_FILE_ABSENT;
+    } else if (run == 0 && answer.rate_limited) {
+        result = HOSTS_FILE_RATE_LIMITED;
+    } else {
+        result = -1;
     }
     curl_answer_free(&answer);
     free(url);
-    return content;
+    return result;
 }

@@ -1,0 +1,13 @@
+scope: all orgs, 7 repos, branch development else default, 7 at local refs
+read as  pinned-by  words pins acme engine  names acme/engine
+shape  pinned-by  2 pins naming acme/engine; 1 computed pin in scope names no repo
+  fact  acme/shared/lib  pins  acme/engine  pinned=<commit>  path=engine  resolution=exact  branch=main  commit_id=<commit>  extractor=package_pins  acme/shared/lib/package.json:1  matched_by remote
+  fact  acme/shared/lib  pins  engine  path=${CMAKE_SOURCE_DIR}/siblings/engine  note=commit in a file tarn does not read  resolution=exact  branch=main  commit_id=<commit>  extractor=cmake  acme/shared/lib/CMakeLists.txt:1  matched_by folder name
+section  1  acme/docs/README.md:1  acme  current
+section  2  acme/engine/docs/README.md:1  engine  current
+section  3  acme/shared/lib/docs/README.md:1  docs/README.md  current
+section  4  acme/docs/guide/timers.md:1  Timers  current
+section  5  acme/docs/TASKS.md:5  AC-1 Make the engine fast  record
+section  6  acme/docs/TASKS.md:11  AC-2 Retire the old engine  record
+section  7  acme/engine/docs/source/README.md:1  docs/source/README.md  current
+section  8  acme/engine/docs/source/src/README.md:1  docs/source/src/README.md  current

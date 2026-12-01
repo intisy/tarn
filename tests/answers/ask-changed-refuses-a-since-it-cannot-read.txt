@@ -1,0 +1,11 @@
+scope: all orgs, 7 repos, branch development else default, 7 at local refs
+read as  changed  words changed acme engine since yesterday  names acme/engine  about acme/engine  since yesterday
+shape  changed  since reads a day (YYYY-MM-DD) or a commit id
+section  1  acme/docs/README.md:1  acme  current
+section  2  acme/engine/docs/README.md:1  engine  current
+section  3  acme/shared/lib/docs/README.md:1  docs/README.md  current
+section  4  acme/docs/guide/timers.md:1  Timers  current
+section  5  acme/docs/TASKS.md:5  AC-1 Make the engine fast  record
+section  6  acme/docs/TASKS.md:11  AC-2 Retire the old engine  record
+section  7  acme/engine/docs/source/README.md:1  docs/source/README.md  current
+section  8  acme/engine/docs/source/src/README.md:1  docs/source/src/README.md  current

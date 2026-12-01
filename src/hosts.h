@@ -16,7 +16,7 @@ typedef struct {
     size_t count;
     /** The HTTP status that refused the listing, 0 when it succeeded. */
     int refused_status;
-    /** Why the listing was refused when no status says it, or NULL. */
+    /** Why the listing was refused when no status says it (`rate-limited` for a rate limit), or NULL. */
     const char *refused_reason;
     /** Entries the host listed under a name GitHub would never give a repo, left out. */
     size_t names_refused;
@@ -32,8 +32,17 @@ typedef struct {
 int hosts_github_list(const char *account, const char *token, host_listing *listing);
 void hosts_listing_free(host_listing *listing);
 
-/** One file of a repo's default branch, raw, as a new string, or NULL when the host has none or refused. */
-char *hosts_github_file(const char *account, const char *name, const char *path, const char *token);
+#define HOSTS_FILE_READ 0
+#define HOSTS_FILE_ABSENT 1
+#define HOSTS_FILE_RATE_LIMITED (-3)
+
+/**
+ * One file of a repo's default branch, raw, into content as a new string. Returns HOSTS_FILE_READ; HOSTS_FILE_ABSENT
+ * when the host answers that it has none (404); HOSTS_FILE_RATE_LIMITED when it refuses for a rate limit, which says
+ * nothing about the file; HOSTS_CURL_MISSING; or -1 with status set for any other refusal.
+ */
+int hosts_github_file(const char *account, const char *name, const char *path, const char *token, char **content,
+                      int *status);
 
 /**
  * Removes every control character from text a host gave, C0, DEL and C1 alike, so printing it cannot move the

@@ -1,8 +1,11 @@
 #include "directory.h"
+#include "extractor.h"
 #include "indexer.h"
+#include "languages.h"
 #include "layout.h"
 #include "memory.h"
 #include "path.h"
+#include "references.h"
 #include "store.h"
 #include "test_assert.h"
 #include "test_git.h"
@@ -758,7 +761,57 @@ static void workflow_secrets_and_with_names(const char *work_folder) {
     free_fixture(&made);
 }
 
+/** Whether a `, `-separated list holds the name as one of its items. */
+static int list_holds(const char *list, const char *name) {
+    size_t length = strlen(name);
+    const char *at = list;
+    while ((at = strstr(at, name)) != NULL) {
+        if ((at == list || at[-1] == ' ') && (at[length] == '\0' || at[length] == ',')) {
+            return 1;
+        }
+        at += length;
+    }
+    return 0;
+}
+
+static const tarn_extractor *extractor_named(const char *name) {
+    size_t index;
+    for (index = 0; index < tarn_extractor_count; index++) {
+        if (strcmp(tarn_extractors[index]->name, name) == 0) {
+            return tarn_extractors[index];
+        }
+    }
+    return NULL;
+}
+
+/**
+ * Every suffix the language table counts is either read by the identifier index or named, by its language or by
+ * itself, in the list every answer about references prints, and never both.
+ */
+static void every_code_extension_extracted_or_listed(const char *work_folder) {
+    const tarn_extractor *identifiers = extractor_named("identifiers");
+    size_t index;
+    (void)work_folder;
+    EXPECT_TRUE(identifiers != NULL);
+    EXPECT_TRUE(identifiers != NULL && identifiers->claims("CMakeLists.txt"));
+    for (index = 0; identifiers != NULL && index < tarn_language_suffix_count(); index++) {
+        const char *language;
+        const char *suffix = tarn_language_suffix(index, &language);
+        char *file = sqlite3_mprintf("code%s", suffix);
+        int extracted = identifiers->claims(file) != 0;
+        int listed = list_holds(TARN_REFERENCES_NOT_EXTRACTED, language) ||
+                     list_holds(TARN_REFERENCES_NOT_EXTRACTED, suffix);
+        if (extracted == listed) {
+            fprintf(stderr, "%s (%s) is %s\n", suffix, language,
+                    extracted ? "both extracted and listed as not extracted" : "neither extracted nor listed");
+        }
+        EXPECT_TRUE(extracted != listed);
+        sqlite3_free(file);
+    }
+}
+
 static const test_case cases[] = {
+    {"every-code-extension-extracted-or-listed", every_code_extension_extracted_or_listed},
     {"workflow-uses-with-ref-and-inputs", workflow_uses_with_ref_and_inputs},
     {"workflow-env-keys", workflow_env_keys},
     {"workflow-block-scalar-body-not-read", workflow_block_scalar_body_not_read},

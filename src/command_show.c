@@ -1,4 +1,5 @@
 #include "command.h"
+#include "history.h"
 #include "memory.h"
 #include "reading.h"
 #include "schema.h"
@@ -216,6 +217,8 @@ static void add_task_item(read_context *context, sqlite3_stmt *row, int depth) {
     sqlite3_free(where);
 }
 
+#define LAST_CHANGES 3
+
 static void show_repo(read_context *context, const tarn_target *target) {
     sqlite3_stmt *tasks;
     show_repo_header(context, target->key);
@@ -226,6 +229,7 @@ static void show_repo(read_context *context, const tarn_target *target) {
         add_task_item(context, tasks, 1);
     }
     sqlite3_finalize(tasks);
+    history_add_changes(context, target->key, NULL, NULL, LAST_CHANGES, 1);
 }
 
 static void add_body_lines(read_context *context, const char *body, int depth) {
@@ -289,6 +293,7 @@ static void show_file(read_context *context, const tarn_target *target) {
     free(name);
     sqlite3_finalize(kind);
     sqlite3_finalize(query);
+    history_add_changes(context, target->key, target->path, NULL, LAST_CHANGES, 1);
 }
 
 static void show_folder_explanation(read_context *context, const tarn_target *target) {
@@ -348,6 +353,7 @@ static void show_folder(read_context *context, const tarn_target *target) {
     }
     sqlite3_finalize(files);
     sqlite3_finalize(linked);
+    history_add_changes(context, target->key, target->path, NULL, LAST_CHANGES, 1);
 }
 
 int command_show_run(int argument_count, char **arguments) {
