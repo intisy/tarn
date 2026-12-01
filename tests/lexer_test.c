@@ -55,11 +55,37 @@ static void crlf_and_bom_count_lines_as_lf(const char *work_folder) {
     expect_tokens("a(\nb)\n\nc", LEXER_CMAKE, "I:a@1 P:(@1 I:b@2 P:)@2 I:c@4");
 }
 
+static void template_literal_is_one_string(const char *work_folder) {
+    (void)work_folder;
+    expect_tokens("f(`a ${g(`b ${h}`)} c`, d)", LEXER_SCRIPT, "I:f@1 P:(@1 S:a ${g(`b ${h}`)} c@1 P:,@1 I:d@1 P:)@1");
+}
+
+static void jsx_text_is_skipped(const char *work_folder) {
+    (void)work_folder;
+    expect_tokens("x = <a b=\"c\">t {y} <i/>u</a>;\nz = q < r;", LEXER_JSX,
+                  "I:x@1 P:=@1 P:<@1 I:a@1 I:b@1 P:=@1 S:c@1 P:>@1 P:{@1 I:y@1 P:}@1 P:<@1 I:i@1 P:>@1 I:a@1 P:;@1 "
+                  "I:z@2 P:=@2 I:q@2 P:<@2 I:r@2 P:;@2");
+}
+
+static void shell_heredoc_is_skipped(const char *work_folder) {
+    (void)work_folder;
+    expect_tokens("cat <<-EOF\n\tbody words\n\tEOF\nnext\n", LEXER_SHELL, "I:cat@1 P:<<@1 I:next@4");
+}
+
+static void triple_quotes_run_over_lines(const char *work_folder) {
+    (void)work_folder;
+    expect_tokens("s = \"\"\"\nx \"y\"\n\"\"\"; t", LEXER_TRIPLE_QUOTED, "I:s@1 P:=@1 S:\nx \"y\"\n@1 P:;@3 I:t@3");
+}
+
 static const test_case cases[] = {
     {"c-comments-and-strings", c_comments_and_strings},
     {"shell-comments-and-quotes", shell_comments_and_quotes},
     {"cmake-arguments-brackets-and-comments", cmake_arguments_brackets_and_comments},
     {"crlf-and-bom-count-lines-as-lf", crlf_and_bom_count_lines_as_lf},
+    {"template-literal-is-one-string", template_literal_is_one_string},
+    {"jsx-text-is-skipped", jsx_text_is_skipped},
+    {"shell-heredoc-is-skipped", shell_heredoc_is_skipped},
+    {"triple-quotes-run-over-lines", triple_quotes_run_over_lines},
 };
 
 int main(int argument_count, char **arguments) {

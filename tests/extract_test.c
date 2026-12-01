@@ -475,6 +475,50 @@ static void identifiers_skip_comments_and_strings(const char *work_folder) {
     free_fixture(&made);
 }
 
+/**
+ * Names are posted only from a language lexed by its own rules: a template literal and JSX text are string content,
+ * a shell heredoc and a Java text block are text, and Python and PowerShell, which no rule here reads right, post
+ * nothing.
+ */
+static void identifiers_only_from_languages_read_by_their_rules(const char *work_folder) {
+    static const char *const files[] = {
+        "web/view.tsx",
+        "import { render } from \"react\";\n"
+        "export function Panel(props) {\n"
+        "  const label = `the ${props.count} processes are running`;\n"
+        "  return <div className=\"panel\">\n"
+        "    Every one of the processes stays here.\n"
+        "    {props.items.map((item) => <span key={item}>{item}</span>)}\n"
+        "  </div>;\n"
+        "}\n",
+        "web/pick.tsx", "export const pick = <T,>(value: T) => value;\nconst again = pick(1) < 2;\n",
+        "tools/notes.sh", "cat <<'EOF'\nthe processes are listed here\nEOF\nlist_them \"$1\"\n",
+        "src/Text.java", "class Text {\n  String body = \"\"\"\n    the processes run\n    \"\"\";\n}\n",
+        "tools/run.py", "def run_processes():\n    return processes\n",
+        "tools/run.ps1", "function Start-Processes { $processes }\n", NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, "SELECT group_concat(DISTINCT file) FROM fact_references WHERE identifier = 'processes'",
+                  "(none)");
+    expect_answer(made.store, "SELECT group_concat(identifier, ' ') FROM (SELECT identifier FROM fact_references WHERE "
+                              "file = 'web/view.tsx' ORDER BY identifier)",
+                  "Panel className const div export from function import item items key label map props render "
+                  "return span");
+    expect_answer(made.store, "SELECT group_concat(identifier, ' ') FROM (SELECT identifier FROM fact_references WHERE "
+                              "file = 'web/pick.tsx' ORDER BY identifier)",
+                  "T again const export pick value");
+    expect_answer(made.store, "SELECT group_concat(identifier, ' ') FROM (SELECT identifier FROM fact_references WHERE "
+                              "file = 'tools/notes.sh' ORDER BY identifier)",
+                  "cat list_them");
+    expect_answer(made.store, "SELECT group_concat(identifier, ' ') FROM (SELECT identifier FROM fact_references WHERE "
+                              "file = 'src/Text.java' ORDER BY identifier)",
+                  "String Text body class");
+    expect_answer(made.store, "SELECT count(*) FROM fact_references WHERE file LIKE 'tools/run.%'", "0");
+    free_fixture(&made);
+}
+
 static void identifiers_posted_once_per_file(const char *work_folder) {
     static const char *const files[] = {"lib/b.ts", "run();\n\nrun(); run();\nexport const other = run;\n", NULL};
     extract_fixture made;
@@ -530,6 +574,7 @@ static const test_case cases[] = {
     {"crlf-bom-and-non-ascii-extract-as-plain", crlf_bom_and_non_ascii_extract_as_plain},
     {"unread-constructs-counted", unread_constructs_counted},
     {"identifiers-skip-comments-and-strings", identifiers_skip_comments_and_strings},
+    {"identifiers-only-from-languages-read-by-their-rules", identifiers_only_from_languages_read_by_their_rules},
     {"identifiers-posted-once-per-file", identifiers_posted_once_per_file},
     {"vendored-code-never-posted", vendored_code_never_posted},
     {"changed-file-forgets-its-old-facts", changed_file_forgets_its_old_facts},
