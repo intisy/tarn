@@ -21,7 +21,11 @@ if(NOT WIN32)
     target_link_libraries(tarn_sqlite PUBLIC m)
 endif()
 
+include(cmake/kinds.cmake)
+
 add_library(tarn_objects OBJECT
+    ${TARN_EXTRACTOR_SOURCES}
+    ${TARN_GENERATED_FOLDER}/extractor_registry.c
     src/adopt.c
     src/answer.c
     src/boundary.c
@@ -40,6 +44,7 @@ add_library(tarn_objects OBJECT
     src/config.c
     src/directory.c
     src/drift.c
+    src/emit.c
     src/freshen.c
     src/generate.c
     src/git_batch.c
@@ -73,7 +78,7 @@ add_library(tarn_objects OBJECT
     src/text.c
     src/walk.c
     src/written.c)
-target_include_directories(tarn_objects PUBLIC src)
+target_include_directories(tarn_objects PUBLIC src ${TARN_GENERATED_FOLDER})
 target_link_libraries(tarn_objects PUBLIC tarn_sqlite)
 tarn_strict_warnings(tarn_objects)
 

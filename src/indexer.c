@@ -1,5 +1,7 @@
 #include "indexer.h"
 
+#include "emit.h"
+#include "extractor.h"
 #include "git_batch.h"
 #include "git_folder.h"
 #include "git_log.h"
@@ -33,6 +35,7 @@ typedef struct {
     const tarn_branch_choice *choice;
     const git_tree_entry **changed;
     size_t changed_count;
+    tarn_emit *emit;
 } repo_read;
 
 const char *tarn_node_key(const tarn_layout_node *node) {
@@ -70,11 +73,19 @@ static int is_vendored(const char *path) {
     return text_starts_with(path, "vendor/") || strstr(path, "/vendor/") != NULL;
 }
 
+static int is_claimed(const char *path) {
+    size_t index;
+    for (index = 0; index < tarn_extractor_count; index++) {
+        if (tarn_extractors[index]->claims(path)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int is_indexed_file(const char *path) {
     const char *name = path_base_name(path);
-    size_t length = strlen(name);
-    int markdown = length > 3 && text_equal_ignoring_case(name + length - 3, ".md");
-    return !is_vendored(path) && ((markdown && tarn_written_reads(path)) || strcmp(name, "VERSION") == 0);
+    return !is_vendored(path) && (tarn_written_reads(path) || strcmp(name, "VERSION") == 0 || is_claimed(path));
 }
 
 static int compare_stored(const void *left, const void *right) {
@@ -166,6 +177,24 @@ static void index_written(repo_read *read, const git_tree_entry *entry, const ch
     tarn_written_index(read->store, &source);
 }
 
+static void run_extractors(repo_read *read, const git_tree_entry *entry, const char *content, size_t length) {
+    tarn_source source;
+    size_t index;
+    source.repo = read->repo;
+    source.path = entry->path;
+    source.content = content;
+    source.length = length;
+    for (index = 0; index < tarn_extractor_count; index++) {
+        const tarn_extractor *extractor = tarn_extractors[index];
+        if (!extractor->claims(entry->path)) {
+            continue;
+        }
+        tarn_emit_begin(read->emit, read->repo, entry->path, entry->blob, extractor->name);
+        extractor->extract(&source, read->emit);
+        read->summary->unread[index] += tarn_emit_unread_count(read->emit);
+    }
+}
+
 static void read_blob(void *context, const char *blob, const char *content, size_t length) {
     repo_read *read = context;
     size_t index;
@@ -175,6 +204,7 @@ static void read_blob(void *context, const char *blob, const char *content, size
         if (strcmp(entry->blob, blob) == 0) {
             store_file_row(read, entry, content, length);
             index_written(read, entry, content, length);
+            run_extractors(read, entry, content, length);
         }
     }
 }
@@ -232,7 +262,10 @@ static int read_changed_files(repo_read *read, const git_tree *tree) {
     load_stored_files(read->store, read->repo, read->choice->role, &stored);
     forget_files_gone(read, &stored, tree);
     collect_changed(read, &stored, tree, &blobs);
+    read->emit = tarn_emit_open(read->store);
     result = git_blobs_read(read->checkout, &blobs, input_path, read_blob, read);
+    tarn_emit_close(read->emit);
+    read->emit = NULL;
     free(read->changed);
     read->changed = NULL;
     string_list_free(&blobs);
@@ -359,6 +392,7 @@ static int read_branches(tarn_store *store, const char *repo, const char *checko
     read.checkout = checkout;
     read.changed = NULL;
     read.changed_count = 0;
+    read.emit = NULL;
     forget_roles_gone(store, repo, &choices);
     for (index = 0; index < choices.count && result == 0; index++) {
         read.choice = &choices.items[index];

@@ -170,8 +170,8 @@ static void show_repo_docs(read_context *context, const char *key) {
 }
 
 static long long fact_count(read_context *context, const char *kind, const char *key) {
-    char *sql = sqlite3_mprintf("SELECT count(*) FROM \"fact_%w\" f JOIN scope_read s ON s.repo = f.repo WHERE "
-                                "f.repo = ?",
+    char *sql = sqlite3_mprintf("SELECT count(*) FROM \"fact_%w\" f JOIN scope_file s ON s.repo = f.repo AND s.file = "
+                                "f.file AND s.blob = f.blob WHERE f.repo = ?",
                                 kind);
     sqlite3_stmt *query = read_prepare(context, sql);
     long long count = 0;

@@ -2,6 +2,7 @@
 #define TARN_INDEXER_H
 
 #include "branches.h"
+#include "extractor.h"
 #include "layout.h"
 #include "store.h"
 
@@ -24,6 +25,8 @@ typedef struct {
     /** Checkouts under a `vendor` folder: listed with their remote and never read. */
     size_t repos_vendored;
     size_t blobs_read;
+    /** Per extractor, in the order of tarn_extractors, the constructs it met and could not read. */
+    size_t unread[TARN_EXTRACTOR_COUNT + 1];
 } tarn_index_summary;
 
 /**

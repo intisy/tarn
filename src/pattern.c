@@ -291,9 +291,8 @@ static void append_edge_names(sql_text *sql, size_t count) {
 }
 
 static void append_fact_edges(sql_text *sql, const tarn_fact_kind *fact) {
-    char *columns = tarn_pattern_columns(fact->kind);
     char *first = memory_copy_bytes(fact->columns, strcspn(fact->columns, " "));
-    const char *at = columns;
+    const char *at = fact->columns;
     char *select = sqlite3_mprintf("SELECT f.repo, f.\"%w\", f.repo, f.file, f.line", first);
     append(sql, select);
     sqlite3_free(select);
@@ -309,13 +308,13 @@ static void append_fact_edges(sql_text *sql, const tarn_fact_kind *fact) {
             at++;
         }
     }
-    select = sqlite3_mprintf(" FROM \"fact_%w\" f JOIN scope_read s ON s.repo = f.repo JOIN branch_read b ON b.repo = "
-                             "f.repo AND b.role = s.role AND b.commit_id = f.commit_id",
+    select = sqlite3_mprintf(", b.branch, b.commit_id, f.extractor FROM \"fact_%w\" f JOIN scope_file c ON c.repo = "
+                             "f.repo AND c.file = f.file AND c.blob = f.blob JOIN scope_read s ON s.repo = f.repo JOIN "
+                             "branch_read b ON b.repo = f.repo AND b.role = s.role",
                              fact->name);
     append(sql, select);
     sqlite3_free(select);
     free(first);
-    free(columns);
 }
 
 /** A subject or object condition on column; `?` adds none. */
