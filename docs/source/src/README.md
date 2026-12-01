@@ -30,7 +30,7 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [curl_run.h](../../../src/curl_run.h) - a host's answer and the GET, with its missing-curl result
 - [directory.c](../../../src/directory.c) - the one place that talks to the OS: folder listings that never follow a folder link, file reads, and the folder and exclusive file creation adoption writes with, on Windows and POSIX
 - [directory.h](../../../src/directory.h) - a folder listing, sorted by byte order, with names exactly as stored
-- [drift.c](../../../src/drift.c) - the warnings a single push cannot see: an `org-repos` block missing a repo or naming one that left, an older declared version, and a `source/` doc whose folder has commits more than 14 days newer by author date, asked of git through the shell and skipped in a shallow clone
+- [drift.c](../../../src/drift.c) - the warnings a single push cannot see: an `org-repos` block missing a repo or naming one that left, an older declared version, and a `source/` doc whose folder has commits more than 14 days newer by author date, asked of git through the process runner and skipped in a shallow clone
 - [drift.h](../../../src/drift.h) - the three drift checks and the staleness window
 - [emit.c](../../../src/emit.c) - the emitter: one insert per fact kind prepared when first used, every fact carrying the repo, file, blob, line and extractor of the content being read, and the count of constructs left unread
 - [emit.h](../../../src/emit.h) - opening an emitter, pointing it at one file and extractor, emitting a fact by kind name, and counting what could not be read
