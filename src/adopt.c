@@ -40,8 +40,9 @@ static const char caller_template[] =
     "    with:\n"
     "      standard-ref: <standard-ref>\n"
     "      mode: check\n"
+    "      app-client-id: ${{ vars.TARN_APP_CLIENT_ID }}\n"
     "    secrets:\n"
-    "      envPAT: ${{ secrets.TARN_TOKEN }}\n"
+    "      app-key: ${{ secrets.TARN_APP_KEY }}\n"
     "\n"
     "  warn:\n"
     "    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}\n"
@@ -53,8 +54,9 @@ static const char caller_template[] =
     "      standard-ref: <standard-ref>\n"
     "      mode: warn\n"
     "      default-branch: ${{ github.ref_name }}\n"
+    "      app-client-id: ${{ vars.TARN_APP_CLIENT_ID }}\n"
     "    secrets:\n"
-    "      envPAT: ${{ secrets.TARN_TOKEN }}\n";
+    "      app-key: ${{ secrets.TARN_APP_KEY }}\n";
 
 typedef struct {
     char *data;
