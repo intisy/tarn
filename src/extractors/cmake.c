@@ -64,28 +64,42 @@ static const char *keyword_value(const cmake_command *command, const char *keywo
     return NULL;
 }
 
+static int is_computed(const char *path) {
+    return strstr(path, "${") != NULL || strstr(path, "$<") != NULL;
+}
+
+static const char *resolution_of(int computed) {
+    return computed ? "computed" : "exact";
+}
+
 static void emit_pin(tarn_emit *emit, size_t line, const char *target, const char *pinned, const char *path,
-                     const char *note) {
-    const char *values[4];
+                     const char *note, int computed) {
+    const char *values[5];
     values[0] = target;
     values[1] = pinned;
     values[2] = path;
     values[3] = note;
+    values[4] = resolution_of(computed);
     tarn_emit_fact(emit, "pins", line, values);
 }
 
-/** The folder a source-relative path names, relative to the repo root, or NULL when it leaves the repo or is unknown. */
-static char *repo_folder(const tarn_source *source, const char *written, int *outside) {
+typedef enum { FOLDER_IN_REPO, FOLDER_OUTSIDE, FOLDER_COMPUTED } folder_place;
+
+/**
+ * Where a source-relative path points: a folder of the repo, written relative to the repo root into folder; somewhere
+ * outside it; or a place only CMake knows, when a variable other than a source folder or a generator expression is in
+ * it.
+ */
+static folder_place repo_folder(const tarn_source *source, const char *written, char **folder) {
     static const char *const root_variables[] = {"${CMAKE_SOURCE_DIR}", "${PROJECT_SOURCE_DIR}"};
     static const char *const here_variables[] = {"${CMAKE_CURRENT_SOURCE_DIR}", "${CMAKE_CURRENT_LIST_DIR}"};
-    char *here = path_parent(source->path);
+    char *here;
     const char *rest = written;
     char *joined;
-    char *normalized;
     size_t index;
     int from_root = 0;
     int from_variable = 0;
-    *outside = 0;
+    *folder = NULL;
     for (index = 0; index < 2; index++) {
         if (text_starts_with(written, root_variables[index])) {
             rest = written + strlen(root_variables[index]);
@@ -98,42 +112,42 @@ static char *repo_folder(const tarn_source *source, const char *written, int *ou
     if (from_variable && rest[0] == '/') {
         rest++;
     }
-    if (strstr(rest, "${") != NULL || strstr(rest, "$<") != NULL ||
-        (!from_variable && (rest[0] == '/' || (rest[0] != '\0' && rest[1] == ':')))) {
-        free(here);
-        return NULL;
+    if (is_computed(rest)) {
+        return FOLDER_COMPUTED;
     }
+    if (!from_variable && (rest[0] == '/' || (rest[0] != '\0' && rest[1] == ':'))) {
+        return FOLDER_OUTSIDE;
+    }
+    here = path_parent(source->path);
     joined = path_join(from_root ? "" : here, rest);
-    normalized = path_normalize(joined);
-    *outside = normalized == NULL;
+    *folder = path_normalize(joined);
     free(joined);
     free(here);
-    return normalized;
+    return *folder != NULL ? FOLDER_IN_REPO : FOLDER_OUTSIDE;
 }
 
 static void read_add_subdirectory(const tarn_source *source, const cmake_command *command, tarn_emit *emit) {
     const char *written = argument(command, 0);
     char *folder;
     char *trimmed;
-    int outside;
+    folder_place place;
+    size_t length;
     if (written == NULL) {
         tarn_emit_unread(emit);
         return;
     }
-    folder = repo_folder(source, written, &outside);
-    if (folder == NULL && !outside) {
-        tarn_emit_unread(emit);
-        return;
+    place = repo_folder(source, written, &folder);
+    length = strlen(written);
+    while (length > 0 && written[length - 1] == '/') {
+        length--;
     }
-    if (outside || !source->tracks_folder(source->tree, folder)) {
-        size_t length = strlen(written);
-        while (length > 0 && written[length - 1] == '/') {
-            length--;
-        }
-        trimmed = memory_copy_bytes(written, length);
-        emit_pin(emit, command->line, path_base_name(trimmed), NULL, written, sibling_note);
-        free(trimmed);
+    trimmed = memory_copy_bytes(written, length);
+    if (place == FOLDER_COMPUTED) {
+        emit_pin(emit, command->line, trimmed, NULL, written, NULL, 1);
+    } else if (place == FOLDER_OUTSIDE || !source->tracks_folder(source->tree, folder)) {
+        emit_pin(emit, command->line, path_base_name(trimmed), NULL, written, sibling_note, 0);
     }
+    free(trimmed);
     free(folder);
 }
 
@@ -146,23 +160,20 @@ static void read_fetch_content(const cmake_command *command, tarn_emit *emit) {
     if (name == NULL || url == NULL) {
         return;
     }
-    target = extract_repo_target(url);
+    target = is_computed(url) ? memory_copy_string(url) : extract_repo_target(url);
     if (tag == NULL || !extract_is_commit(tag)) {
         note = extract_ref_note(tag);
     }
-    emit_pin(emit, command->line, target != NULL ? target : name, note == NULL ? tag : NULL, name, note);
+    emit_pin(emit, command->line, target != NULL ? target : name, note == NULL ? tag : NULL, name, note,
+             is_computed(url));
     free(target);
     free(note);
-}
-
-static int is_computed(const char *path) {
-    return strstr(path, "${") != NULL || strstr(path, "$<") != NULL;
 }
 
 static void emit_file(tarn_emit *emit, const char *kind, size_t line, const char *target) {
     const char *values[5];
     values[0] = target;
-    values[1] = is_computed(target) ? "computed" : "exact";
+    values[1] = resolution_of(is_computed(target));
     values[2] = NULL;
     values[3] = NULL;
     values[4] = NULL;

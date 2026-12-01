@@ -61,11 +61,12 @@ static void emit_dependency(tarn_emit *emit, const lexer_token *name, const lexe
         char *target = extract_repo_target(url);
         int commit = ref != NULL && extract_is_commit(ref);
         char *note = commit ? NULL : extract_ref_note(ref);
-        const char *values[4];
+        const char *values[5];
         values[0] = target != NULL ? target : url;
         values[1] = commit ? ref : NULL;
         values[2] = dependency;
         values[3] = note;
+        values[4] = "exact";
         tarn_emit_fact(emit, "pins", name->line, values);
         free(target);
         free(note);

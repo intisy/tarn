@@ -501,7 +501,8 @@ add_executable(extract_test extract_test.c test_assert.c test_git.c)
 target_link_libraries(extract_test PRIVATE tarn_objects)
 tarn_strict_warnings(extract_test)
 foreach(case IN ITEMS workflow-uses-with-ref-and-inputs workflow-env-keys cmake-sibling-is-a-pin-without-commit
-        cmake-sibling-answers-per-branch cmake-sibling-rereads-when-the-folder-appears cmake-fetchcontent-with-commit submodule-with-its-gitlink-commit moved-gitlink-rereads-the-pin
+        cmake-sibling-answers-per-branch cmake-sibling-rereads-when-the-folder-appears cmake-computed-path-is-a-computed-pin
+        cmake-fetchcontent-with-commit submodule-with-its-gitlink-commit moved-gitlink-rereads-the-pin
         cmake-file-writes-exact-and-computed package-json-git-dependencies vendored-files-not-extracted
         crlf-bom-and-non-ascii-extract-as-plain unread-constructs-counted identifiers-skip-comments-and-strings
         identifiers-posted-once-per-file vendored-code-never-posted changed-file-forgets-its-old-facts)
