@@ -191,7 +191,7 @@ static const caller_line caller_lines[] = {
     {"      mode: check\n", 1},
     {"      mode: warn\n", 1},
     {"      default-branch: ${{ github.ref_name }}\n", 1},
-    {"    secrets:\n      envPAT: ${{ secrets.TARN_TOKEN }}\n", 2},
+    {"      app-client-id: ${{ vars.TARN_APP_CLIENT_ID }}\n    secrets:\n      app-key: ${{ secrets.TARN_APP_KEY }}\n", 2},
     {"inherit", 0},
 };
 
