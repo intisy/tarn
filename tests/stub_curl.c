@@ -2,8 +2,9 @@
  * A stand-in for curl that tarn's hosts tests put first on PATH: it appends its argument list to
  * TARN_STUB_CURL_LOG and its standard input to TARN_STUB_CURL_INPUT, and answers the URL it was given from the folder
  * TARN_STUB_CURL_ANSWERS: the file named after the URL, every character but a letter or digit turned into `_`, with
- * `.json` for the body and `.status` for the HTTP status (200 when absent, 404 with `{}` when neither exists). Like
- * `curl -w "\n%{http_code}"` it prints the body, a newline and the status.
+ * `.json` for the body, `.status` for the HTTP status (200 when absent, 404 with `{}` when neither exists) and `.headers`
+ * for header lines. Like `curl --include -w "\n%{http_code}"` it prints the status line and headers, a blank line,
+ * the body, a newline and the status.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,8 +87,10 @@ int main(int argument_count, char **arguments) {
     {
         char *body_path = answer_path(folder, url, ".json");
         char *status_path = answer_path(folder, url, ".status");
+        char *headers_path = answer_path(folder, url, ".headers");
         FILE *body = body_path != NULL ? fopen(body_path, "rb") : NULL;
         FILE *status = status_path != NULL ? fopen(status_path, "rb") : NULL;
+        FILE *headers = headers_path != NULL ? fopen(headers_path, "rb") : NULL;
         char code[16] = "200";
         if (status != NULL) {
             if (fgets(code, sizeof code, status) == NULL) {
@@ -95,7 +98,18 @@ int main(int argument_count, char **arguments) {
             }
             code[strcspn(code, "\r\n")] = '\0';
             fclose(status);
+        } else if (body == NULL) {
+            strcpy(code, "404");
         }
+        printf("HTTP/1.1 %s Stub\r\n", code);
+        if (headers != NULL) {
+            size_t length;
+            char *data = read_all(headers, &length);
+            fwrite(data, 1, length, stdout);
+            free(data);
+            fclose(headers);
+        }
+        fputs("\r\n", stdout);
         if (body != NULL) {
             size_t length;
             char *data = read_all(body, &length);
@@ -104,11 +118,11 @@ int main(int argument_count, char **arguments) {
             fclose(body);
         } else if (status == NULL) {
             fputs("{}", stdout);
-            strcpy(code, "404");
         }
         printf("\n%s", code);
         free(body_path);
         free(status_path);
+        free(headers_path);
     }
     return 0;
 }
