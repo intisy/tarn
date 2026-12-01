@@ -11,7 +11,8 @@ typedef struct {
 #define PROCESS_NOT_STARTED (-1)
 
 /**
- * Runs a program found on PATH, in PATH's order on every system, with the given arguments (arguments[0] is its name, the list ends with NULL), standard
+ * Runs a program found on PATH, in PATH's order on every system and only under an absolute PATH entry, with the
+ * given arguments (arguments[0] is its name, the list ends with NULL), standard
  * input read from input_path or empty when it is NULL, standard error discarded, and standard output collected whole.
  * Returns the exit code, or PROCESS_NOT_STARTED when the program could not be started.
  * @implNote No shell is involved, so no argument is ever re-split or expanded; on Windows the command line is quoted
