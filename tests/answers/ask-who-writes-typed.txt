@@ -1,0 +1,11 @@
+{"command": "ask",
+ "scope": {"kind": "scope", "description": "all orgs", "repo_count": 7, "repos": "7 repos", "branch": "development else default", "local_ref_count": 7, "local_refs": "7 at local refs", "question": "who-writes generated/version.txt"},
+ "items": [
+  {"kind": "read as", "depth": 0, "shape": "who-writes", "words": "writes generated version txt"},
+  {"kind": "shape", "depth": 0, "name": "who-writes", "note": "1 writes-file site: 1 target resolved, 0 computed; read from CMake only, the gate decided against path extractors for C, TypeScript and shell; 0 in test files left out (--tests counts them)", "covers": "CMake", "not_covered": "C, TypeScript, shell and every other language, whose writes tarn does not read; those in scope are listed as not extracted"},
+  {"kind": "target", "depth": 1, "target": "generated/version.txt", "resolution": "exact", "written_by": "acme/engine", "read_by": "acme/engine"},
+  {"kind": "site", "depth": 2, "at": "acme/engine/CMakeLists.txt:5"},
+  {"kind": "not_extracted", "depth": 0, "language": "C", "repos": "acme/engine, acme/shared/lib"},
+  {"kind": "not_extracted", "depth": 0, "language": "Python", "repos": "kit/parts"},
+  {"kind": "section", "depth": 0, "rank": 1, "name": "acme/beta/tool/docs/README.md:1", "title": "docs/README.md", "tarn_kind": "current", "record": 0, "repo": "acme/beta/tool", "file": "docs/README.md", "score": "3.5042", "excerpt": "to write", "section_rank": 1}
+ ]}

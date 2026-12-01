@@ -173,6 +173,7 @@ tarn_expect_answer(show-folder 0 . show acme/engine/src)
 tarn_expect_answer(show-file 0 . show acme/docs/guide/timers.md)
 tarn_expect_answer(show-section 0 . show "acme/docs/guide/timers.md#timeouts")
 tarn_expect_answer(show-unknown-name 1 . show nothing-here STDERR)
+tarn_expect_answer(show-a-name-beyond-the-code-page 1 . show 東京-ü STDERR)
 tarn_expect_answer(open-section 0 . open acme/docs/guide/timers.md:6)
 tarn_expect_answer(ask-prints-its-reading 0 . ask "how does the host drain the event queue" --all)
 tarn_expect_answer(ask-splits-words-at-punctuation-beyond-ascii 0 . ask "how does the host’s event queue drain–in order" --all
@@ -203,6 +204,19 @@ tarn_expect_answer(query-refuses-an-unknown-kind 2 . query "acme contans ?" STDE
 tarn_expect_answer(query-refuses-a-filter-without-a-value 2 . query "? names engine state" STDERR)
 tarn_expect_answer(query-refuses-a-missing-object 2 . query "? names" STDERR)
 tarn_expect_answer(gaps-lists-an-unanswered-question 0 . gaps --all FRESH PRE "ask zzqx flibber --all")
+tarn_expect_answer(ask-pinned-by-a-repo 0 . ask "who pins acme/engine" --all)
+tarn_expect_answer(ask-pinned-by-typed 0 . ask "pinned-by engine" --all --json)
+tarn_expect_answer(ask-pins-of-a-repo 0 . ask "what does acme/shared/lib pin" --all)
+tarn_expect_answer(query-pins-naming-a-repo 0 . query "? pins acme/engine" --all)
+tarn_expect_answer(ask-explains-a-folder 0 . ask "which docs explain acme/engine/src" --all)
+tarn_expect_answer(ask-explains-typed 0 . ask "explains acme/engine/src" --all --json)
+tarn_expect_answer(query-explains-a-folder 0 . query "? explains acme/engine/src" --all)
+tarn_expect_answer(ask-changed-a-repo 0 . ask "changed acme/engine" --all)
+tarn_expect_answer(ask-changed-a-file-since-a-day 0 . ask "what changed in acme/engine/src/engine.c since 2026-12-01"
+    --all)
+tarn_expect_answer(ask-changed-refuses-a-since-it-cannot-read 0 . ask "changed acme/engine since yesterday" --all)
+tarn_expect_answer(ask-who-writes-a-path 0 . ask "who writes version.txt" --all)
+tarn_expect_answer(ask-who-writes-typed 0 . ask "who-writes generated/version.txt" --all --json)
 
 add_test(NAME answer/stale-remote-ref-and-fetch
     COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/answer/stale-ref
@@ -542,7 +556,8 @@ foreach(case IN ITEMS workflow-uses-with-ref-and-inputs workflow-env-keys cmake-
         identifiers-only-from-languages-read-by-their-rules identifiers-posted-once-per-file vendored-code-never-posted
         changed-file-forgets-its-old-facts workflow-block-scalar-body-not-read workflow-bom-before-the-first-key
         cmake-variable-set-once-resolves cmake-function-hands-back-a-variable cmake-parameter-read-at-each-call
-        cmake-unsure-variable-stays-computed identifiers-inside-generator-expressions workflow-secrets-and-with-names)
+        cmake-unsure-variable-stays-computed identifiers-inside-generator-expressions workflow-secrets-and-with-names
+        every-code-extension-extracted-or-listed)
     tarn_test_case(extract ${case})
     set_tests_properties(extract/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()

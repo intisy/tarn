@@ -1,0 +1,2 @@
+scope: all orgs, 7 repos, branch development else default, 7 at local refs
+acme/shared/lib  pins  acme/engine  target=acme/engine  pinned=<commit>  path=engine  resolution=exact  branch=main  commit_id=<commit>  extractor=package_pins  acme/shared/lib/package.json:1

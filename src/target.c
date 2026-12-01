@@ -116,12 +116,15 @@ static int is_folder(read_context *context, const char *repo, const char *path) 
     return folder;
 }
 
-static int resolve_in_repo(read_context *context, const char *path, const char *selector, tarn_target *target) {
+static int resolve_in_repo(read_context *context, const char *path, const char *selector, tarn_target *target,
+                           int report) {
     char *role = tarn_target_role(context, target->key);
     sqlite3_stmt *query;
     int result = 0;
     if (role == NULL) {
-        fprintf(stderr, "tarn: %s is not in scope or was never read\n", target->key);
+        if (report) {
+            fprintf(stderr, "tarn: %s is not in scope or was never read\n", target->key);
+        }
         return EXIT_REFUSED;
     }
     target->path = memory_copy_string(path);
@@ -134,20 +137,34 @@ static int resolve_in_repo(read_context *context, const char *path, const char *
     if (target->kind == TARGET_FILE && selector[0] != '\0') {
         target->kind = TARGET_SECTION;
         if (!find_section(context, target->key, target, selector)) {
-            fprintf(stderr, "tarn: %s/%s has no section %s\n", target->key, path, selector);
+            if (report) {
+                fprintf(stderr, "tarn: %s/%s has no section %s\n", target->key, path, selector);
+            }
             result = EXIT_REFUSED;
         }
     } else if (target->kind != TARGET_FILE && is_folder(context, target->key, path)) {
         target->kind = TARGET_FOLDER;
     } else if (target->kind != TARGET_FILE) {
-        fprintf(stderr, "tarn: %s holds no indexed file or folder %s\n", target->key, path);
+        if (report) {
+            fprintf(stderr, "tarn: %s holds no indexed file or folder %s\n", target->key, path);
+        }
         result = EXIT_REFUSED;
     }
     free(role);
     return result;
 }
 
-int tarn_target_resolve(read_context *context, const char *name, tarn_target *target) {
+static void report_unknown(const char *base, const string_list *candidates) {
+    size_t index;
+    fprintf(stderr, candidates->count == 0 ? "tarn: the index holds nothing named %s\n"
+                                           : "tarn: %s names more than one org; give one of:\n",
+            base);
+    for (index = 0; index < candidates->count; index++) {
+        fprintf(stderr, "  %s\n", candidates->items[index]);
+    }
+}
+
+static int resolve_name(read_context *context, const char *name, tarn_target *target, int report) {
     size_t length = strcspn(name, "#:");
     char *base = memory_copy_bytes(name, length);
     const char *selector = name + length;
@@ -163,24 +180,28 @@ int tarn_target_resolve(read_context *context, const char *name, tarn_target *ta
         target->key = repo;
         target->kind = TARGET_REPO;
         if (strlen(repo) < length && strncmp(base, repo, strlen(repo)) == 0) {
-            result = resolve_in_repo(context, base + strlen(repo) + 1, selector, target);
+            result = resolve_in_repo(context, base + strlen(repo) + 1, selector, target, report);
         }
     } else if ((target->key = read_find_key(context, "org", base, &candidates)) != NULL) {
         target->kind = TARGET_ORG;
         string_list_free(&candidates);
     } else {
-        size_t index;
-        fprintf(stderr, candidates.count == 0 ? "tarn: the index holds nothing named %s\n"
-                                              : "tarn: %s names more than one org; give one of:\n",
-                base);
-        for (index = 0; index < candidates.count; index++) {
-            fprintf(stderr, "  %s\n", candidates.items[index]);
+        if (report) {
+            report_unknown(base, &candidates);
         }
         string_list_free(&candidates);
         result = EXIT_REFUSED;
     }
     free(base);
     return result;
+}
+
+int tarn_target_resolve(read_context *context, const char *name, tarn_target *target) {
+    return resolve_name(context, name, target, 1);
+}
+
+int tarn_target_find(read_context *context, const char *name, tarn_target *target) {
+    return resolve_name(context, name, target, 0);
 }
 
 void tarn_target_free(tarn_target *target) {

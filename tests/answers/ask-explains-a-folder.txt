@@ -1,0 +1,15 @@
+scope: all orgs, 7 repos, branch development else default, 7 at local refs
+read as  explains  words docs explain acme engine src  names acme/docs  about acme/engine/src
+shape  explains  acme/engine/src
+  section  acme/engine/docs/source/src/README.md:1  docs/source/src/README.md  current  via source doc
+  section  acme/shared/lib/docs/README.md:1  docs/README.md  current  via link  at acme/shared/lib/docs/README.md:1
+section  1  acme/shared/lib/docs/README.md:1  docs/README.md  current
+section  2  acme/engine/docs/README.md:1  engine  current
+section  3  acme/docs/README.md:1  acme  current
+section  4  acme/engine/docs/source/src/README.md:1  docs/source/src/README.md  current
+section  5  acme/beta/tool/docs/README.md:1  docs/README.md  current
+section  6  kit/parts/docs/README.md:1  docs/README.md  current
+section  7  acme/engine/docs/source/README.md:1  docs/source/README.md  current
+section  8  acme/docs/guide/timers.md:1  Timers  current
+section  9  acme/docs/TASKS.md:5  AC-1 Make the engine fast  record
+section  10  acme/docs/TASKS.md:11  AC-2 Retire the old engine  record
