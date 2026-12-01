@@ -97,7 +97,8 @@ target_link_libraries(written_test PRIVATE tarn_objects)
 tarn_strict_warnings(written_test)
 foreach(case IN ITEMS descent-doc-sections-are-current records-and-archives-are-kinded tasks-yield-state-and-names
         faq-yields-targets-not-sections source-mirror-explains-its-folder purpose-is-the-first-sentence
-        org-tree-purpose-and-to-write content-md-is-not-read crlf-bom-and-non-ascii-read-as-plain)
+        org-tree-purpose-and-to-write content-md-is-not-read crlf-bom-and-non-ascii-read-as-plain
+        decisions-yield-revision-and-title)
     tarn_test_case(written ${case})
     set_tests_properties(written/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()
@@ -110,7 +111,8 @@ foreach(case IN ITEMS name-gone-refused-in-its-repo name-gone-only-referenced-re
         index-folder-is-private
         ordinary-words-in-backticks-not-flagged name-gone-path-refused
         name-still-in-an-unextracted-file-not-flagged line-written-after-the-name-went-not-flagged
-        uncommitted-line-not-flagged shallow-clone-skips-name-gone quick-starts-no-process)
+        uncommitted-line-not-flagged shallow-clone-skips-name-gone quick-starts-no-process fenced-code-not-flagged
+        each-line-judged-at-its-own-commit name-only-vendored-not-flagged)
     tarn_test_case(rules ${case})
     set_tests_properties(rules/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()
@@ -171,6 +173,8 @@ tarn_expect_answer(show-section 0 . show "acme/docs/guide/timers.md#timeouts")
 tarn_expect_answer(show-unknown-name 1 . show nothing-here STDERR)
 tarn_expect_answer(open-section 0 . open acme/docs/guide/timers.md:6)
 tarn_expect_answer(ask-prints-its-reading 0 . ask "how does the host drain the event queue" --all)
+tarn_expect_answer(ask-splits-words-at-punctuation-beyond-ascii 0 . ask "how does the host’s event queue drain–in order" --all
+    FRESH)
 tarn_expect_answer(ask-follows-an-faq-entry 0 . ask "how does the engine keep time without a clock" --all)
 tarn_expect_answer(ask-tasks-naming-a-repo 0 . ask "which tasks name the engine" --all)
 tarn_expect_answer(ask-files-written-reads-cmake 0 . ask "which files are we writing to" --all)
@@ -524,7 +528,7 @@ foreach(case IN ITEMS workflow-uses-with-ref-and-inputs workflow-env-keys cmake-
         cmake-file-writes-exact-and-computed package-json-git-dependencies vendored-files-not-extracted
         crlf-bom-and-non-ascii-extract-as-plain unread-constructs-counted identifiers-skip-comments-and-strings
         identifiers-only-from-languages-read-by-their-rules identifiers-posted-once-per-file vendored-code-never-posted
-        changed-file-forgets-its-old-facts)
+        changed-file-forgets-its-old-facts workflow-block-scalar-body-not-read workflow-bom-before-the-first-key)
     tarn_test_case(extract ${case})
     set_tests_properties(extract/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()
@@ -555,3 +559,10 @@ add_test(NAME cli/check-never-runs-git-from-the-working-folder
         -DTREE=${TARN_TREES}/source-doc-stale -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/cli/git-not-from-working-folder
         -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_git_not_from_working_folder.cmake)
 set_tests_properties(cli/check-never-runs-git-from-the-working-folder PROPERTIES FIXTURES_REQUIRED trees)
+
+add_executable(access_test access_test.c test_assert.c test_git.c)
+target_link_libraries(access_test PRIVATE tarn_objects)
+tarn_strict_warnings(access_test)
+foreach(case IN ITEMS unreadable-file-refused unreadable-folder-refused unwritable-file-refused)
+    tarn_test_case(access ${case})
+endforeach()

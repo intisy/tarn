@@ -318,7 +318,7 @@ static int answer_fact_shape(read_context *context, const ask_shape *shape, cons
     item = answer_add_item(&context->answer, "shape", 0);
     note = sqlite3_mprintf("%lld %s %s%s", count, shape->fact_kind, count == 1 ? "fact" : "facts",
                            strcmp(shape->fact_kind, "writes-file") == 0 || strcmp(shape->fact_kind, "reads-file") == 0
-                               ? ", read from CMake only; C, TypeScript and shell are not extracted yet"
+                               ? ", read from CMake only; the gate decided against path extractors for C, TypeScript and shell"
                                : "");
     answer_add_text(item, "name", shape->name, ANSWER_SHOW_VALUE);
     answer_add_text(item, "note", note, ANSWER_SHOW_VALUE);

@@ -87,6 +87,10 @@ static const fixture_case fixture_cases[] = {
     {"section-duplicated", 0,
      "warned docs/timers.md:5 section-duplicated repeats 97% of the section at docs/clocks.md:5\n" SNAPSHOT_ABSENT},
     {"org-repos-purpose-escaped", 0, ""},
+    {"section-duplicated-generated", 0, SNAPSHOT_ABSENT},
+    {"source-readme-code-file-elsewhere", 1,
+     "refused docs/source/src/README.md:3 readme-form a code-file line links a file directly in src\n"
+     "refused docs/source/src/README.md:0 readme-misses-child does not list a.c\n" SNAPSHOT_ABSENT},
     {"section-duplicated-boundaries", 0,
      "warned docs/above.md:5 section-duplicated repeats 40% of the section at docs/above.md:1\n"
      "warned docs/long.md:5 section-duplicated repeats 100% of the section at docs/long.md:1\n" SNAPSHOT_ABSENT},

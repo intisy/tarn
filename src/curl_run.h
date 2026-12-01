@@ -13,11 +13,17 @@ typedef struct {
 #define CURL_RUN_MAX_BYTES 8388608
 
 /**
+ * Whether token can be handed to curl: no token, or one without a line break, which would end its configuration line
+ * and start another option.
+ */
+int curl_run_token_is_valid(const char *token);
+/**
  * GETs url through the system `curl`, the headers and the token, when there is one, handed to it as a configuration
- * on standard input (`curl --config -`), so the token is in no argument list and no file. accept is the Accept
- * header. The URL is taken literally (`-g`), and an answer over CURL_RUN_MAX_BYTES is refused by curl and again here.
- * Returns 0 with answer filled whatever the status, CURL_RUN_MISSING when curl could not be started,
- * CURL_RUN_TOO_LARGE, or -1 when it failed to reach the host.
+ * on standard input (`curl --config -`), so the token is in no argument list and no file; its quote and backslash are
+ * escaped as that configuration's quoting asks. accept is the Accept header. The URL is taken literally (`-g`), and an
+ * answer over CURL_RUN_MAX_BYTES is refused by curl and again here. Returns 0 with answer filled whatever the status,
+ * CURL_RUN_MISSING when curl could not be started, CURL_RUN_TOO_LARGE, or -1 when it failed to reach the host or the
+ * token is not valid.
  */
 int curl_run_get(const char *url, const char *token, const char *accept, curl_answer *answer);
 void curl_answer_free(curl_answer *answer);
