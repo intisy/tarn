@@ -41,6 +41,8 @@ typedef struct {
     const git_tree *tree;
     /** The objects of the role being read that git could not read. */
     string_list unreadable;
+    /** The globs `tarn index --exclude` remembered, matched against `<repo>/<path>`. */
+    string_list excludes;
 } repo_read;
 
 const char *tarn_node_key(const tarn_layout_node *node) {
@@ -93,8 +95,19 @@ static int is_indexed_file(const char *path) {
     return !is_vendored(path) && (tarn_written_reads(path) || strcmp(name, "VERSION") == 0 || is_claimed(path));
 }
 
-static int is_indexed_entry(const git_tree_entry *entry) {
-    return !entry->gitlink && is_indexed_file(entry->path);
+static int is_excluded(const repo_read *read, const char *path) {
+    char *name = sqlite3_mprintf("%s/%s", read->repo, path);
+    size_t index;
+    int excluded = 0;
+    for (index = 0; !excluded && index < read->excludes.count; index++) {
+        excluded = sqlite3_strglob(read->excludes.items[index], name) == 0;
+    }
+    sqlite3_free(name);
+    return excluded;
+}
+
+static int is_indexed_entry(const repo_read *read, const git_tree_entry *entry) {
+    return !entry->gitlink && is_indexed_file(entry->path) && !is_excluded(read, entry->path);
 }
 
 static int tree_tracks_folder(const void *opaque, const char *folder) {
@@ -350,7 +363,7 @@ static void forget_files_gone(repo_read *read, const stored_files *stored, const
     size_t index;
     for (index = 0; index < stored->count; index++) {
         const git_tree_entry *entry = find_in_tree(tree, stored->items[index].path);
-        if (entry == NULL || !is_indexed_entry(entry) || strcmp(entry->blob, stored->items[index].blob) != 0) {
+        if (entry == NULL || !is_indexed_entry(read, entry) || strcmp(entry->blob, stored->items[index].blob) != 0) {
             tarn_store_file_forget(read->store, read->repo, read->choice->role, stored->items[index].path);
         }
     }
@@ -376,7 +389,7 @@ static void collect_changed(repo_read *read, const stored_files *stored, const g
     for (index = 0; index < tree->count; index++) {
         const git_tree_entry *entry = &tree->items[index];
         const stored_file *known = find_stored(stored, entry->path);
-        if (!is_indexed_entry(entry) || (known != NULL && strcmp(known->blob, entry->blob) == 0)) {
+        if (!is_indexed_entry(read, entry) || (known != NULL && strcmp(known->blob, entry->blob) == 0)) {
             continue;
         }
         if (tarn_store_content_shared(read->store, read->repo, entry->path, entry->blob)) {
@@ -556,6 +569,7 @@ static int read_role(repo_read *read) {
         return -1;
     }
     key_tree_readers(&tree);
+    tarn_index_excludes(read->store, &read->excludes);
     string_list_init(&read->unreadable);
     for (index = 0; index < tree.unreadable.count; index++) {
         string_list_push(&read->unreadable, tree.unreadable.items[index]);
@@ -571,6 +585,7 @@ static int read_role(repo_read *read) {
         result = store_unreadable(read);
     }
     string_list_free(&read->unreadable);
+    string_list_free(&read->excludes);
     return result == 0 ? store_branch_read(read->store, read->repo, read->choice) : -1;
 }
 
@@ -782,6 +797,49 @@ static int read_repo(tarn_store *store, const char *repo, const char *checkout, 
     }
     update_follows(store, repo);
     return 0;
+}
+
+#define EXCLUDE_META "exclude"
+
+void tarn_index_excludes(tarn_store *store, string_list *globs) {
+    char *stored = tarn_store_meta(store, EXCLUDE_META);
+    const char *at = stored != NULL ? stored : "";
+    string_list_init(globs);
+    while (*at != '\0') {
+        size_t length = strcspn(at, "\n");
+        if (length > 0) {
+            char *glob = memory_copy_bytes(at, length);
+            string_list_push(globs, glob);
+            free(glob);
+        }
+        at += length + (at[length] == '\n');
+    }
+    free(stored);
+}
+
+int tarn_index_set_excludes(tarn_store *store, const string_list *globs) {
+    char *stored = tarn_store_meta(store, EXCLUDE_META);
+    size_t total = 1;
+    size_t index;
+    char *joined;
+    int changed;
+    for (index = 0; index < globs->count; index++) {
+        total += strlen(globs->items[index]) + 1;
+    }
+    joined = memory_allocate(total);
+    joined[0] = '\0';
+    for (index = 0; index < globs->count; index++) {
+        strcat(joined, globs->items[index]);
+        strcat(joined, "\n");
+    }
+    changed = strcmp(stored != NULL ? stored : "", joined) != 0;
+    if (changed && (tarn_store_set_meta(store, EXCLUDE_META, joined) != 0 ||
+                    tarn_store_execute(store, "DELETE FROM branch_read") != 0)) {
+        changed = -1;
+    }
+    free(stored);
+    free(joined);
+    return changed;
 }
 
 void tarn_index_summary_free(tarn_index_summary *summary) {

@@ -21,7 +21,8 @@ int curl_run_token_is_valid(const char *token);
 /**
  * GETs url through the system `curl`, the headers and the token, when there is one, handed to it as a configuration
  * on standard input (`curl --config -`), so the token is in no argument list and no file; its quote and backslash are
- * escaped as that configuration's quoting asks. accept is the Accept header. The answer's headers are read
+ * escaped as that configuration's quoting asks. accept is the Accept header. A redirect, a moved repo's, is followed up to
+ * three times, and curl sends the token to the same host only. The answer's headers are read
  * (`--include`) only to tell a rate limit, a 429 or a 403 carrying `x-ratelimit-remaining: 0` or `retry-after`, from
  * any other refusal. The URL is taken literally (`-g`), and an
  * answer over CURL_RUN_MAX_BYTES is refused by curl and again here. Returns 0 with answer filled whatever the status,

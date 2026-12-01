@@ -7,5 +7,6 @@
   {"kind": "site", "depth": 2, "at": "acme/engine/CMakeLists.txt:5"},
   {"kind": "not_extracted", "depth": 0, "language": "C", "repos": "acme/engine, acme/shared/lib"},
   {"kind": "not_extracted", "depth": 0, "language": "Python", "repos": "kit/parts"},
-  {"kind": "section", "depth": 0, "rank": 1, "name": "acme/beta/tool/docs/README.md:1", "title": "docs/README.md", "tarn_kind": "current", "record": 0, "repo": "acme/beta/tool", "file": "docs/README.md", "score": "3.5042", "excerpt": "to write", "section_rank": 1}
+  {"kind": "section", "depth": 0, "rank": 1, "name": "acme/beta/tool/docs/README.md:1", "title": "docs/README.md", "tarn_kind": "current", "record": 0, "repo": "acme/beta/tool", "file": "docs/README.md", "score": "3.3778", "excerpt": "to write", "section_rank": 1},
+  {"kind": "section", "depth": 0, "rank": 2, "name": "acme/docs/specs/<date>-flush-design.md:5", "title": "Flush window", "tarn_kind": "record", "record": 1, "repo": "acme/docs", "file": "specs/<date>-flush-design.md", "score": "1.5318", "excerpt": "The flush window batches writes: the flush window closes when the batch fills, and each host sets the flush window size.", "section_rank": 2}
  ]}

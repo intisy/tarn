@@ -3,11 +3,12 @@ repo  acme/engine  org acme  follows tarn 1  main at <commit> (local branch)
   purpose  The acme engine, written in C.
   remote  https://github.com/acme/engine.git
   doc  acme/engine/docs/README.md  engine
+  doc  acme/engine/docs/lanes.md  Lanes
   doc  acme/engine/docs/queue.md  Event queue
   doc  acme/engine/docs/source/README.md  docs/source/README.md
   doc  acme/engine/docs/source/src/README.md  docs/source/src/README.md
   facts  calls-workflow  1
-  facts  reads-env  0
+  facts  reads-env  1
   facts  pins  2
   facts  writes-file  3
   facts  reads-file  1

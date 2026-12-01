@@ -7,7 +7,7 @@
  * names are interned and its rows keyed by name and content without a row id, which halves the identifier index.
  */
 TARN_KIND(calls_workflow, "calls-workflow", "workflow", "workflow ref inputs")
-TARN_KIND(reads_env, "reads-env", "workflow", "variable")
+TARN_KIND(reads_env, "reads-env", "workflow", "variable passed_to")
 TARN_KIND(pins, "pins", "cmake package_pins submodules", "target pinned path note resolution")
 TARN_KIND(writes_file, "writes-file", "cmake", "target resolution place builder via")
 TARN_KIND(reads_file, "reads-file", "cmake", "target resolution place builder via")

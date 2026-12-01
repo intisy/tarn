@@ -21,8 +21,22 @@ typedef struct {
     double weight;
 } kind_weight;
 
+/**
+ * A record loses ties and nothing more (rev 298 (3)): its score is divided by 1.25, so it ranks below a current section
+ * whose score is within a quarter of its own and above one it beats by more, a section that shares only incidental
+ * words with the question. A superseded record loses the same margin to a record, and is moved below the replacement
+ * it names besides; an archived file loses to all. A file outside tarn's kinds is weighed as before.
+ * @implNote The earlier flat 0.3 for a record sank a spec that matched three times better than the current section
+ * above it, which is how three holdout answers that lived only in a spec were lost (proof run 2).
+ */
+#define TIE_MARGIN 1.25
+
 static const kind_weight kind_weights[] = {
-    {"current", 1.0}, {"other", 0.5}, {"record", 0.3}, {"superseded", 0.15}, {"archived", 0.1},
+    {"current", 1.0},
+    {"other", 0.5},
+    {"record", 1.0 / TIE_MARGIN},
+    {"superseded", 1.0 / (TIE_MARGIN * TIE_MARGIN)},
+    {"archived", 0.1},
 };
 
 static const char *const common_words[] = {
@@ -311,29 +325,69 @@ int tarn_rank_sections(read_context *context, const string_list *terms, const ra
     return 0;
 }
 
+/** How many of the terms a section holds, each matched through the index, so stems and case count as the search does. */
+static size_t terms_held(read_context *context, const string_list *terms, long long section) {
+    sqlite3_stmt *query = read_prepare(context, "SELECT 1 FROM section_search WHERE rowid = ?1 AND section_search MATCH ?2");
+    size_t held = 0;
+    size_t index;
+    for (index = 0; query != NULL && index < terms->count; index++) {
+        char *term = sqlite3_mprintf("\"%w\"", terms->items[index]);
+        sqlite3_reset(query);
+        sqlite3_bind_int64(query, 1, section);
+        sqlite3_bind_text(query, 2, term, -1, SQLITE_TRANSIENT);
+        held += sqlite3_step(query) == SQLITE_ROW;
+        sqlite3_free(term);
+    }
+    sqlite3_finalize(query);
+    return held;
+}
+
+/**
+ * @implNote The section holding the most of the question's words wins, and the search's score only breaks a tie: by
+ * score alone a doc's opening, short and titled with the doc's own subject, outranked the later section that answers
+ * (proof run 2, weivel-04, 06, 07 and 12).
+ */
 int tarn_rank_best_in_doc(read_context *context, const string_list *terms, const char *repo, const char *file,
                           ranked_section *best) {
     char *expression = match_expression(terms);
     sqlite3_stmt *query = read_prepare(
         context, "WITH matched(id, score) AS (SELECT rowid, bm25(section_search, " TITLE_WEIGHT ", " BODY_WEIGHT ") FROM "
                  "section_search WHERE ?3 <> '' AND section_search MATCH ?3) SELECT s.repo, s.file, s.line, s.title, "
-                 READ_EFFECTIVE_KIND("s", "r") ", s.body FROM section s" READ_SCOPED_SECTION "LEFT JOIN matched m ON "
-                 "m.id = s.id WHERE s.repo = ?1 AND (s.file = ?2 OR s.file = ?2 || '/README.md') ORDER BY s.file = ?2 "
-                 "DESC, m.score IS NULL, m.score, s.line LIMIT 1");
-    int found = 0;
+                 READ_EFFECTIVE_KIND("s", "r") ", s.body, s.id FROM section s" READ_SCOPED_SECTION "LEFT JOIN matched m "
+                 "ON m.id = s.id WHERE s.repo = ?1 AND (s.file = ?2 OR s.file = ?2 || '/README.md') ORDER BY s.file = ?2 "
+                 "DESC, m.score IS NULL, m.score, s.line");
+    ranked_sections candidates = {NULL, 0};
+    size_t most = 0;
+    size_t chosen = 0;
+    size_t index;
     sqlite3_bind_text(query, 1, repo, -1, SQLITE_STATIC);
     sqlite3_bind_text(query, 2, file, -1, SQLITE_STATIC);
     sqlite3_bind_text(query, 3, expression, -1, SQLITE_STATIC);
-    if (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
-        ranked_sections one = {NULL, 0};
-        take_section(&one, query, 0.0);
-        *best = one.items[0];
-        free(one.items);
-        found = 1;
+    while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        size_t held;
+        if (candidates.count > 0 && strcmp((const char *)sqlite3_column_text(query, 1), candidates.items[0].file) != 0) {
+            break;
+        }
+        held = terms_held(context, terms, sqlite3_column_int64(query, 6));
+        take_section(&candidates, query, 0.0);
+        if (held > most) {
+            most = held;
+            chosen = candidates.count - 1;
+        }
     }
     sqlite3_finalize(query);
     free(expression);
-    return found;
+    if (candidates.count == 0) {
+        return 0;
+    }
+    *best = candidates.items[chosen];
+    for (index = 0; index < candidates.count; index++) {
+        if (index != chosen) {
+            tarn_ranked_section_free(&candidates.items[index]);
+        }
+    }
+    free(candidates.items);
+    return 1;
 }
 
 void tarn_ranked_sections_free(ranked_sections *sections) {
