@@ -92,8 +92,9 @@ renders each repo's purpose from the snapshot, and a repo tree refuses them.
 1. It plans, in this order, one line per change: `version <path> tarn 2` for the version file; `pin <workflow>
    <commit>` for each file under `.github/workflows` that calls `intisy/tarn/.github/workflows/check-docs.yml`, whose
    commit after `@` and whose `standard-ref:` commit become `<commit>`; `remove <path>` for each source README that
-   holds only a skeleton or only child lines (nothing but blank lines, `to write`, generated markers, child lines and
-   a size exception) and has no kept doc below it, with its folder; `edit docs/README.md` when the whole source mirror
+   holds only a skeleton or only child lines (nothing but blank lines, headings, `to write`, generated markers, child
+   lines and a size exception) and has no kept doc below it, with its folder, the line saying how many hand-written
+   child texts the removal drops; `edit docs/README.md` when the whole source mirror
    goes, which drops the child line naming `source/`; and `regenerate <path>` for each file whose generated blocks
    change, among them an `org-repos` block whose texts were kept by hand. It prints `nothing to change` when the tree
    has moved already.

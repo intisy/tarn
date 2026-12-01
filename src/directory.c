@@ -145,6 +145,10 @@ int directory_make(const char *path) {
     return made ? 0 : -1;
 }
 
+int directory_make_private(const char *path) {
+    return directory_make(path);
+}
+
 static FILE *open_replacing(const char *path) {
     wchar_t *wide = widen(path);
     FILE *file;
@@ -280,6 +284,10 @@ static FILE *open_for_reading(const char *path) {
 
 int directory_make(const char *path) {
     return mkdir(path, 0777);
+}
+
+int directory_make_private(const char *path) {
+    return mkdir(path, 0700) == 0 && chmod(path, 0700) == 0 ? 0 : -1;
 }
 
 static FILE *open_new_file(const char *path) {

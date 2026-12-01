@@ -25,7 +25,9 @@ Blocks inside a doc that the checker writes, never a person.
    with the same `<name>` already in the block, and a new line gets the literal text `to write`, which the checker
    warns about as `prose-to-write`. `org-repos` lines are
    `- [<owner>/<name>](https://github.com/<owner>/<name>) - <purpose>`, sorted by `<owner>/<name>`, where
-   `<purpose>` is the purpose sentence the snapshot gives for the repo, or `(no purpose sentence)` when it gives none,
+   `<purpose>` is the purpose sentence the snapshot gives for the repo, as plain text (control characters removed,
+   and `<`, `[` and `]` escaped with a backslash, so another repo's sentence opens no tag or link here), or
+   `(no purpose sentence)` when it gives none,
    and a repo the snapshot marks `not` has ` (does not follow tarn yet)` appended. The block keeps no text of its own,
    so a line written or changed by hand differs from the one generated.
 4. The checker skips fenced code blocks and inline code when it reads markers and lines.

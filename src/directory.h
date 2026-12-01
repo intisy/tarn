@@ -25,6 +25,11 @@ int directory_is_directory(const char *path);
 int directory_read_file(const char *path, char **content, size_t *length);
 /** Creates one folder whose parent exists; returns 0 when it was created. */
 int directory_make(const char *path);
+/**
+ * Creates one folder only its owner may enter: mode 0700 on POSIX whatever the umask; on Windows the folder inherits
+ * the owner-only access of the user's temporary folder. Returns 0 when it was created.
+ */
+int directory_make_private(const char *path);
 /** Creates a file that must not exist yet and writes content to it; returns 0 when all of it was written. */
 int directory_create_file(const char *path, const char *content, size_t length);
 /** Creates a folder and every missing parent; returns 0 when the folder exists afterwards. */

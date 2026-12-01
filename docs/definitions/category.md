@@ -78,20 +78,22 @@ that file. The budget does not apply to records (see `records.md`).
 ## Rules read from git and the index
 
 These read more than one file at a time: the repo's history, through git, and every section of the tree. `tarn check`
-builds its own index of the repo it checks, alone, in a new folder under the system's temporary folder, and deletes it
-afterwards; it never opens the index of the cache place, so a check never depends on a developer's machine.
+builds its own index of the repo it checks, alone, in a new folder under the system's temporary folder that only its
+owner may enter, and deletes it afterwards, removing first any such folder a check left when its process died; it
+never opens the index of the cache place, so a check never depends on a developer's machine.
 
 1. `name-gone`: a name a descent doc carries in inline code, a path (`src/a.c`, `docs/`, `merge.yml`) or an
    identifier (`tarn_store_open`, `tarn_store_open()`), that the repo held at the commit `git blame` gives for the line
    and no longer holds at the commit being checked. A path is held when the commit's tree has it as a file or folder,
    or as the end of one after a `/`; an identifier when the identifier index posts it from a code file at that commit,
-   so a word in a comment or a string is no identifier. A path, or an identifier a C header declared, is the repo's
-   own, and a name gone from it is refused; an identifier the repo only referenced is another repo's, so its going is
-   warned. A name the repo never held is an ordinary word in backticks and passes, and so does a line not committed
+   so a word in a comment or a string is no identifier. A name the repo held and no longer holds is refused: no fact
+   says which repo declares a name, so any file posting it counts. A name the repo never held is an ordinary word in
+   backticks, or another repo's name, and passes, and so does a line not committed
    yet, a line inside a generated block (whose names another repo owns) and fenced code. A link needs no such rule:
    a link to a gone file is already refused as `dead-link`. The rule asks git, so a tree that is not a checkout is not
-   checked, `--quick` skips it, and a shallow clone, whose one commit dates every line alike, is skipped with one
-   warning, `warned .:0 name-gone-skipped`.
+   checked and `--quick` skips it. A shallow clone, whose one commit dates every line alike, and a check that cannot
+   make its own index (no temporary folder, or one it cannot write) are skipped with one warning,
+   `warned .:0 name-gone-skipped`, saying why.
 2. `section-duplicated` (warning): two sections of the tree's README and prose files, outside fenced code and
    generated blocks, whose text overlaps: counted as runs of five words, the later section, by path and line, is
    warned once when it shares 40% of the shorter section's runs with an earlier one, naming it. A section of fewer

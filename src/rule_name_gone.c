@@ -181,7 +181,7 @@ static int is_held(check_index *index, const char *commit, const candidate *item
     if (item->kind == CANDIDATE_PATH) {
         return check_index_has_path(index, commit, item->name);
     }
-    return check_index_name(index, commit, item->name) != NAME_ABSENT;
+    return check_index_holds_name(index, commit, item->name);
 }
 
 static int is_commit_header(const char *line, size_t length) {
@@ -255,17 +255,10 @@ static void blame_gone(const check_context *context, candidates *found) {
     string_list_free(&blamed);
 }
 
-static void report_gone(const check_context *context, const candidate *item, name_presence presence) {
-    if (item->kind == CANDIDATE_PATH || presence == NAME_DECLARED) {
-        report_add(context->out, SEVERITY_REFUSED, item->doc, item->line, "name-gone",
-                   "`%s` was in this repo at %.7s, which last changed this line, and is gone now", item->name,
-                   item->commit);
-    } else {
-        report_add(context->out, SEVERITY_WARNED, item->doc, item->line, "name-gone",
-                   "`%s` was referenced in this repo at %.7s, which last changed this line, and is gone now; no "
-                   "header here declared it, so it is another repo's name",
-                   item->name, item->commit);
-    }
+static void report_gone(const check_context *context, const candidate *item) {
+    report_add(context->out, SEVERITY_REFUSED, item->doc, item->line, "name-gone",
+               "`%s` was in this repo at %.7s, which last changed this line, and is gone now", item->name,
+               item->commit);
 }
 
 /** Judges every gone name at the commit that last changed its line, reading each such commit once. */
@@ -274,7 +267,6 @@ static void judge_at_blamed_commits(const check_context *context, check_index *i
     for (item = 0; item < found->count; item++) {
         const candidate *gone = &found->items[item];
         string_list names;
-        name_presence presence = NAME_ABSENT;
         if (!gone->gone || strlen(gone->commit) != GIT_COMMIT_LENGTH || strcmp(gone->commit, uncommitted) == 0 ||
             check_index_read_tree(index, gone->commit) != 0) {
             continue;
@@ -282,14 +274,14 @@ static void judge_at_blamed_commits(const check_context *context, check_index *i
         identifiers_of(found, 1, gone->commit, &names);
         check_index_read_names(index, gone->commit, &names);
         string_list_free(&names);
-        if (gone->kind == CANDIDATE_IDENTIFIER) {
-            presence = check_index_name(index, gone->commit, gone->name);
-        }
-        if (gone->kind == CANDIDATE_PATH ? check_index_has_path(index, gone->commit, gone->name)
-                                         : presence != NAME_ABSENT) {
-            report_gone(context, gone, presence);
+        if (is_held(index, gone->commit, gone)) {
+            report_gone(context, gone);
         }
     }
+}
+
+static void warn_skipped(const check_context *context, const char *reason) {
+    report_add(context->out, SEVERITY_WARNED, "", 0, "name-gone-skipped", "%s, so name-gone was skipped", reason);
 }
 
 static void check_candidates(const check_context *context, const char *temporary_folder, const char *head,
@@ -297,6 +289,8 @@ static void check_candidates(const check_context *context, const char *temporary
     check_index *index = check_index_open(temporary_folder, context->repo_root);
     string_list names;
     if (index == NULL) {
+        report_add(context->out, SEVERITY_WARNED, "", 0, "name-gone-skipped",
+                   "the check's own index could not be made under %s, so name-gone was skipped", temporary_folder);
         return;
     }
     identifiers_of(found, 0, NULL, &names);
@@ -321,14 +315,14 @@ void rule_name_gone_check(const check_context *context, const char *temporary_fo
     char head[GIT_COMMIT_LENGTH + 1];
     string_list docs;
     candidates found = {NULL, 0};
-    if (temporary_folder == NULL || git_folders_find(context->repo_root, &folders) != 0) {
+    if (git_folders_find(context->repo_root, &folders) != 0) {
         return;
     }
     if (git_ref_resolve(&folders, "HEAD", head) == 0) {
         if (is_shallow(&folders)) {
-            report_add(context->out, SEVERITY_WARNED, "", 0, "name-gone-skipped",
-                       "the clone is shallow, so git blame cannot tell when a doc line was written and name-gone was "
-                       "skipped");
+            warn_skipped(context, "the clone is shallow, so git blame cannot tell when a doc line was written");
+        } else if (temporary_folder == NULL) {
+            warn_skipped(context, "no temporary folder is set (TEMP or TMP on Windows), so the check has no index");
         } else {
             walk_descent_docs(context, &docs);
             collect_candidates(context, &docs, &found);

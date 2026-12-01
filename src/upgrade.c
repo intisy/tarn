@@ -4,6 +4,7 @@
 #include "context.h"
 #include "directory.h"
 #include "generate.h"
+#include "markdown.h"
 #include "memory.h"
 #include "path.h"
 #include "text.h"
@@ -214,10 +215,28 @@ static int is_child_line(const char *line) {
     return text_starts_with(line, "- [") && target != NULL && strstr(target, ") - ") != NULL;
 }
 
-/** A line a skeleton holds: blank, the placeholder, a marker, a child line or the size exception; never prose. */
+/** A line a skeleton holds: blank, a heading, the placeholder, a marker, a child line or the size exception. */
 static int is_skeleton_line(const char *line) {
-    return text_is_blank(line) || strcmp(line, TEXT_PLACEHOLDER) == 0 || text_is_generated_marker(line) ||
-           is_child_line(line) || text_is_size_exception(line);
+    return text_is_blank(line) || markdown_heading_level(line) > 0 || strcmp(line, TEXT_PLACEHOLDER) == 0 ||
+           text_is_generated_marker(line) || is_child_line(line) || text_is_size_exception(line);
+}
+
+/** How many child lines of a README carry a text a person wrote, which removing it drops. */
+static size_t hand_written_texts(const char *repo_root, const char *readme) {
+    char *on_disk = path_on_disk(repo_root, readme);
+    text_document document;
+    size_t count = 0;
+    size_t index;
+    if (text_document_load(on_disk, &document) == 0) {
+        for (index = 0; index < document.count; index++) {
+            const char *line = document.lines[index].text;
+            const char *text = strstr(line, ") - ");
+            count += is_child_line(line) && text != NULL && strcmp(text + 4, TEXT_PLACEHOLDER) != 0;
+        }
+        text_document_free(&document);
+    }
+    free(on_disk);
+    return count;
 }
 
 static int is_skeleton(const char *repo_root, const char *readme) {
@@ -286,7 +305,7 @@ static void plan_regenerated(const check_context *context, upgrade_plan *plan) {
     string_list_sort(&plan->regenerated);
 }
 
-static void plan_lines(const upgrade_plan *plan, const char *ref, upgrade_outcome *outcome) {
+static void plan_lines(const char *repo_root, const upgrade_plan *plan, const char *ref, upgrade_outcome *outcome) {
     size_t index;
     if (plan->version < CHECK_VERSION) {
         char version[32];
@@ -298,7 +317,17 @@ static void plan_lines(const upgrade_plan *plan, const char *ref, upgrade_outcom
     }
     for (index = 0; index < plan->removed_folders.count; index++) {
         char *readme = path_join(plan->removed_folders.items[index], "README.md");
-        add_line(outcome, "remove", readme, NULL);
+        size_t dropped = hand_written_texts(repo_root, readme);
+        if (dropped > 0) {
+            const char *noun = dropped == 1 ? "text" : "texts";
+            int length = snprintf(NULL, 0, "%s, dropping %zu hand-written child %s", readme, dropped, noun);
+            char *note = memory_allocate((size_t)length + 1);
+            snprintf(note, (size_t)length + 1, "%s, dropping %zu hand-written child %s", readme, dropped, noun);
+            add_line(outcome, "remove", note, NULL);
+            free(note);
+        } else {
+            add_line(outcome, "remove", readme, NULL);
+        }
         free(readme);
     }
     if (string_list_contains(&plan->removed_folders, source_root)) {
@@ -490,7 +519,7 @@ int upgrade_tree(const char *repo_root, const upgrade_options *options, upgrade_
     }
     if (result == UPGRADE_DONE) {
         make_plan(repo_root, options, &plan);
-        plan_lines(&plan, options->standard_ref, outcome);
+        plan_lines(repo_root, &plan, options->standard_ref, outcome);
         if (options->write) {
             result = apply_plan(repo_root, &plan, options, outcome);
         }

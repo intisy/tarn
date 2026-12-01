@@ -58,7 +58,7 @@ file(WRITE "${repo}/.github/workflows/docs.yml"
     "      standard-ref: ${old_ref}\n      mode: check\n")
 tree_digest("${repo}" before)
 run_tarn(0 upgrade --standard-ref ${new_ref} "${repo}")
-set(repo_plan "version docs/VERSION tarn 2\npin .github/workflows/docs.yml ${new_ref}\nremove docs/source/lib/README.md\nregenerate docs/source/README.md\n")
+set(repo_plan "version docs/VERSION tarn 2\npin .github/workflows/docs.yml ${new_ref}\nremove docs/source/lib/README.md, dropping 1 hand-written child text\nregenerate docs/source/README.md\n")
 expect_output("${repo_plan}" "the repo plan")
 tree_digest("${repo}" after)
 if(NOT before STREQUAL after)
