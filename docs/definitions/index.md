@@ -91,7 +91,7 @@ The identifier index reads these files, whose comments and strings the lexer rea
 word in a comment or string is never posted as a name:
 
 - C and C++: `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp`, `.hh`;
-- Java, Kotlin, Groovy, Scala, Swift and Dart: `.java`, `.kt`, `.kts`, `.groovy`, `.gradle`, `.scala`, `.swift`, `.dart`;
+- Java, Kotlin and Scala: `.java`, `.kt`, `.kts`, `.scala`;
 - TypeScript and JavaScript: `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`, `.cjs`, `.jsx`;
 - shell: `.sh`, `.bash`, `.zsh`;
 - CMake: `.cmake` and `CMakeLists.txt`.
@@ -100,10 +100,14 @@ Every other language is not read, and these are named in every answer about refe
 
 - not extracted (Python): `.py`, whose strings and comments shell rules misread;
 - not extracted (PowerShell): `.ps1`, the same;
+- not extracted (Lua): `.lua`, whose comments and long strings no syntax reads;
 - not extracted (Rust): `.rs`, whose raw strings and lifetimes C rules misread;
 - not extracted (Go): `.go`, whose raw strings in backticks C rules end at the first line end;
 - not extracted (C#): `.cs`, whose verbatim strings the same;
 - not extracted (Zig): `.zig`, whose line strings the same;
+- not extracted (Swift): `.swift`, whose raw strings (`#"..."#`) triple-quote rules read as code;
+- not extracted (Dart): `.dart`, whose raw strings (`r'...'`) the same;
+- not extracted (Groovy): `.groovy` and `.gradle`, whose slashy strings (`/.../`) the same;
 - not extracted (MATLAB and Objective-C): `.m`, which the two share, so no one syntax reads it.
 
 ## Asking
