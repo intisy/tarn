@@ -13,7 +13,8 @@ typedef enum { READ_BRANCH_DEVELOPMENT, READ_BRANCH_DEFAULT } read_branch;
 typedef struct {
     int json;
     int all;
-    int records;
+    /** `ask` only: a file shape counts the facts read from test files too. */
+    int tests;
     size_t limit;
     const char *org;
     const char *repo;
@@ -39,10 +40,10 @@ typedef struct {
 } read_context;
 
 /**
- * Parses argv after the command's name into options; `accepts_records` admits `--records` and `--limit <n>`, which
+ * Parses argv after the command's name into options; `accepts_ask_options` admits `--limit <n>` and `--tests`, which
  * only `ask` takes. Returns 1, or 0 after printing usage to standard error.
  */
-int read_parse_options(int argument_count, char **arguments, const char *usage, int accepts_records,
+int read_parse_options(int argument_count, char **arguments, const char *usage, int accepts_ask_options,
                        read_options *options);
 /**
  * Opens the index in the cache place, resolves the scope (the options', else the org or sub-org of the working
@@ -65,9 +66,10 @@ char *read_find_key(read_context *context, const char *table, const char *name, 
 /** The names a task may use for a repo: its key, and `<account>/<name>` from its remote when it has one. */
 void read_repo_aliases(read_context *context, const char *key, string_list *aliases);
 /**
- * The tasks whose names carry one of the repo's aliases, open ones first, as rows of identifier, state, title, repo,
- * file and line, each queue read at its development branch else its default: the queue naming a repo is often outside
- * the scope, and spec 8.1 searches the queue for every task question. The caller finalizes the statement.
+ * The tasks of the queue the repo holds and those whose names carry one of the repo's aliases, open ones first, as
+ * rows of identifier, state, title, repo, file and line, each queue read at its development branch else its default:
+ * the queue naming a repo is often outside the scope, and spec 8.1 searches the queue for every task question. The
+ * caller finalizes the statement.
  */
 sqlite3_stmt *read_tasks_naming(read_context *context, const char *key, int open_only);
 /** Prepares a statement on the index, NULL when SQLite refuses it. */
@@ -83,6 +85,13 @@ sqlite3_stmt *read_prepare(read_context *context, const char *sql);
     ".tarn_kind END"
 /** Joins the content rows of a `section` aliased s to the files in scope, which scope_file aliased r holds. */
 #define READ_SCOPED_SECTION " JOIN scope_file r ON r.repo = s.repo AND r.file = s.file AND r.blob = s.blob "
+/**
+ * Adds a fact's object: shown as itself, or, for a computed fact, as `computed at <where>` and its expression text,
+ * with the JSON fields `computed_at` and `expression` beside `object` (spec 6.4 step 5).
+ */
+void read_add_fact_object(answer_item *item, const char *object, const char *resolution, const char *where);
+/** The value of the column named name in a row whose kind columns, named by columns, start at first; NULL if none. */
+const char *read_column_value(const char *columns, const char *name, sqlite3_stmt *row, int first);
 /** Adds a repo's purpose sentence, or, when it has none, `purpose_missing` shown as `(no purpose sentence)`. */
 void read_add_purpose(answer_item *item, const char *name, const char *purpose);
 /** Whether a repo in scope has uncommitted changes. */

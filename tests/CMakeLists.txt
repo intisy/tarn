@@ -99,7 +99,8 @@ tarn_strict_warnings(written_test)
 foreach(case IN ITEMS descent-doc-sections-are-current records-and-archives-are-kinded tasks-yield-state-and-names
         faq-yields-targets-not-sections source-mirror-explains-its-folder purpose-is-the-first-sentence
         org-tree-purpose-and-to-write content-md-is-not-read crlf-bom-and-non-ascii-read-as-plain
-        decisions-yield-revision-and-title)
+        decisions-yield-revision-and-title rules-and-claude-are-current superseded-record-names-its-replacement
+        faq-today-links-are-provenance)
     tarn_test_case(written ${case})
     set_tests_properties(written/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()
@@ -183,6 +184,16 @@ tarn_expect_answer(ask-who-calls-a-workflow 0 . ask "who calls merge.yml" --all)
 tarn_expect_answer(ask-who-uses-a-symbol 0 . ask "who uses engine_run" --all)
 tarn_expect_answer(ask-who-uses-a-part-of-a-name 0 . ask "who uses the run function" --all)
 tarn_expect_answer(ask-json 0 . ask "how does the host drain the event queue" --all --json)
+tarn_expect_answer(ask-searches-records-below-current 0 . ask "when does the host check each deadline" --all)
+tarn_expect_answer(ask-reads-rules-as-current 0 . ask "how is every limit kept" --all)
+tarn_expect_answer(ask-ranks-a-superseded-spec-below-its-replacement 0 . ask "how does the tick counter tick" --all)
+tarn_expect_answer(ask-follows-no-today-link 0 . ask "where are the limits kept" --all --json)
+tarn_expect_answer(ask-cites-the-best-section-of-an-faq-target 0 . ask "how does a timeout fire when the host drains the queue"
+    --all)
+tarn_expect_answer(ask-files-written-with-tests 0 . ask "which files are we writing to" --all --tests)
+tarn_expect_answer(show-a-queue-repo-lists-its-tasks 0 . show acme/docs)
+tarn_expect_answer(query-pins-match-a-computed-expression 0 . query "? pins *place*" --all)
+tarn_expect_answer(query-pins-computed-json 0 . query "? pins *place*" --all --json)
 tarn_expect_answer(query-unknown-subject 0 . query "? names acme/engine" --all)
 tarn_expect_answer(query-chain 0 . query "acme contains* ?" --all)
 tarn_expect_answer(query-column-filter 0 . query "? names engine state=open" --all)

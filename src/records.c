@@ -276,7 +276,61 @@ static void insert_faq(tarn_store *store, const tarn_written_source *source, con
     sqlite3_finalize(statement);
 }
 
+/** The words a paragraph opens with once emphasis marks and a list dash are set aside, in lower case. */
+static int paragraph_opens_with(const char *line, const char *word) {
+    size_t index;
+    while (*line == ' ' || *line == '*' || *line == '_' || *line == '-' || *line == '>') {
+        line++;
+    }
+    for (index = 0; word[index] != '\0'; index++) {
+        if (tolower((unsigned char)line[index]) != word[index]) {
+            return 0;
+        }
+    }
+    return !isalnum((unsigned char)line[index]);
+}
+
+/**
+ * Marks the lines of an entry's `Today` half, from a paragraph opening with `Today` up to one opening with `Intended`
+ * or the entry's end: its links are the measurement's provenance, not the answer.
+ */
+static void mark_today_lines(const markdown_document *document, size_t first_line, size_t end_line,
+                             unsigned char *today) {
+    size_t index;
+    int inside = 0;
+    int paragraph_start = 1;
+    for (index = 0; index < document->text.count; index++) {
+        const text_line *line = &document->text.lines[index];
+        today[index] = 0;
+        if (line->number <= first_line || line->number >= end_line) {
+            continue;
+        }
+        if (text_is_blank(line->text)) {
+            paragraph_start = 1;
+            continue;
+        }
+        if (paragraph_start && paragraph_opens_with(line->text, "today")) {
+            inside = 1;
+        } else if (paragraph_start && paragraph_opens_with(line->text, "intended")) {
+            inside = 0;
+        }
+        paragraph_start = 0;
+        today[index] = (unsigned char)inside;
+    }
+}
+
+static int on_today_line(const markdown_document *document, const unsigned char *today, size_t line) {
+    size_t index;
+    for (index = 0; index < document->text.count; index++) {
+        if (document->text.lines[index].number == line) {
+            return today[index];
+        }
+    }
+    return 0;
+}
+
 void tarn_records_index_faq(tarn_store *store, const tarn_written_source *source, const markdown_document *document) {
+    unsigned char *today = memory_allocate(document->text.count + 1);
     size_t index;
     for (index = 0; index < document->section_count; index++) {
         const markdown_section *section = &document->sections[index];
@@ -287,10 +341,16 @@ void tarn_records_index_faq(tarn_store *store, const tarn_written_source *source
         if (section->level < 2) {
             continue;
         }
+        mark_today_lines(document, section->line, end, today);
         string_list_init(&targets);
         for (link = 0; link < document->link_count; link++) {
             const markdown_link_entry *entry = &document->links[link];
-            if (entry->line > section->line && entry->line < end && !string_list_contains(&targets, entry->target)) {
+            if (entry->line <= section->line || entry->line >= end) {
+                continue;
+            }
+            if (on_today_line(document, today, entry->line)) {
+                tarn_written_insert_link(store, source, entry->line, entry->target, "links-to");
+            } else if (!string_list_contains(&targets, entry->target)) {
                 string_list_push(&targets, entry->target);
                 tarn_written_insert_link(store, source, entry->line, entry->target, "answers");
             }
@@ -300,4 +360,5 @@ void tarn_records_index_faq(tarn_store *store, const tarn_written_source *source
         free(joined);
         string_list_free(&targets);
     }
+    free(today);
 }

@@ -1,0 +1,12 @@
+scope: all orgs, 7 repos, branch development else default, 7 at local refs
+read as  files written  words files writing
+shape  files written  3 writes-file sites: 2 targets resolved, 1 computed; read from CMake only, the gate decided against path extractors for C, TypeScript and shell; 0 in test files left out
+  target  generated/fixture.txt  exact  written by acme/engine (1 site; org acme)
+    site  acme/engine/tests/CMakeLists.txt:1
+  target  generated/version.txt  exact  written by acme/engine (1 site; org acme)  read by acme/engine (1 site; org acme)
+    site  acme/engine/CMakeLists.txt:5
+  target  computed at acme/engine/CMakeLists.txt:1  ${CMAKE_BINARY_DIR}/version.h  by acme/engine (org acme)
+not_extracted  (C)  acme/engine, acme/shared/lib
+not_extracted  (Python)  kit/parts
+section  1  acme/beta/tool/docs/README.md:1  docs/README.md  current
+section  2  acme/engine/docs/source/src/README.md:1  docs/source/src/README.md  current

@@ -1,5 +1,8 @@
-scope: all orgs, 5 repos, branch development else default, 5 at local refs
+scope: all orgs, 7 repos, branch development else default, 7 at local refs
 read as  sections  words host drain event queue
-section  1  acme/engine/docs/queue.md:1  Event queue  current
-section  2  acme/docs/guide/timers.md:5  Timeouts  current
-section  3  acme/engine/notes/scratch.md:1  Scratch  other
+faq  How does a timeout fire when the host drains the queue?  acme/docs/FAQ.md:18
+  section  1  acme/docs/guide/timers.md:5  Timeouts  current  via faq
+section  2  acme/engine/docs/queue.md:1  Event queue  current
+section  3  acme/docs/records/<date>-review.md:1  Review  record
+section  4  acme/engine/notes/scratch.md:1  Scratch  other
+section  5  acme/docs/TASKS.md:1  Queue  record

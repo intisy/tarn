@@ -1,0 +1,2 @@
+scope: all orgs, 7 repos, branch development else default, 7 at local refs
+acme/engine  pins  computed at acme/engine/CMakeLists.txt:4  ${SOME_PLACE}  target=${SOME_PLACE}  path=${SOME_PLACE}  resolution=computed  branch=main  commit_id=<commit>  extractor=cmake
