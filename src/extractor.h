@@ -11,6 +11,12 @@ typedef struct {
     const char *path;
     const char *content;
     size_t length;
+    /** The tree of the commit being read, for the facts that depend on more than one file's content. */
+    const void *tree;
+    /** Whether the tree holds a file under folder, a path relative to the repo root without a trailing slash. */
+    int (*tracks_folder)(const void *tree, const char *folder);
+    /** The commit a submodule entry at path records, or NULL when there is none. */
+    const char *(*gitlink)(const void *tree, const char *path);
 } tarn_source;
 
 typedef struct tarn_emit tarn_emit;

@@ -11,6 +11,7 @@
 #include "text.h"
 #include "written.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -36,6 +37,7 @@ typedef struct {
     const git_tree_entry **changed;
     size_t changed_count;
     tarn_emit *emit;
+    const git_tree *tree;
 } repo_read;
 
 const char *tarn_node_key(const tarn_layout_node *node) {
@@ -86,6 +88,71 @@ static int is_claimed(const char *path) {
 static int is_indexed_file(const char *path) {
     const char *name = path_base_name(path);
     return !is_vendored(path) && (tarn_written_reads(path) || strcmp(name, "VERSION") == 0 || is_claimed(path));
+}
+
+static int is_indexed_entry(const git_tree_entry *entry) {
+    return !entry->gitlink && is_indexed_file(entry->path);
+}
+
+static int tree_tracks_folder(const void *opaque, const char *folder) {
+    const git_tree *tree = opaque;
+    size_t length = strlen(folder);
+    size_t index;
+    for (index = 0; index < tree->count; index++) {
+        const char *path = tree->items[index].path;
+        if (strncmp(path, folder, length) == 0 && path[length] == '/') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static const char *tree_gitlink(const void *opaque, const char *path) {
+    const git_tree *tree = opaque;
+    size_t index;
+    for (index = 0; index < tree->count; index++) {
+        if (tree->items[index].gitlink && strcmp(tree->items[index].path, path) == 0) {
+            return tree->items[index].object;
+        }
+    }
+    return NULL;
+}
+
+static unsigned long long digest_text(unsigned long long hash, const char *text) {
+    for (; *text != '\0'; text++) {
+        hash ^= (unsigned char)*text;
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+/**
+ * The submodules' pins come from `.gitmodules` and the gitlinks together, so its content is keyed by both: a moved
+ * gitlink re-reads it although its blob did not change.
+ */
+static void key_gitmodules(git_tree *tree) {
+    git_tree_entry *gitmodules = NULL;
+    unsigned long long hashes[3] = {1469598103934665603ULL, 1099511628211ULL, 14695981039346656037ULL};
+    size_t index;
+    size_t part;
+    for (index = 0; index < tree->count; index++) {
+        if (strcmp(tree->items[index].path, ".gitmodules") == 0) {
+            gitmodules = &tree->items[index];
+        }
+    }
+    if (gitmodules == NULL) {
+        return;
+    }
+    for (part = 0; part < 3; part++) {
+        hashes[part] = digest_text(hashes[part] + part, gitmodules->object);
+        for (index = 0; index < tree->count; index++) {
+            if (tree->items[index].gitlink) {
+                hashes[part] = digest_text(digest_text(hashes[part], tree->items[index].path), tree->items[index].object);
+            }
+        }
+    }
+    snprintf(gitmodules->blob, sizeof gitmodules->blob, "%016llx%016llx%08llx", hashes[0], hashes[1],
+             hashes[2] & 0xffffffffULL);
 }
 
 static int compare_stored(const void *left, const void *right) {
@@ -184,6 +251,9 @@ static void run_extractors(repo_read *read, const git_tree_entry *entry, const c
     source.path = entry->path;
     source.content = content;
     source.length = length;
+    source.tree = read->tree;
+    source.tracks_folder = tree_tracks_folder;
+    source.gitlink = tree_gitlink;
     for (index = 0; index < tarn_extractor_count; index++) {
         const tarn_extractor *extractor = tarn_extractors[index];
         if (!extractor->claims(entry->path)) {
@@ -201,7 +271,7 @@ static void read_blob(void *context, const char *blob, const char *content, size
     read->summary->blobs_read++;
     for (index = 0; index < read->changed_count; index++) {
         const git_tree_entry *entry = read->changed[index];
-        if (strcmp(entry->blob, blob) == 0) {
+        if (strcmp(entry->object, blob) == 0) {
             store_file_row(read, entry, content, length);
             index_written(read, entry, content, length);
             run_extractors(read, entry, content, length);
@@ -213,7 +283,7 @@ static void forget_files_gone(repo_read *read, const stored_files *stored, const
     size_t index;
     for (index = 0; index < stored->count; index++) {
         const git_tree_entry *entry = find_in_tree(tree, stored->items[index].path);
-        if (entry == NULL || !is_indexed_file(entry->path) || strcmp(entry->blob, stored->items[index].blob) != 0) {
+        if (entry == NULL || !is_indexed_entry(entry) || strcmp(entry->blob, stored->items[index].blob) != 0) {
             tarn_store_file_forget(read->store, read->repo, read->choice->role, stored->items[index].path);
         }
     }
@@ -239,7 +309,7 @@ static void collect_changed(repo_read *read, const stored_files *stored, const g
     for (index = 0; index < tree->count; index++) {
         const git_tree_entry *entry = &tree->items[index];
         const stored_file *known = find_stored(stored, entry->path);
-        if (!is_indexed_file(entry->path) || (known != NULL && strcmp(known->blob, entry->blob) == 0)) {
+        if (!is_indexed_entry(entry) || (known != NULL && strcmp(known->blob, entry->blob) == 0)) {
             continue;
         }
         if (tarn_store_content_shared(read->store, read->repo, entry->path, entry->blob)) {
@@ -247,8 +317,8 @@ static void collect_changed(repo_read *read, const stored_files *stored, const g
             continue;
         }
         read->changed[read->changed_count++] = entry;
-        if (!string_list_contains(blobs, entry->blob)) {
-            string_list_push(blobs, entry->blob);
+        if (!string_list_contains(blobs, entry->object)) {
+            string_list_push(blobs, entry->object);
         }
     }
 }
@@ -370,7 +440,10 @@ static int read_role(repo_read *read) {
     if (git_tree_read(read->checkout, read->choice->commit, &tree) != 0) {
         return -1;
     }
+    key_gitmodules(&tree);
+    read->tree = &tree;
     result = read_changed_files(read, &tree);
+    read->tree = NULL;
     git_tree_free(&tree);
     return result == 0 ? store_branch_read(read->store, read->repo, read->choice) : -1;
 }
@@ -393,6 +466,7 @@ static int read_branches(tarn_store *store, const char *repo, const char *checko
     read.changed = NULL;
     read.changed_count = 0;
     read.emit = NULL;
+    read.tree = NULL;
     forget_roles_gone(store, repo, &choices);
     for (index = 0; index < choices.count && result == 0; index++) {
         read.choice = &choices.items[index];

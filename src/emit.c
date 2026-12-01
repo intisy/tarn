@@ -99,13 +99,26 @@ static size_t find_kind(const char *kind) {
     return tarn_fact_kind_count;
 }
 
+/** Whether name is one of the space-separated words of list. */
+static int names_word(const char *list, const char *name) {
+    size_t length = strlen(name);
+    const char *at = list;
+    while ((at = strstr(at, name)) != NULL) {
+        if ((at == list || at[-1] == ' ') && (at[length] == '\0' || at[length] == ' ')) {
+            return 1;
+        }
+        at += length;
+    }
+    return 0;
+}
+
 int tarn_emit_fact(tarn_emit *emit, const char *kind, size_t line, const char *const *values) {
     size_t found = find_kind(kind);
     sqlite3_stmt *statement;
     size_t columns;
     size_t index;
     int done;
-    if (found == tarn_fact_kind_count) {
+    if (found == tarn_fact_kind_count || !names_word(tarn_fact_kinds[found].extractor, emit->extractor)) {
         return -1;
     }
     if (emit->statements[found] == NULL) {

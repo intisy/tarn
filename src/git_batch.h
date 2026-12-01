@@ -8,7 +8,12 @@
 
 typedef struct {
     char *path;
+    /** The key the file's content is stored under: its blob id, or for `.gitmodules` a digest of it and the gitlinks. */
     char blob[GIT_COMMIT_LENGTH + 1];
+    /** The id git reads the content by: the blob, or for a submodule the commit it records. */
+    char object[GIT_COMMIT_LENGTH + 1];
+    /** A submodule's entry, whose object is a commit of another repo and has no content here. */
+    int gitlink;
 } git_tree_entry;
 
 typedef struct {
@@ -16,7 +21,10 @@ typedef struct {
     size_t count;
 } git_tree;
 
-/** Every blob of a commit's tree with its path, by one `git ls-tree -r -z`; returns 0, or -1 when git failed. */
+/**
+ * Every blob and submodule entry of a commit's tree with its path, sorted by path, by one `git ls-tree -r -z`; returns
+ * 0, or -1 when git failed.
+ */
 int git_tree_read(const char *checkout, const char *commit, git_tree *tree);
 void git_tree_free(git_tree *tree);
 

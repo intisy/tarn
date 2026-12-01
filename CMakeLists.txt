@@ -45,6 +45,7 @@ add_library(tarn_objects OBJECT
     src/directory.c
     src/drift.c
     src/emit.c
+    src/extract_helpers.c
     src/freshen.c
     src/generate.c
     src/git_batch.c
@@ -54,6 +55,7 @@ add_library(tarn_objects OBJECT
     src/ignore.c
     src/indexer.c
     src/layout.c
+    src/lexer.c
     src/links.c
     src/markdown.c
     src/memory.c

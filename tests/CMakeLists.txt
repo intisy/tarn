@@ -154,7 +154,8 @@ tarn_expect_answer(open-section 0 . open acme/docs/guide/timers.md:6)
 tarn_expect_answer(ask-prints-its-reading 0 . ask "how does the host drain the event queue" --all)
 tarn_expect_answer(ask-follows-an-faq-entry 0 . ask "how does the engine keep time without a clock" --all)
 tarn_expect_answer(ask-tasks-naming-a-repo 0 . ask "which tasks name the engine" --all)
-tarn_expect_answer(ask-shape-not-built 0 . ask "which files are we writing to" --all)
+tarn_expect_answer(ask-files-written-reads-cmake 0 . ask "which files are we writing to" --all)
+tarn_expect_answer(ask-who-calls-a-workflow 0 . ask "who calls merge.yml" --all)
 tarn_expect_answer(ask-json 0 . ask "how does the host drain the event queue" --all --json)
 tarn_expect_answer(query-unknown-subject 0 . query "? names acme/engine" --all)
 tarn_expect_answer(query-chain 0 . query "acme contains* ?" --all)
@@ -463,8 +464,8 @@ endif()
 add_executable(kinds_test kinds_test.c test_assert.c)
 target_link_libraries(kinds_test PRIVATE tarn_objects)
 tarn_strict_warnings(kinds_test)
-foreach(case IN ITEMS unknown-kind-refused unread-counted-per-source every-kind-has-its-extractor
-        fact-tables-keyed-by-content)
+foreach(case IN ITEMS unknown-kind-refused kind-refused-from-an-extractor-it-does-not-name unread-counted-per-source
+        every-kind-has-its-extractor fact-tables-keyed-by-content)
     tarn_test_case(kinds ${case})
 endforeach()
 
@@ -485,3 +486,22 @@ add_test(NAME kinds/a-kind-is-one-file-and-one-line
         -DLINKER_FLAGS=${CMAKE_EXE_LINKER_FLAGS}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_kind_added.cmake)
 set_tests_properties(kinds/a-kind-is-one-file-and-one-line PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}" TIMEOUT 1200)
+
+add_executable(lexer_test lexer_test.c test_assert.c)
+target_link_libraries(lexer_test PRIVATE tarn_objects)
+tarn_strict_warnings(lexer_test)
+foreach(case IN ITEMS c-comments-and-strings shell-comments-and-quotes cmake-arguments-brackets-and-comments
+        crlf-and-bom-count-lines-as-lf)
+    tarn_test_case(lexer ${case})
+endforeach()
+
+add_executable(extract_test extract_test.c test_assert.c test_git.c)
+target_link_libraries(extract_test PRIVATE tarn_objects)
+tarn_strict_warnings(extract_test)
+foreach(case IN ITEMS workflow-uses-with-ref-and-inputs workflow-env-keys cmake-sibling-is-a-pin-without-commit
+        cmake-fetchcontent-with-commit submodule-with-its-gitlink-commit moved-gitlink-rereads-the-pin
+        cmake-file-writes-exact-and-computed package-json-git-dependencies vendored-files-not-extracted
+        crlf-bom-and-non-ascii-extract-as-plain unread-constructs-counted)
+    tarn_test_case(extract ${case})
+    set_tests_properties(extract/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
+endforeach()

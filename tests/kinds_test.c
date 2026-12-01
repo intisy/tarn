@@ -39,6 +39,20 @@ static void unknown_kind_refused(const char *work_folder) {
     tarn_store_close(store);
 }
 
+static void kind_refused_from_an_extractor_it_does_not_name(const char *work_folder) {
+    tarn_store *store = open_store(work_folder);
+    tarn_emit *emit = tarn_emit_open(store);
+    const char *values[3] = {"merge.yml", "main", ""};
+    tarn_emit_begin(emit, "org/app", "CMakeLists.txt", "0123456789abcdef0123456789abcdef01234567", "cmake");
+    EXPECT_TRUE(tarn_emit_fact(emit, "calls-workflow", 1, values) == -1);
+    tarn_emit_begin(emit, "org/app", ".github/workflows/ci.yml", "0123456789abcdef0123456789abcdef01234567",
+                    "workflow");
+    EXPECT_TRUE(tarn_emit_fact(emit, "calls-workflow", 1, values) == 0);
+    EXPECT_TRUE(count_rows(store, "SELECT count(*) FROM fact_calls_workflow") == 1);
+    tarn_emit_close(emit);
+    tarn_store_close(store);
+}
+
 static void unread_counted_per_source(const char *work_folder) {
     tarn_store *store = open_store(work_folder);
     tarn_emit *emit = tarn_emit_open(store);
@@ -59,8 +73,11 @@ static void every_kind_has_its_extractor(const char *work_folder) {
     for (kind = 0; kind < tarn_fact_kind_count; kind++) {
         size_t index;
         int found = 0;
+        const char *list = tarn_fact_kinds[kind].extractor;
         for (index = 0; index < tarn_extractor_count; index++) {
-            found |= strcmp(tarn_extractors[index]->name, tarn_fact_kinds[kind].extractor) == 0;
+            const char *name = tarn_extractors[index]->name;
+            const char *at = strstr(list, name);
+            found |= at != NULL && (at == list || at[-1] == ' ') && (at[strlen(name)] == '\0' || at[strlen(name)] == ' ');
         }
         if (!found) {
             fprintf(stderr, "the kind %s names the extractor %s, which does not exist\n", tarn_fact_kinds[kind].kind,
@@ -85,6 +102,7 @@ static void fact_tables_keyed_by_content(const char *work_folder) {
 
 static const test_case cases[] = {
     {"unknown-kind-refused", unknown_kind_refused},
+    {"kind-refused-from-an-extractor-it-does-not-name", kind_refused_from_an_extractor_it_does_not_name},
     {"unread-counted-per-source", unread_counted_per_source},
     {"every-kind-has-its-extractor", every_kind_has_its_extractor},
     {"fact-tables-keyed-by-content", fact_tables_keyed_by_content},
