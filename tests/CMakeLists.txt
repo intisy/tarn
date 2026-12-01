@@ -488,7 +488,8 @@ add_executable(lexer_test lexer_test.c test_assert.c)
 target_link_libraries(lexer_test PRIVATE tarn_objects)
 tarn_strict_warnings(lexer_test)
 foreach(case IN ITEMS c-comments-and-strings shell-comments-and-quotes cmake-arguments-brackets-and-comments
-        crlf-and-bom-count-lines-as-lf)
+        crlf-and-bom-count-lines-as-lf template-literal-is-one-string jsx-text-is-skipped shell-heredoc-is-skipped
+        triple-quotes-run-over-lines)
     tarn_test_case(lexer ${case})
 endforeach()
 
@@ -500,7 +501,8 @@ foreach(case IN ITEMS workflow-uses-with-ref-and-inputs workflow-env-keys cmake-
         cmake-fetchcontent-with-commit submodule-with-its-gitlink-commit moved-gitlink-rereads-the-pin
         cmake-file-writes-exact-and-computed package-json-git-dependencies vendored-files-not-extracted
         crlf-bom-and-non-ascii-extract-as-plain unread-constructs-counted identifiers-skip-comments-and-strings
-        identifiers-posted-once-per-file vendored-code-never-posted changed-file-forgets-its-old-facts)
+        identifiers-only-from-languages-read-by-their-rules identifiers-posted-once-per-file vendored-code-never-posted
+        changed-file-forgets-its-old-facts)
     tarn_test_case(extract ${case})
     set_tests_properties(extract/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()

@@ -14,14 +14,41 @@ typedef struct {
     lexer_syntax syntax;
 } code_extension;
 
+/**
+ * Only languages whose comments and strings one of the lexer's syntaxes reads by the language's own rules, so no text
+ * is ever posted as a name.
+ * @implNote Left out on purpose: Python and PowerShell, whose strings and comments shell rules misread; Rust (raw
+ * strings, lifetimes), Go (raw strings in backticks), C# (verbatim strings) and Zig (line strings), whose multi-line
+ * strings C rules end at the first line end; and `.m`, which MATLAB shares with Objective-C.
+ */
 static const code_extension extensions[] = {
-    {".c", LEXER_C},       {".h", LEXER_C},       {".cc", LEXER_C},      {".cpp", LEXER_C},    {".cxx", LEXER_C},
-    {".hpp", LEXER_C},     {".hh", LEXER_C},      {".m", LEXER_C},       {".java", LEXER_C},   {".kt", LEXER_C},
-    {".kts", LEXER_C},     {".groovy", LEXER_C},  {".gradle", LEXER_C},  {".scala", LEXER_C},  {".ts", LEXER_C},
-    {".mts", LEXER_C},     {".cts", LEXER_C},     {".tsx", LEXER_C},     {".js", LEXER_C},     {".mjs", LEXER_C},
-    {".cjs", LEXER_C},     {".jsx", LEXER_C},     {".rs", LEXER_C},      {".go", LEXER_C},     {".cs", LEXER_C},
-    {".swift", LEXER_C},   {".dart", LEXER_C},    {".zig", LEXER_C},     {".py", LEXER_SHELL}, {".sh", LEXER_SHELL},
-    {".bash", LEXER_SHELL}, {".zsh", LEXER_SHELL}, {".ps1", LEXER_SHELL}, {".cmake", LEXER_CMAKE},
+    {".c", LEXER_C},
+    {".h", LEXER_C},
+    {".cc", LEXER_C},
+    {".cpp", LEXER_C},
+    {".cxx", LEXER_C},
+    {".hpp", LEXER_C},
+    {".hh", LEXER_C},
+    {".java", LEXER_TRIPLE_QUOTED},
+    {".kt", LEXER_TRIPLE_QUOTED},
+    {".kts", LEXER_TRIPLE_QUOTED},
+    {".groovy", LEXER_TRIPLE_QUOTED},
+    {".gradle", LEXER_TRIPLE_QUOTED},
+    {".scala", LEXER_TRIPLE_QUOTED},
+    {".swift", LEXER_TRIPLE_QUOTED},
+    {".dart", LEXER_TRIPLE_QUOTED},
+    {".ts", LEXER_SCRIPT},
+    {".mts", LEXER_SCRIPT},
+    {".cts", LEXER_SCRIPT},
+    {".tsx", LEXER_JSX},
+    {".js", LEXER_JSX},
+    {".mjs", LEXER_JSX},
+    {".cjs", LEXER_JSX},
+    {".jsx", LEXER_JSX},
+    {".sh", LEXER_SHELL},
+    {".bash", LEXER_SHELL},
+    {".zsh", LEXER_SHELL},
+    {".cmake", LEXER_CMAKE},
 };
 
 /** One identifier and the line it first appears on. */
