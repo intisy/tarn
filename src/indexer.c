@@ -521,9 +521,10 @@ static int store_locations(tarn_store *store, const tarn_layout_node *node) {
     return result;
 }
 
-static int store_orgs(tarn_store *store, const tarn_layout *layout) {
+static int store_orgs(tarn_store *store, const tarn_layout *layout, int replace_all) {
     size_t index;
-    int result = tarn_store_execute(store, "BEGIN IMMEDIATE") == 0 && tarn_store_execute(store, "DELETE FROM org") == 0
+    int result = tarn_store_execute(store, "BEGIN IMMEDIATE") == 0 &&
+                         (!replace_all || tarn_store_execute(store, "DELETE FROM org") == 0)
                      ? 0
                      : -1;
     for (index = 0; result == 0 && index < layout->count; index++) {
@@ -532,7 +533,8 @@ static int store_orgs(tarn_store *store, const tarn_layout *layout) {
         if (node->kind == LAYOUT_REPO) {
             continue;
         }
-        statement = prepare(store, "INSERT INTO org(key, name, kind, reason, parent) VALUES (?, ?, ?, ?, ?)");
+        statement =
+            prepare(store, "INSERT OR REPLACE INTO org(key, name, kind, reason, parent) VALUES (?, ?, ?, ?, ?)");
         bind_text(statement, 1, tarn_node_key(node));
         bind_text(statement, 2, node->name);
         bind_text(statement, 3, tarn_layout_kind_name(node->kind));
@@ -612,7 +614,7 @@ int tarn_index_root(tarn_store *store, const tarn_layout *layout, const tarn_ind
                     tarn_index_summary *summary) {
     size_t index;
     memset(summary, 0, sizeof *summary);
-    if (store_orgs(store, layout) != 0 || tarn_store_set_meta(store, "root", layout->root) != 0) {
+    if (store_orgs(store, layout, 1) != 0 || tarn_store_set_meta(store, "root", layout->root) != 0) {
         return -1;
     }
     forget_repos_gone(store, layout);
@@ -623,6 +625,14 @@ int tarn_index_root(tarn_store *store, const tarn_layout *layout, const tarn_ind
         }
     }
     return 0;
+}
+
+int tarn_index_placed_repo(tarn_store *store, const tarn_layout *layout, size_t repo,
+                           const tarn_index_options *options, tarn_index_summary *summary) {
+    if (store_orgs(store, layout, 0) != 0) {
+        return -1;
+    }
+    return index_layout_repo(store, layout, &layout->nodes[repo], options, summary);
 }
 
 static char *stored_location(tarn_store *store, const char *repo) {
