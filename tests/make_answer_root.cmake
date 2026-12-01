@@ -52,10 +52,12 @@ make_repo("${ROOT}/acme/engine" https://github.com/acme/engine.git
     docs/source/src/README.md "The engine sources, one file per part.\n"
     notes/scratch.md "# Scratch\n\nAn event noted in passing.\n"
     .github/workflows/ci.yml "jobs:\n  merge:\n    uses: acme/workflows/.github/workflows/merge.yml@main\n"
-    CMakeLists.txt "file(WRITE \${CMAKE_BINARY_DIR}/version.h \"1\")\n")
+    CMakeLists.txt "file(WRITE \${CMAKE_BINARY_DIR}/version.h \"1\")\n"
+    src/engine.c "void engine_run(void) {}\n")
 
 make_repo("${ROOT}/acme/shared/lib" https://github.com/acme/lib.git
-    docs/README.md "Shared helpers for the engine.\n")
+    docs/README.md "Shared helpers for the engine.\n"
+    lib.c "/* engine_start is only named here */\n#define START engine_run()\n")
 
 make_repo("${ROOT}/acme/beta/tool" https://github.com/beta/tool.git
     docs/README.md "to write\n")
