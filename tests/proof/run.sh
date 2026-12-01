@@ -1,5 +1,5 @@
 #!/bin/sh
-# usage, after `tarn index --fetch`: tests/proof/run.sh <tarn executable> <output folder>
+# usage, after `tarn index --fetch` reports no failed fetch: tests/proof/run.sh <tarn executable> <output folder>
 # The proof grades tarn's output verbatim, never a composed answer (intisy/docs tarn two spec section 13).
 set -u
 tarn=$1
@@ -17,7 +17,19 @@ save() {
     printf '%s\t%s\n' "$name" "tarn $*" >> "$out/commands.tsv"
 }
 
+# Each repo's commit as the store reads it, from show's JSON: taken before the questions, so every answer reads these
+# commits, and again after them, so a ref that moved during the run is named rather than hidden.
+commits() {
+    "$tarn" map --all --json | grep '"kind": "repo"' | grep -v '"not_on_disk"' |
+        sed 's/.*"key": "\([^"]*\)".*/\1/' | sort -u | while read -r key; do
+        commit=$("$tarn" show "$key" --json 2>/dev/null | grep -o '"commit": "[0-9a-f]*"' | head -n 1 |
+            sed 's/.*"\([0-9a-f]*\)"$/\1/')
+        printf '%s\t%s\n' "$key" "${commit:-none}"
+    done
+}
+
 : > "$out/commands.tsv"
+commits > "$out/repos.tsv"
 {
     echo "tarn commit: $(git -C "$checkout" rev-parse HEAD)"
     echo "tarn tree dirty: $(git -C "$checkout" status --porcelain -- src cmake CMakeLists.txt vendor | wc -l) files"
@@ -78,6 +90,8 @@ done
 
 save map map --all
 save gaps gaps --all
-grep -o '"key": *"[^"]*"' "$out/outputs/map.json" | sed 's/.*"\([^"]*\)"$/\1/' | sort -u | while read -r key; do
-    printf '%s\t%s\n' "$key" "$("$tarn" show "$key" 2>&1 | sed -n 2p)"
-done > "$out/repos.tsv"
+commits > "$out/repos-after.tsv"
+if ! cmp -s "$out/repos.tsv" "$out/repos-after.tsv"; then
+    echo "refs moved during the run, so answers before and after the move read different commits:" >> "$out/run.txt"
+    diff "$out/repos.tsv" "$out/repos-after.tsv" >> "$out/run.txt"
+fi
