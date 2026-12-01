@@ -456,6 +456,24 @@ static void remote_url_without_userinfo(const char *work_folder) {
     free_fixture(&made);
 }
 
+static void vendor_folder_in_a_repo_not_indexed(const char *work_folder) {
+    fixture made;
+    tarn_store *store = open_store(work_folder);
+    tarn_index_options options;
+    make_fixture(work_folder, &made);
+    commit_file(made.seed, "vendor/lib/README.md", "# Lib\n\nSomeone else's notes.\n", "vendor a lib");
+    commit_file(made.seed, "src/vendor/deep/notes.md", "# Deep\n\nVendored deeper.\n", "vendor deeper");
+    run_git(made.seed, "push", "-q", "origin", "development");
+    run_git(made.app, "fetch", "-q", NULL, NULL);
+    options = default_options(&made);
+    index_root(store, &made, &options);
+    expect_answer(store, "SELECT count(*) FROM file WHERE repo = 'org/app' AND role = 'development'", "3");
+    expect_answer(store, "SELECT count(*) FROM file WHERE path LIKE 'vendor/%' OR path LIKE '%/vendor/%'", "0");
+    expect_answer(store, "SELECT count(*) FROM section WHERE file LIKE 'vendor/%' OR file LIKE '%/vendor/%'", "0");
+    tarn_store_close(store);
+    free_fixture(&made);
+}
+
 static const test_case cases[] = {
     {"branch-choice", branch_choice},
     {"without-a-remote", without_a_remote},
@@ -474,6 +492,7 @@ static const test_case cases[] = {
     {"unborn-head-is-empty", unborn_head_is_empty},
     {"fetch-refreshes-fetch-time", fetch_refreshes_fetch_time},
     {"remote-url-without-userinfo", remote_url_without_userinfo},
+    {"vendor-folder-in-a-repo-not-indexed", vendor_folder_in_a_repo_not_indexed},
 };
 
 int main(int argument_count, char **arguments) {

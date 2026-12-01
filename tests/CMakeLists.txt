@@ -85,7 +85,8 @@ tarn_strict_warnings(indexer_test)
 foreach(case IN ITEMS branch-choice without-a-remote local-commits-ahead branch-local second-run-reads-no-blob
         moved-ref-rereads-one-blob dirty-tree-recorded-not-indexed fetch-runs-git-fetch read-command-reindexes-moved-repo
         vendored-repo-not-indexed identical-blob-stored-once forget-roles-gone file-forget-keeps-shared-content
-        unchanged-repo-starts-no-git unborn-head-is-empty fetch-refreshes-fetch-time remote-url-without-userinfo)
+        unchanged-repo-starts-no-git unborn-head-is-empty fetch-refreshes-fetch-time remote-url-without-userinfo
+        vendor-folder-in-a-repo-not-indexed)
     tarn_test_case(indexer ${case})
     set_tests_properties(indexer/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()
