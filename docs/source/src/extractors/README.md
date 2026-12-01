@@ -2,6 +2,7 @@ The extractors, one per file, each defining `tarn_extractor_<file name>`, which 
 
 <!-- generated: source-children -->
 - [cmake.c](../../../../src/extractors/cmake.c) - `CMakeLists.txt` and `.cmake` files: `add_subdirectory` of a folder the repo does not track as a pin whose commit is in a file tarn does not read, `FetchContent_Declare` as a pin with its `GIT_TAG` commit, and `file(WRITE|APPEND|READ|STRINGS)` and `configure_file` as file writes and reads, exact or computed
+- [identifiers.c](../../../../src/extractors/identifiers.c) - the identifier index: every code file by its extension (C and its kin, Java, Kotlin, TypeScript and JavaScript, Rust, Go, C#, Swift, Python, shell, PowerShell, CMake), each identifier outside comments and strings posted once per file as a `references` fact at the line it first appears on
 - [package_pins.c](../../../../src/extractors/package_pins.c) - `package.json`: each git dependency of the four dependency objects (`github:`, `git+`, `git://` and `owner/name`) as a pin, its commit when the ref after `#` is one
 - [submodules.c](../../../../src/extractors/submodules.c) - `.gitmodules`: each submodule as a pin, its commit the gitlink the tree records at its path
 - [workflow.c](../../../../src/extractors/workflow.c) - `.github/workflows/*.yml`: each `uses:` of a reusable workflow with its ref and the `with:` inputs beside it, and each `env:` key at the workflow, job and step level, read line by line with indentation, list items and block scalars minded

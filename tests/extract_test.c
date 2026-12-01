@@ -367,6 +367,56 @@ static void unread_constructs_counted(const char *work_folder) {
     free_fixture(&made);
 }
 
+static const char references_sql[] = "SELECT group_concat(identifier || ':' || line, ' ') FROM (SELECT * FROM "
+                                     "fact_references WHERE file = '%s' ORDER BY identifier)";
+
+static void expect_references(tarn_store *store, const char *file, const char *expected) {
+    char sql[512];
+    snprintf(sql, sizeof sql, references_sql, file);
+    expect_answer(store, sql, expected);
+}
+
+static void identifiers_skip_comments_and_strings(const char *work_folder) {
+    static const char *const files[] = {
+        "src/a.c",
+        "/* hidden_one */\n"
+        "int visible(void) {\n"
+        "    return call_me(\"hidden_two\", 'h'); // hidden_three\n"
+        "}\n",
+        "tools/run.sh", "# hidden_four\nrun_tool \"hidden_five\" $HOME_DIR 'hidden_six'\n",
+        "CMakeLists.txt", "set(MY_VAR \"hidden_seven\") # hidden_eight\n#[[ hidden_nine ]]\n", NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_references(made.store, "src/a.c", "call_me:3 int:2 return:3 visible:2 void:2");
+    expect_references(made.store, "tools/run.sh", "HOME_DIR:2 run_tool:2");
+    expect_references(made.store, "CMakeLists.txt", "MY_VAR:1 set:1");
+    expect_answer(made.store, "SELECT count(*) FROM fact_references WHERE identifier LIKE 'hidden%'", "0");
+    free_fixture(&made);
+}
+
+static void identifiers_posted_once_per_file(const char *work_folder) {
+    static const char *const files[] = {"lib/b.ts", "run();\n\nrun(); run();\nexport const other = run;\n", NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_references(made.store, "lib/b.ts", "const:4 export:4 other:4 run:1");
+    free_fixture(&made);
+}
+
+static void vendored_code_never_posted(const char *work_folder) {
+    static const char *const files[] = {"vendor/lib/x.c", "int vendored_symbol;\n", "third/vendor/y.h",
+                                        "int deeper_symbol;\n", "src/z.c", "int own_symbol;\n", NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, "SELECT group_concat(DISTINCT file) FROM fact_references", "src/z.c");
+    free_fixture(&made);
+}
+
 static const test_case cases[] = {
     {"workflow-uses-with-ref-and-inputs", workflow_uses_with_ref_and_inputs},
     {"workflow-env-keys", workflow_env_keys},
@@ -379,6 +429,9 @@ static const test_case cases[] = {
     {"vendored-files-not-extracted", vendored_files_not_extracted},
     {"crlf-bom-and-non-ascii-extract-as-plain", crlf_bom_and_non_ascii_extract_as_plain},
     {"unread-constructs-counted", unread_constructs_counted},
+    {"identifiers-skip-comments-and-strings", identifiers_skip_comments_and_strings},
+    {"identifiers-posted-once-per-file", identifiers_posted_once_per_file},
+    {"vendored-code-never-posted", vendored_code_never_posted},
 };
 
 int main(int argument_count, char **arguments) {
