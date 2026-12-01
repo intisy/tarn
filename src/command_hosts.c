@@ -98,49 +98,98 @@ static int is_on_disk(tarn_store *store, const char *account, const char *name) 
     return found;
 }
 
-/** The version a version file read through the host declares, from a first line `tarn <n>`, or NULL. */
-static char *remote_version(const hosts_run *run, const char *account, const char *name, const char *path) {
-    char *content = hosts_github_file(account, name, path, run->token);
-    char *version = NULL;
-    if (content != NULL && strncmp(content, "tarn ", 5) == 0) {
-        version = memory_copy_bytes(content + 5, strcspn(content + 5, "\r\n"));
-        hosts_strip_controls(version);
+/** Why a file could not be read, as an account's status prints it after `refused: `. */
+typedef struct {
+    char text[64];
+} file_refusal;
+
+/**
+ * Reads one file of a repo not on disk into content, NULL when the host has none. Returns 0, or -1 with refusal filled
+ * when the host refused for any other reason: a rate limit says nothing about whether the file exists, so it is never
+ * read as absent.
+ */
+static int remote_file(const hosts_run *run, const char *account, const char *name, const char *path, char **content,
+                       file_refusal *refusal) {
+    int status = 0;
+    int read = hosts_github_file(account, name, path, run->token, content, &status);
+    if (read == HOSTS_FILE_READ || read == HOSTS_FILE_ABSENT) {
+        return 0;
     }
-    free(content);
-    return version;
+    if (read == HOSTS_FILE_RATE_LIMITED) {
+        snprintf(refusal->text, sizeof refusal->text, "rate-limited");
+    } else if (read == HOSTS_CURL_MISSING) {
+        snprintf(refusal->text, sizeof refusal->text, "curl is missing");
+    } else if (status > 0) {
+        snprintf(refusal->text, sizeof refusal->text, "HTTP %d reading %s", status, path);
+    } else {
+        snprintf(refusal->text, sizeof refusal->text, "no answer reading %s", path);
+    }
+    return -1;
 }
 
-static char *remote_purpose(const hosts_run *run, const char *account, const char *name, const char *path) {
-    char *content = hosts_github_file(account, name, path, run->token);
-    char *purpose = content != NULL ? tarn_written_purpose(content, strlen(content)) : NULL;
-    if (purpose != NULL) {
-        hosts_strip_controls(purpose);
+/** The version a version file read through the host declares, from a first line `tarn <n>`, or NULL. */
+static int remote_version(const hosts_run *run, const char *account, const char *name, const char *path,
+                          char **version, file_refusal *refusal) {
+    char *content = NULL;
+    int result = remote_file(run, account, name, path, &content, refusal);
+    *version = NULL;
+    if (content != NULL && strncmp(content, "tarn ", 5) == 0) {
+        *version = memory_copy_bytes(content + 5, strcspn(content + 5, "\r\n"));
+        hosts_strip_controls(*version);
     }
     free(content);
-    return purpose;
+    return result;
+}
+
+static int remote_purpose(const hosts_run *run, const char *account, const char *name, const char *path,
+                          char **purpose, file_refusal *refusal) {
+    char *content = NULL;
+    int result = remote_file(run, account, name, path, &content, refusal);
+    *purpose = content != NULL ? tarn_written_purpose(content, strlen(content)) : NULL;
+    if (*purpose != NULL) {
+        hosts_strip_controls(*purpose);
+    }
+    free(content);
+    return result;
 }
 
 /**
  * The version a repo not on disk follows and its purpose sentence: a repo tree's from `docs/VERSION` and
- * `docs/README.md`, an org tree's from a root `VERSION` reading `tarn <n>` and the root `README.md`.
+ * `docs/README.md`, an org tree's from a root `VERSION` reading `tarn <n>` and the root `README.md`. Returns 0, or -1
+ * with refusal filled.
  */
-static void remote_tree(const hosts_run *run, const char *account, const char *name, char **version, char **purpose) {
-    int org_tree;
-    *version = remote_version(run, account, name, "docs/VERSION");
-    org_tree = *version == NULL && (*version = remote_version(run, account, name, "VERSION")) != NULL;
-    *purpose = remote_purpose(run, account, name, org_tree ? "README.md" : "docs/README.md");
+static int remote_tree(const hosts_run *run, const char *account, const char *name, char **version, char **purpose,
+                       file_refusal *refusal) {
+    int org_tree = 0;
+    *purpose = NULL;
+    if (remote_version(run, account, name, "docs/VERSION", version, refusal) != 0) {
+        return -1;
+    }
+    if (*version == NULL) {
+        if (remote_version(run, account, name, "VERSION", version, refusal) != 0) {
+            return -1;
+        }
+        org_tree = *version != NULL;
+    }
+    return remote_purpose(run, account, name, org_tree ? "README.md" : "docs/README.md", purpose, refusal);
 }
 
-static int store_repo(const hosts_run *run, const char *account, const host_repo *repo, int on_disk) {
-    sqlite3_stmt *statement = prepare(run->store, "INSERT OR REPLACE INTO host_repo(host, account, name, private, "
-                                                  "archived, default_branch, follows_tarn, purpose) VALUES (?, ?, ?, ?, "
-                                                  "?, ?, ?, ?)");
+#define STORE_REFUSED_BY_HOST (-2)
+
+/** Stores one listed repo; returns 0, -1 when the store refused, or STORE_REFUSED_BY_HOST with refusal filled. */
+static int store_repo(const hosts_run *run, const char *account, const host_repo *repo, int on_disk,
+                      file_refusal *refusal) {
+    sqlite3_stmt *statement;
     char *version = NULL;
     char *purpose = NULL;
     int done;
-    if (!on_disk && run->token != NULL) {
-        remote_tree(run, account, repo->name, &version, &purpose);
+    if (!on_disk && run->token != NULL && remote_tree(run, account, repo->name, &version, &purpose, refusal) != 0) {
+        free(version);
+        free(purpose);
+        return STORE_REFUSED_BY_HOST;
     }
+    statement = prepare(run->store, "INSERT OR REPLACE INTO host_repo(host, account, name, private, archived, "
+                                    "default_branch, follows_tarn, purpose) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
     if (statement == NULL) {
         free(version);
         free(purpose);
@@ -177,8 +226,12 @@ static int record_listing(tarn_store *store, const char *account, const char *st
     return done ? 0 : -1;
 }
 
-/** Replaces an account's listing in one transaction, so a run stopped midway leaves the previous one whole. */
-static int store_listing(const hosts_run *run, const char *account, const host_listing *listing, size_t *absent) {
+/**
+ * Replaces an account's listing in one transaction, so a run stopped midway, or refused by the host while reading a
+ * repo's files, leaves the previous one whole. Returns 0, -1, or STORE_REFUSED_BY_HOST with refusal filled.
+ */
+static int store_listing(const hosts_run *run, const char *account, const host_listing *listing, size_t *absent,
+                         file_refusal *refusal) {
     char *forget = sqlite3_mprintf("DELETE FROM host_repo WHERE host = %Q AND account = %Q", host_name, account);
     size_t index;
     int result = tarn_store_execute(run->store, "BEGIN IMMEDIATE") == 0 && tarn_store_execute(run->store, forget) == 0
@@ -189,13 +242,13 @@ static int store_listing(const hosts_run *run, const char *account, const host_l
     for (index = 0; result == 0 && index < listing->count; index++) {
         int on_disk = is_on_disk(run->store, account, listing->items[index].name);
         *absent += !on_disk;
-        result = store_repo(run, account, &listing->items[index], on_disk);
+        result = store_repo(run, account, &listing->items[index], on_disk, refusal);
     }
     if (result == 0 && record_listing(run->store, account, "listed") == 0) {
         return tarn_store_execute(run->store, "COMMIT");
     }
     tarn_store_execute(run->store, "ROLLBACK");
-    return -1;
+    return result == STORE_REFUSED_BY_HOST ? STORE_REFUSED_BY_HOST : -1;
 }
 
 static void print_account(hosts_run *run, const char *account, const char *status, const host_listing *listing,
@@ -220,6 +273,12 @@ static void print_account(hosts_run *run, const char *account, const char *statu
     fputs("\n", stdout);
 }
 
+static void refuse_account(hosts_run *run, const char *account, const char *status, const host_listing *listing) {
+    record_listing(run->store, account, "refused");
+    string_list_push(&run->refused, account);
+    print_account(run, account, status, listing, 0);
+}
+
 /** Lists one account; returns 0, HOSTS_CURL_MISSING, or -1 when the store refused a write. */
 static int list_account(hosts_run *run, const char *account) {
     host_listing listing;
@@ -238,13 +297,20 @@ static int list_account(hosts_run *run, const char *account) {
             snprintf(status, sizeof status, listing.refused_status > 0 ? "refused: HTTP %d" : "refused: no answer",
                      listing.refused_status);
         }
-        record_listing(run->store, account, "refused");
-        string_list_push(&run->refused, account);
         hosts_listing_free(&listing);
-        print_account(run, account, status, &listing, 0);
+        refuse_account(run, account, status, &listing);
     } else {
-        result = store_listing(run, account, &listing, &absent);
-        print_account(run, account, "listed", &listing, absent);
+        file_refusal refusal;
+        result = store_listing(run, account, &listing, &absent, &refusal);
+        if (result == STORE_REFUSED_BY_HOST) {
+            char status[96];
+            snprintf(status, sizeof status, "refused: %s", refusal.text);
+            hosts_listing_free(&listing);
+            refuse_account(run, account, status, &listing);
+            result = strcmp(refusal.text, "curl is missing") == 0 ? HOSTS_CURL_MISSING : 0;
+        } else {
+            print_account(run, account, "listed", &listing, absent);
+        }
     }
     hosts_listing_free(&listing);
     return result;
