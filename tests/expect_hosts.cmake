@@ -1,7 +1,9 @@
 # `tarn hosts` against a stub curl first on PATH: pagination, a 403 on one account reported while the others are
 # stored, public repos only without a token, the token kept out of the argument list and the store, a missing curl
-# refused by name, and a listed repo with no checkout shown by `map` as not on disk. WORK is the case's own folder,
-# STUB the folder holding the stub curl.
+# refused by name, and a listed repo with no checkout shown by `map` as not on disk. What a host answers is not
+# trusted: an account is percent-encoded into its URL, a name GitHub never gives a repo is refused and counted, an
+# answer over the size limit is refused, and a control character in a purpose never reaches the terminal. WORK is the
+# case's own folder, STUB the folder holding the stub curl.
 
 set(git_identity GIT_AUTHOR_NAME=tarn-test GIT_AUTHOR_EMAIL=tarn-test@example.invalid
     GIT_COMMITTER_NAME=tarn-test GIT_COMMITTER_EMAIL=tarn-test@example.invalid)
@@ -66,6 +68,9 @@ make_repo("${WORK}/root/acme/engine" https://github.com/acme/engine.git)
 make_repo("${WORK}/root/acme/docs" https://github.com/acme/docs.git)
 make_repo("${WORK}/root/beta/tool" https://github.com/beta/tool.git)
 make_repo("${WORK}/root/gamma/x" https://github.com/gamma/x.git)
+make_repo("${WORK}/root/delta/x" https://github.com/delta/x.git)
+make_repo("${WORK}/root/epsilon/x" https://github.com/epsilon/x.git)
+make_repo("${WORK}/root/odd/y" "https://github.com/odd?x/y.git")
 
 repo_json(engine false engine_json)
 repo_json(docs false docs_json)
@@ -87,6 +92,22 @@ answer("https://api.github.com/users/beta/repos?type=all&per_page=100&page=1" 20
 answer("https://api.github.com/orgs/beta/repos?type=all&per_page=100&page=1" 404 "{\"message\": \"Not Found\"}")
 answer("https://api.github.com/repos/acme/lonely/contents/docs/README.md" 200 "# Lonely\n\nThe lonely repo, archived.\n")
 
+repo_json(good false good_json)
+string(REPEAT "x" 101 long_name)
+set(delta_page "[${good_json}")
+foreach(bad IN ITEMS "../evil" "bad/name" "esc\\u001b[31mred" "${long_name}")
+    string(APPEND delta_page ", {\"name\": \"${bad}\", \"private\": false, \"archived\": false, \"default_branch\": \"main\"}")
+endforeach()
+string(APPEND delta_page "]")
+foreach(base users orgs)
+    answer("https://api.github.com/${base}/delta/repos?type=all&per_page=100&page=1" 200 "${delta_page}")
+endforeach()
+string(ASCII 27 escape)
+answer("https://api.github.com/repos/delta/good/contents/docs/README.md" 200
+    "# Good\n\nThe ${escape}[2Jgood repo.\n")
+string(REPEAT "[]" 4194400 oversized)
+answer("https://api.github.com/users/epsilon/repos?type=all&per_page=100&page=1" 200 "${oversized}")
+
 run_tarn(0 index --root "${WORK}/root")
 
 set(original_path "$ENV{PATH}")
@@ -107,8 +128,13 @@ expect_in("${tarn_output}" "no TARN_TOKEN or GH_TOKEN: public repos only, no pur
 expect_in("${tarn_output}" "acme  101 repos" "pagination")
 expect_in("${tarn_output}" "beta  1 repo" "the other accounts stored")
 expect_in("${tarn_output}" "gamma  refused: HTTP 403" "a 403 reported")
+expect_in("${tarn_output}" "delta  1 repo, 1 not on disk, 4 names refused" "names GitHub never gives refused")
+expect_in("${tarn_output}" "epsilon  refused: an answer over the size limit" "an answer over the size limit")
 file(READ "${WORK}/curl-arguments.log" arguments_log)
 expect_in("${arguments_log}" "users/acme/repos\\?type=all&per_page=100&page=2" "the second page asked for")
+expect_in("${arguments_log}" "users/odd%3Fx/repos\\?type=all" "an account percent-encoded")
+expect_in("${arguments_log}" "\\|-g\\|" "the URL taken literally")
+expect_in("${arguments_log}" "\\|--max-filesize\\|8388608\\|" "the size limit handed to curl")
 expect_not_in("${arguments_log}" "contents" "no purpose fetched without a token")
 
 run_tarn(0 map --all)
@@ -139,6 +165,14 @@ endforeach()
 
 run_tarn(0 map --all)
 expect_in("${tarn_output}" "repo  acme/lonely  The lonely repo, archived\\.  not on disk  archived on the host" "a fetched purpose")
+
+set(ENV{TARN_TOKEN} "${token}")
+run_tarn(0 hosts --account delta)
+unset(ENV{TARN_TOKEN})
+run_tarn(0 map --all)
+expect_in("${tarn_output}" "repo  delta/good  The \\[2Jgood repo\\.  not on disk" "a purpose without its control characters")
+expect_not_in("${tarn_output}" "${escape}" "a control character printed")
+expect_not_in("${tarn_output}" "evil|bad/name|31mred|xxxxxxxxxx" "a refused name printed")
 
 if(NOT failures STREQUAL "")
     message(FATAL_ERROR "${failures}")

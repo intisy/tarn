@@ -96,6 +96,7 @@ static char *remote_version(const hosts_run *run, const char *account, const cha
     char *version = NULL;
     if (content != NULL && strncmp(content, "tarn ", 5) == 0) {
         version = memory_copy_bytes(content + 5, strcspn(content + 5, "\r\n"));
+        hosts_strip_controls(version);
     }
     free(content);
     return version;
@@ -104,6 +105,9 @@ static char *remote_version(const hosts_run *run, const char *account, const cha
 static char *remote_purpose(const hosts_run *run, const char *account, const char *name) {
     char *content = hosts_github_file(account, name, "docs/README.md", run->token);
     char *purpose = content != NULL ? tarn_written_purpose(content, strlen(content)) : NULL;
+    if (purpose != NULL) {
+        hosts_strip_controls(purpose);
+    }
     free(content);
     return purpose;
 }
@@ -172,18 +176,26 @@ static int store_listing(const hosts_run *run, const char *account, const host_l
     return -1;
 }
 
-static void print_account(hosts_run *run, const char *account, const char *status, size_t repos, size_t absent) {
+static void print_account(hosts_run *run, const char *account, const char *status, const host_listing *listing,
+                          size_t absent) {
     if (run->json) {
         fputs(run->printed++ == 0 ? "\n  {\"account\": " : ",\n  {\"account\": ", stdout);
         answer_write_json_string(account, stdout);
-        printf(", \"status\": \"%s\", \"repos\": %zu, \"not_on_disk\": %zu}", status, repos, absent);
+        fputs(", \"status\": ", stdout);
+        answer_write_json_string(status, stdout);
+        printf(", \"repos\": %zu, \"not_on_disk\": %zu, \"names_refused\": %zu}", listing->count, absent,
+               listing->names_refused);
         return;
     }
-    if (strcmp(status, "listed") == 0) {
-        printf("%s  %zu %s, %zu not on disk\n", account, repos, repos == 1 ? "repo" : "repos", absent);
-    } else {
+    if (strcmp(status, "listed") != 0) {
         printf("%s  %s\n", account, status);
+        return;
     }
+    printf("%s  %zu %s, %zu not on disk", account, listing->count, listing->count == 1 ? "repo" : "repos", absent);
+    if (listing->names_refused > 0) {
+        printf(", %zu %s refused", listing->names_refused, listing->names_refused == 1 ? "name" : "names");
+    }
+    fputs("\n", stdout);
 }
 
 /** Lists one account; returns 0, HOSTS_CURL_MISSING, or -1 when the store refused a write. */
@@ -197,14 +209,19 @@ static int list_account(hosts_run *run, const char *account) {
         return HOSTS_CURL_MISSING;
     }
     if (listed != 0) {
-        char status[48];
-        snprintf(status, sizeof status, listing.refused_status > 0 ? "refused: HTTP %d" : "refused: no answer",
-                 listing.refused_status);
+        char status[96];
+        if (listing.refused_reason != NULL) {
+            snprintf(status, sizeof status, "refused: %s", listing.refused_reason);
+        } else {
+            snprintf(status, sizeof status, listing.refused_status > 0 ? "refused: HTTP %d" : "refused: no answer",
+                     listing.refused_status);
+        }
         record_listing(run->store, account, "refused");
-        print_account(run, account, status, 0, 0);
+        hosts_listing_free(&listing);
+        print_account(run, account, status, &listing, 0);
     } else {
         result = store_listing(run, account, &listing, &absent);
-        print_account(run, account, "listed", listing.count, absent);
+        print_account(run, account, "listed", &listing, absent);
     }
     hosts_listing_free(&listing);
     return result;

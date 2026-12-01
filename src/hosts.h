@@ -16,6 +16,10 @@ typedef struct {
     size_t count;
     /** The HTTP status that refused the listing, 0 when it succeeded. */
     int refused_status;
+    /** Why the listing was refused when no status says it, or NULL. */
+    const char *refused_reason;
+    /** Entries the host listed under a name GitHub would never give a repo, left out. */
+    size_t names_refused;
 } host_listing;
 
 #define HOSTS_CURL_MISSING (-2)
@@ -30,5 +34,11 @@ void hosts_listing_free(host_listing *listing);
 
 /** One file of a repo's default branch, raw, as a new string, or NULL when the host has none or refused. */
 char *hosts_github_file(const char *account, const char *name, const char *path, const char *token);
+
+/**
+ * Removes every control character from text a host gave, C0, DEL and C1 alike, so printing it cannot move the
+ * cursor or change the terminal.
+ */
+void hosts_strip_controls(char *text);
 
 #endif
