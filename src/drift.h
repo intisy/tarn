@@ -15,7 +15,6 @@
  */
 size_t drift_warn_org_members(const check_context *context, const char *path, size_t first_line,
                               const string_list *current, const string_list *expected);
-void drift_warn_older_version(report *out, const char *path, long declared, int newest);
 /**
  * Warns source-doc-stale for each source folder whose code has commits more than DRIFT_STALE_DAYS newer than its doc
  * folder's.

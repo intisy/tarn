@@ -1,5 +1,6 @@
 #include "org_repos.h"
 
+#include "hosts.h"
 #include "memory.h"
 #include "snapshot.h"
 #include "text.h"
@@ -10,6 +11,7 @@
 
 static const char github_url[] = "https://github.com/";
 static const char not_following[] = " (does not follow tarn yet)";
+static const char no_purpose[] = "(no purpose sentence)";
 
 typedef struct {
     const char *name;
@@ -54,48 +56,6 @@ char *org_repos_line_name(const char *line) {
     return memory_copy_bytes(parsed.name, parsed.name_length);
 }
 
-/** The text a person wrote, without the marker the generator appends to a repo that does not follow. */
-static char *written_text(const char *text) {
-    size_t length = strlen(text);
-    size_t marker_length = sizeof not_following - 1;
-    if (length > marker_length && text_ends_with(text, not_following)) {
-        return memory_copy_bytes(text, length - marker_length);
-    }
-    return memory_copy_string(text);
-}
-
-int org_repos_is_unwritten(const char *line) {
-    org_line parsed;
-    char *text;
-    int unwritten;
-    if (!parse_org_line(line, &parsed)) {
-        return 0;
-    }
-    text = written_text(parsed.text);
-    unwritten = strcmp(text, TEXT_PLACEHOLDER) == 0;
-    free(text);
-    return unwritten;
-}
-
-/** Repo names compare ignoring case, as the snapshot lookup does, so a kept text survives a change of case. */
-static int is_same_repo(const org_line *parsed, const char *full_name) {
-    char *name = memory_copy_bytes(parsed->name, parsed->name_length);
-    int same = text_equal_ignoring_case(name, full_name);
-    free(name);
-    return same;
-}
-
-static char *kept_text(const string_list *current_lines, const char *full_name) {
-    size_t index;
-    for (index = 0; index < current_lines->count; index++) {
-        org_line parsed;
-        if (parse_org_line(current_lines->items[index], &parsed) && is_same_repo(&parsed, full_name)) {
-            return written_text(parsed.text);
-        }
-    }
-    return memory_copy_string(TEXT_PLACEHOLDER);
-}
-
 int org_repos_is_listed(const check_context *context, const snapshot_repo *repo) {
     const snapshot_repo *self = context->self;
     return !repo->archived && repo != self && snapshot_same_owner(repo, self) &&
@@ -106,8 +66,34 @@ static int compare_repos(const void *left, const void *right) {
     return strcmp((*(const snapshot_repo *const *)left)->full_name, (*(const snapshot_repo *const *)right)->full_name);
 }
 
-static char *format_line(const snapshot_repo *repo, const char *text) {
+/**
+ * The purpose as plain text in a Markdown line: no control character, and `<`, `[` and `]` escaped, so a sentence
+ * another repo wrote cannot open a tag or a link in this one.
+ */
+static char *plain_purpose(const char *purpose) {
+    char *stripped = memory_copy_string(purpose);
+    char *plain = memory_allocate(strlen(purpose) * 2 + 1);
+    size_t length = 0;
+    const char *scan;
+    hosts_strip_controls(stripped);
+    for (scan = stripped; *scan != '\0'; scan++) {
+        if (*scan == '<' || *scan == '[' || *scan == ']') {
+            plain[length++] = '\\';
+        }
+        plain[length++] = *scan;
+    }
+    plain[length] = '\0';
+    free(stripped);
+    return plain;
+}
+
+static char *format_line(const snapshot_repo *repo) {
     const char *marker = repo->follows ? "" : not_following;
+    char *text = repo->purpose != NULL ? plain_purpose(repo->purpose) : memory_copy_string(no_purpose);
+    if (text[0] == '\0') {
+        free(text);
+        text = memory_copy_string(no_purpose);
+    }
     int length = snprintf(NULL, 0, "- [%s](%s%s) - %s%s", repo->full_name, github_url, repo->full_name, text, marker);
     char *line;
     if (length < 0) {
@@ -118,10 +104,11 @@ static char *format_line(const snapshot_repo *repo, const char *text) {
                  marker) != length) {
         abort();
     }
+    free(text);
     return line;
 }
 
-void org_repos_lines(const check_context *context, const string_list *current_lines, string_list *out) {
+void org_repos_lines(const check_context *context, string_list *out) {
     const repos_snapshot *snapshot = context->snapshot;
     const snapshot_repo **listed = memory_allocate((snapshot->count + 1) * sizeof *listed);
     size_t count = 0;
@@ -135,11 +122,9 @@ void org_repos_lines(const check_context *context, const string_list *current_li
         qsort(listed, count, sizeof *listed, compare_repos);
     }
     for (index = 0; index < count; index++) {
-        char *text = kept_text(current_lines, listed[index]->full_name);
-        char *line = format_line(listed[index], text);
+        char *line = format_line(listed[index]);
         string_list_push(out, line);
         free(line);
-        free(text);
     }
     free(listed);
 }

@@ -43,6 +43,8 @@ typedef struct {
     const char *path;
     const char *mirrored;
     int write;
+    /** When set, a stale block's file is added here instead of being reported or rewritten. */
+    string_list *stale_files;
     char *raw;
     size_t length;
     text_document document;
@@ -213,7 +215,7 @@ static int accept_kind(const generated_file *file, const generated_block *block,
     size_t line = file->document.lines[block->first].number;
     if (kind == KIND_UNKNOWN) {
         report_add(file->context->out, SEVERITY_REFUSED, file->path, line, "generated-kind-unknown",
-                   "%s is not a generated kind of version 1", block->what);
+                   "%s is not a generated kind of version 2", block->what);
         return 0;
     }
     if (kind == KIND_SOURCE_CHILDREN && file->mirrored == NULL) {
@@ -239,7 +241,7 @@ static int generate_lines(const generated_file *file, block_kind kind, const str
     if (file->context->snapshot == NULL) {
         return 0;
     }
-    org_repos_lines(file->context, current, expected);
+    org_repos_lines(file->context, expected);
     return 1;
 }
 
@@ -272,7 +274,11 @@ static void resolve_body(const generated_file *file, const generated_block *bloc
     }
     *rewrite = stale && file->write;
     copy_lines(*rewrite ? &expected : current, final_lines);
-    if (stale && !file->write) {
+    if (stale && file->stale_files != NULL) {
+        if (!string_list_contains(file->stale_files, file->path)) {
+            string_list_push(file->stale_files, file->path);
+        }
+    } else if (stale && !file->write) {
         report_stale(file, block, kind, current, &expected);
     }
     string_list_free(&expected);
@@ -294,13 +300,11 @@ static void refuse_org_repos_forms(const generated_file *file, const generated_b
     }
 }
 
-static void warn_unwritten(const generated_file *file, const generated_block *block, block_kind kind, long shift,
+static void warn_unwritten(const generated_file *file, const generated_block *block, long shift,
                            const string_list *lines) {
     size_t index;
     for (index = 0; index < lines->count; index++) {
-        const char *line = lines->items[index];
-        int unwritten = kind == KIND_ORG_REPOS ? org_repos_is_unwritten(line) : source_children_is_unwritten(line);
-        if (unwritten) {
+        if (source_children_is_unwritten(lines->items[index])) {
             report_prose_to_write(file->context->out, file->path, final_line_number(file, block, shift, index));
         }
     }
@@ -333,8 +337,9 @@ static void process_block(const generated_file *file, const generated_block *blo
     resolve_body(file, block, kind, &current, &final_lines, &rewrite);
     if (kind == KIND_ORG_REPOS) {
         refuse_org_repos_forms(file, block, state->shift, &final_lines);
+    } else {
+        warn_unwritten(file, block, state->shift, &final_lines);
     }
-    warn_unwritten(file, block, kind, state->shift, &final_lines);
     if (rewrite) {
         append_replacement(file, block, &final_lines, state);
         state->shift += (long)final_lines.count - (long)current.count;
@@ -383,7 +388,8 @@ static void generate_loaded_file(generated_file *file) {
     free(file->spans);
 }
 
-static void generate_file(const check_context *context, const char *path, const char *mirrored, int write) {
+static void generate_file(const check_context *context, const char *path, const char *mirrored, int write,
+                          string_list *stale_files) {
     generated_file file;
     char *on_disk = path_on_disk(context->repo_root, path);
     int unreadable = directory_read_file(on_disk, &file.raw, &file.length) != 0;
@@ -395,13 +401,14 @@ static void generate_file(const check_context *context, const char *path, const 
     file.path = path;
     file.mirrored = mirrored;
     file.write = write;
+    file.stale_files = stale_files;
     text_document_from_bytes(memory_copy_bytes(file.raw, file.length), file.length, &file.document);
     generate_loaded_file(&file);
     text_document_free(&file.document);
     free(file.raw);
 }
 
-static void generate_folder(const check_context *context, const char *folder, int write) {
+static void generate_folder(const check_context *context, const char *folder, int write, string_list *stale_files) {
     const char *mirrored = walk_mirrored_folder(context, folder);
     char *on_disk;
     directory_listing listing;
@@ -416,11 +423,11 @@ static void generate_folder(const check_context *context, const char *folder, in
             entry_kind kind = rules_classify(context, folder, entry);
             char *path = path_join(folder, entry->name);
             if (kind == ENTRY_README) {
-                generate_file(context, path, mirrored, write);
+                generate_file(context, path, mirrored, write, stale_files);
             } else if (kind == ENTRY_PROSE) {
-                generate_file(context, path, NULL, write);
+                generate_file(context, path, NULL, write, stale_files);
             } else if (kind == ENTRY_FOLDER) {
-                generate_folder(context, path, write);
+                generate_folder(context, path, write, stale_files);
             }
             free(path);
         }
@@ -430,5 +437,9 @@ static void generate_folder(const check_context *context, const char *folder, in
 }
 
 void generate_blocks(const check_context *context, int write) {
-    generate_folder(context, context->descent_root, write);
+    generate_folder(context, context->descent_root, write, NULL);
+}
+
+void generate_stale_files(const check_context *context, string_list *paths) {
+    generate_folder(context, context->descent_root, 0, paths);
 }

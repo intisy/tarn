@@ -51,7 +51,6 @@ Find the kind of the file first, then open its definition and follow it:
 - prose in a category folder, and the size budget: `category.md`;
 - the doc of a source folder: `source.md`;
 - a generated block (never edit one by hand; fix its source and run the writer): `generated.md`;
-- the root `CONTENT.md` of a repo: `content.md`;
 - queue, decisions, handoff, FAQ, rules, plans, specs and records, and which tree may hold them: `records.md` and the
   definition named after each.
 

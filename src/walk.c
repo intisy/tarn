@@ -14,10 +14,6 @@
 
 static const char source_root[] = "docs/source";
 
-static const char *folder_display(const char *folder) {
-    return folder[0] == '\0' ? "the repo root" : folder;
-}
-
 static int list_relative(const check_context *context, const char *relative, directory_listing *listing) {
     char *on_disk = path_on_disk(context->repo_root, relative);
     int result = directory_list(on_disk, listing);
@@ -218,35 +214,31 @@ static void walk_folder(check_context *context, const char *folder) {
     directory_listing_free(&listing);
 }
 
-static void check_content_file(const check_context *context) {
-    text_document document;
-    if (path_lookup_exact(context->repo_root, "CONTENT.md") != PATH_FILE) {
-        return;
-    }
-    if (load_document(context, "CONTENT.md", &document) != 0) {
-        return;
-    }
-    links_check(context, "CONTENT.md", &document, NULL);
-    boundary_check(context, "CONTENT.md", &document);
-    text_document_free(&document);
-}
-
 void walk_descent_tree(check_context *context) {
     walk_folder(context, context->descent_root);
-    if (context->kind == TREE_REPO) {
-        check_content_file(context);
-    }
 }
 
-void walk_check_mirror_complete(check_context *context) {
+static void collect_docs(const check_context *context, const char *folder, string_list *paths) {
+    directory_listing listing;
     size_t index;
-    for (index = 0; index < context->code_folders.count; index++) {
-        const char *folder = context->code_folders.items[index];
-        char *doc_folder = path_join(source_root, folder);
-        if (path_lookup_exact(context->repo_root, doc_folder) != PATH_DIRECTORY) {
-            report_add(context->out, SEVERITY_REFUSED, doc_folder, 0, "source-folder-undocumented",
-                       "%s holds code and has no doc folder", folder_display(folder));
-        }
-        free(doc_folder);
+    if (list_relative(context, folder, &listing) != 0) {
+        return;
     }
+    for (index = 0; index < listing.count; index++) {
+        const directory_entry *entry = &listing.entries[index];
+        entry_kind kind = rules_classify(context, folder, entry);
+        char *path = path_join(folder, entry->name);
+        if (kind == ENTRY_README || kind == ENTRY_PROSE) {
+            string_list_push(paths, path);
+        } else if (kind == ENTRY_FOLDER) {
+            collect_docs(context, path, paths);
+        }
+        free(path);
+    }
+    directory_listing_free(&listing);
+}
+
+void walk_descent_docs(const check_context *context, string_list *paths) {
+    string_list_init(paths);
+    collect_docs(context, context->descent_root, paths);
 }

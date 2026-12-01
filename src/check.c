@@ -5,6 +5,9 @@
 #include "drift.h"
 #include "generate.h"
 #include "path.h"
+#include "rule_duplicated.h"
+#include "rule_name_gone.h"
+#include "rule_purpose.h"
 #include "walk.h"
 
 #include <stdlib.h>
@@ -70,28 +73,24 @@ static version_file read_version(const char *repo_root, const char *relative) {
     return version;
 }
 
-static void refuse_unknown_version(report *out, const char *path, long declared, int newest) {
-    if (newest == 1) {
-        report_add(out, SEVERITY_REFUSED, path, 1, "version-unknown",
-                   "declares tarn %ld, and this checker knows version 1 only", declared);
-    } else {
-        report_add(out, SEVERITY_REFUSED, path, 1, "version-unknown",
-                   "declares tarn %ld, and this checker knows versions 1 to %d", declared, newest);
-    }
-}
-
+/** A tree on an older version is refused, not read by older rules: the checker holds the rules of one version. */
 static int accept_version(const check_context *context, const char *path, version_file version) {
     if (version.state == VERSION_MALFORMED) {
         report_add(context->out, SEVERITY_REFUSED, path, 1, "version-malformed",
                    "the file must be exactly one line, tarn <n>");
         return 0;
     }
-    if (version.number < 1 || version.number > context->newest_version) {
-        refuse_unknown_version(context->out, path, version.number, context->newest_version);
+    if (version.number >= 1 && version.number < CHECK_VERSION) {
+        report_add(context->out, SEVERITY_REFUSED, path, 1, "version-old",
+                   "declares tarn %ld, which this checker no longer reads; tarn upgrade --write moves the tree to "
+                   "tarn %d",
+                   version.number, CHECK_VERSION);
         return 0;
     }
-    if (version.number < context->newest_version) {
-        drift_warn_older_version(context->out, path, version.number, context->newest_version);
+    if (version.number != CHECK_VERSION) {
+        report_add(context->out, SEVERITY_REFUSED, path, 1, "version-unknown",
+                   "declares tarn %ld, and this checker knows version %d only", version.number, CHECK_VERSION);
+        return 0;
     }
     return 1;
 }
@@ -119,10 +118,9 @@ static int decide_tree_kind(check_context *context) {
     return 0;
 }
 
-static void init_context(const char *repo_root, int newest_version, report *out, check_context *context) {
+static void init_context(const char *repo_root, report *out, check_context *context) {
     memset(context, 0, sizeof *context);
     context->repo_root = repo_root;
-    context->newest_version = newest_version == 0 ? CHECK_NEWEST_VERSION : newest_version;
     context->out = out;
     string_list_init(&context->code_folders);
 }
@@ -134,11 +132,11 @@ static void load_tree(check_context *context) {
     }
 }
 
-int check_context_open(const char *repo_root, int newest_version, report *out, check_context *context) {
+int check_context_open(const char *repo_root, report *out, check_context *context) {
     if (!directory_is_directory(repo_root)) {
         return -1;
     }
-    init_context(repo_root, newest_version, out, context);
+    init_context(repo_root, out, context);
     if (!decide_tree_kind(context)) {
         return 0;
     }
@@ -150,7 +148,7 @@ int check_context_open_as(const char *repo_root, tree_kind kind, report *out, ch
     if (!directory_is_directory(repo_root)) {
         return -1;
     }
-    init_context(repo_root, 0, out, context);
+    init_context(repo_root, out, context);
     context->kind = kind;
     context->descent_root = kind == TREE_REPO ? "docs" : "";
     load_tree(context);
@@ -159,6 +157,14 @@ int check_context_open_as(const char *repo_root, tree_kind kind, report *out, ch
 
 int check_version_is_foreign(const char *repo_root, const char *relative) {
     return read_version(repo_root, relative).state == VERSION_MALFORMED;
+}
+
+check_version_state check_read_version(const char *repo_root, const char *relative, long *number) {
+    version_file version = read_version(repo_root, relative);
+    *number = version.number;
+    return version.state == VERSION_ABSENT     ? CHECK_VERSION_ABSENT
+           : version.state == VERSION_MALFORMED ? CHECK_VERSION_MALFORMED
+                                                : CHECK_VERSION_READ;
 }
 
 int check_version_decides(const char *repo_root, tree_kind kind) {
@@ -189,11 +195,13 @@ static void warn_snapshot_absent(report *out) {
 static void run_checks(check_context *context, const check_options *options) {
     generate_blocks(context, options->write);
     walk_descent_tree(context);
-    if (context->kind == TREE_REPO) {
-        walk_check_mirror_complete(context);
-        if (!options->quick) {
-            drift_check_source_docs(context);
-        }
+    if (context->kind == TREE_REPO && !options->quick) {
+        drift_check_source_docs(context);
+    }
+    rule_purpose_check(context);
+    rule_duplicated_check(context);
+    if (!options->quick) {
+        rule_name_gone_check(context, options->temporary_folder);
     }
     if (context->snapshot == NULL) {
         warn_snapshot_absent(context->out);
@@ -210,7 +218,7 @@ int check_tree(const char *repo_root, const check_options *options, report *out)
             return CHECK_REPOSITORY_UNKNOWN;
         }
     }
-    opened = check_context_open(repo_root, options->newest_version, out, &context);
+    opened = check_context_open(repo_root, out, &context);
     if (opened < 0) {
         return CHECK_NOT_A_FOLDER;
     }

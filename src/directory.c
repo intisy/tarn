@@ -145,6 +145,10 @@ int directory_make(const char *path) {
     return made ? 0 : -1;
 }
 
+int directory_make_private(const char *path) {
+    return directory_make(path);
+}
+
 static FILE *open_replacing(const char *path) {
     wchar_t *wide = widen(path);
     FILE *file;
@@ -163,6 +167,17 @@ int directory_remove_file(const char *path) {
         return -1;
     }
     gone = DeleteFileW(wide) != 0 || GetLastError() == ERROR_FILE_NOT_FOUND;
+    free(wide);
+    return gone ? 0 : -1;
+}
+
+int directory_remove_folder(const char *path) {
+    wchar_t *wide = widen(path);
+    int gone;
+    if (wide == NULL) {
+        return -1;
+    }
+    gone = RemoveDirectoryW(wide) != 0;
     free(wide);
     return gone ? 0 : -1;
 }
@@ -271,6 +286,10 @@ int directory_make(const char *path) {
     return mkdir(path, 0777);
 }
 
+int directory_make_private(const char *path) {
+    return mkdir(path, 0700) == 0 && chmod(path, 0700) == 0 ? 0 : -1;
+}
+
 static FILE *open_new_file(const char *path) {
     return fopen(path, "wbx");
 }
@@ -281,6 +300,10 @@ static FILE *open_replacing(const char *path) {
 
 int directory_remove_file(const char *path) {
     return remove(path) == 0 || !directory_is_file(path) ? 0 : -1;
+}
+
+int directory_remove_folder(const char *path) {
+    return rmdir(path) == 0 ? 0 : -1;
 }
 
 long long directory_modified_time(const char *path) {

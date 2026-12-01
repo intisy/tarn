@@ -83,7 +83,7 @@ static int word_is(const line_word *word, const char *expected) {
     return word->length == strlen(expected) && memcmp(word->start, expected, word->length) == 0;
 }
 
-static int parse_line(const char *line, snapshot_repo *repo) {
+static int parse_words(const char *line, snapshot_repo *repo) {
     line_word words[3];
     if (split_words(line, words, 3) != 3 || !snapshot_is_repo_name(words[0].start, words[0].length)) {
         return 0;
@@ -103,6 +103,36 @@ static int parse_line(const char *line, snapshot_repo *repo) {
     return 1;
 }
 
+/** Cuts the line at ` - ` and returns the purpose after it, or NULL; *malformed is set for an empty or padded one. */
+static char *split_purpose(char *line, int *malformed) {
+    char *separator = strstr(line, " - ");
+    char *purpose;
+    size_t length;
+    *malformed = 0;
+    if (separator == NULL) {
+        return NULL;
+    }
+    *separator = '\0';
+    purpose = separator + 3;
+    length = strlen(purpose);
+    *malformed = length == 0 || purpose[0] == ' ' || purpose[length - 1] == ' ';
+    return *malformed ? NULL : memory_copy_string(purpose);
+}
+
+static int parse_line(const char *text, snapshot_repo *repo) {
+    char *line = memory_copy_string(text);
+    int malformed;
+    char *purpose = split_purpose(line, &malformed);
+    int parsed = !malformed && parse_words(line, repo);
+    if (parsed) {
+        repo->purpose = purpose;
+    } else {
+        free(purpose);
+    }
+    free(line);
+    return parsed;
+}
+
 static snapshot_status read_lines(const text_document *document, repos_snapshot *out, size_t *bad_line) {
     size_t index;
     out->repos = memory_allocate((document->count + 1) * sizeof *out->repos);
@@ -114,6 +144,7 @@ static snapshot_status read_lines(const text_document *document, repos_snapshot 
         }
         if (snapshot_find(out, repo.full_name, strlen(repo.full_name)) != NULL) {
             free(repo.full_name);
+            free(repo.purpose);
             return SNAPSHOT_DUPLICATE;
         }
         out->repos[out->count++] = repo;
@@ -142,6 +173,7 @@ void snapshot_free(repos_snapshot *snapshot) {
     size_t index;
     for (index = 0; index < snapshot->count; index++) {
         free(snapshot->repos[index].full_name);
+        free(snapshot->repos[index].purpose);
     }
     free(snapshot->repos);
     snapshot->repos = NULL;
