@@ -151,6 +151,36 @@ static void workflow_env_keys(const char *work_folder) {
     free_fixture(&made);
 }
 
+static void workflow_block_scalar_body_not_read(const char *work_folder) {
+    static const char *const files[] = {".github/workflows/ci.yml",
+                                        "jobs:\n"
+                                        "  test:\n"
+                                        "    steps:\n"
+                                        "      - run: |\n"
+                                        "          uses: x/y/.github/workflows/z.yml@main\n"
+                                        "          env:\n"
+                                        "            NOT_A_KEY: one\n"
+                                        "      - uses: ./.github/workflows/build.yml\n",
+                                        NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, calls_sql, ".github/workflows/build.yml@ [] .github/workflows/ci.yml:8");
+    expect_answer(made.store, env_sql, "(none)");
+    free_fixture(&made);
+}
+
+static void workflow_bom_before_the_first_key(const char *work_folder) {
+    static const char *const files[] = {".github/workflows/ci.yml", "\xef\xbb\xbf" "env:\n  FIRST_KEY: one\n", NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, env_sql, "FIRST_KEY:2");
+    free_fixture(&made);
+}
+
 static void cmake_sibling_is_a_pin_without_commit(const char *work_folder) {
     static const char *const files[] = {
         "CMakeLists.txt",
@@ -561,6 +591,8 @@ static void changed_file_forgets_its_old_facts(const char *work_folder) {
 static const test_case cases[] = {
     {"workflow-uses-with-ref-and-inputs", workflow_uses_with_ref_and_inputs},
     {"workflow-env-keys", workflow_env_keys},
+    {"workflow-block-scalar-body-not-read", workflow_block_scalar_body_not_read},
+    {"workflow-bom-before-the-first-key", workflow_bom_before_the_first_key},
     {"cmake-sibling-is-a-pin-without-commit", cmake_sibling_is_a_pin_without_commit},
     {"cmake-sibling-answers-per-branch", cmake_sibling_answers_per_branch},
     {"cmake-sibling-rereads-when-the-folder-appears", cmake_sibling_rereads_when_the_folder_appears},

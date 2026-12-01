@@ -150,13 +150,28 @@ static void source_mirror_explains_its_folder(const char *work_folder) {
 
 static void purpose_is_the_first_sentence(const char *work_folder) {
     static const char *const files[] = {
-        "docs/README.md", "<!-- a note -->\n# core\n\nThe weivel plugin engine, written in `C.` See below. More.\n",
+        "docs/README.md",
+        "<!-- a note -->\n# core\n\nThe weivel plugin engine, written in `C.` and built by `make. all` here. More.\n",
         "README.md", "The generated readme says something else.\n", NULL};
     written_fixture made;
     make_repo(work_folder, &made, files);
     index_fixture(&made);
     expect_answer(made.store, "SELECT purpose FROM repo WHERE key = 'org/repo'",
-                  "The weivel plugin engine, written in `C.` See below.");
+                  "The weivel plugin engine, written in `C.` and built by `make. all` here.");
+    free_fixture(&made);
+}
+
+static void decisions_yield_revision_and_title(const char *work_folder) {
+    static const char *const files[] = {
+        "DECISIONS.md",
+        "# Decisions\n\n- **2026-11-30 (rev 214)** **Promote by hand** when the merge bot is refused.\n"
+        "- **2026-11-29** a line without a revision.\n",
+        NULL};
+    written_fixture made;
+    make_repo(work_folder, &made, files);
+    index_fixture(&made);
+    expect_answer(made.store, "SELECT group_concat(identifier || '|' || title || '|' || line) FROM decision",
+                  "rev 214|Promote by hand|3");
     free_fixture(&made);
 }
 
@@ -215,6 +230,7 @@ static const test_case cases[] = {
     {"faq-yields-targets-not-sections", faq_yields_targets_not_sections},
     {"source-mirror-explains-its-folder", source_mirror_explains_its_folder},
     {"purpose-is-the-first-sentence", purpose_is_the_first_sentence},
+    {"decisions-yield-revision-and-title", decisions_yield_revision_and_title},
     {"org-tree-purpose-and-to-write", org_tree_purpose_and_to_write},
     {"content-md-is-not-read", content_md_is_not_read},
     {"crlf-bom-and-non-ascii-read-as-plain", crlf_bom_and_non_ascii_read_as_plain},
