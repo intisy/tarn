@@ -1,5 +1,14 @@
 /*
- * The fact kinds, one line each: TARN_KIND(<C name>, "<kind>", "<extractor>", "<column> <column> ...").
- * Every kind gets the table fact_<C name> with the columns every fact carries (repo, branch, commit_id, file, line,
- * extractor) and then its own, all text.
+ * The fact kinds, one line each: TARN_KIND(<C name>, "<kind>", "<extractor> ...", "<columns>"), naming every extractor
+ * that may emit the kind. Every kind gets the table fact_<C name>_data, its rows pointing at the content they were read
+ * from, and the view fact_<C name> with the columns every fact carries (repo, file, blob, line, extractor) and then its
+ * own, all text; the first is the object a pattern matches. A kind one extractor alone emits stores no extractor column,
+ * since the view can name it. TARN_POSTING_KIND is a kind of one column posted at most once per name and file: its
+ * names are interned and its rows keyed by name and content without a row id, which halves the identifier index.
  */
+TARN_KIND(calls_workflow, "calls-workflow", "workflow", "workflow ref inputs")
+TARN_KIND(reads_env, "reads-env", "workflow", "variable")
+TARN_KIND(pins, "pins", "cmake package_pins submodules", "target pinned path note resolution")
+TARN_KIND(writes_file, "writes-file", "cmake", "target resolution place builder via")
+TARN_KIND(reads_file, "reads-file", "cmake", "target resolution place builder via")
+TARN_POSTING_KIND(references, "references", "identifiers", "identifier")

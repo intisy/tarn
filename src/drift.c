@@ -1,12 +1,9 @@
-#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
-#define _POSIX_C_SOURCE 200809L
-#endif
-
 #include "drift.h"
 
 #include "memory.h"
 #include "org_repos.h"
 #include "path.h"
+#include "process.h"
 #include "rules.h"
 #include "snapshot.h"
 #include "text.h"
@@ -17,12 +14,8 @@
 #include <time.h>
 
 #ifdef _WIN32
-#define SHELL_QUOTE '"'
-#define DISCARD_ERRORS " 2>NUL"
 #define IS_WINDOWS 1
 #else
-#define SHELL_QUOTE '\''
-#define DISCARD_ERRORS " 2>/dev/null"
 #define IS_WINDOWS 0
 #endif
 
@@ -31,11 +24,6 @@
 
 static const char source_root[] = "docs/source";
 static const char glob_magic[] = ":(glob)";
-
-typedef struct {
-    char *data;
-    size_t length;
-} command_text;
 
 /** Whether git has been asked if the clone is shallow; it is asked once, when a folder first has history. */
 typedef enum { SHALLOW_UNASKED, SHALLOW_NO, SHALLOW_YES } shallow_state;
@@ -96,21 +84,6 @@ void drift_warn_older_version(report *out, const char *path, long declared, int 
                "declares tarn %ld, and the newest is tarn %d, so the tree is pinned until it moves", declared, newest);
 }
 
-/**
- * Tells whether text can sit inside one quoted shell word on both cmd.exe and a POSIX shell, unchanged.
- * @implNote Non-ASCII is refused on Windows, where _popen hands the command to cmd.exe in the ANSI code page.
- */
-static int is_shell_safe(const char *text) {
-    for (; *text != '\0'; text++) {
-        unsigned char character = (unsigned char)*text;
-        if (character < 0x20 || character == '"' || character == '\'' || character == '%' || character == '!' ||
-            (IS_WINDOWS && character >= 0x80)) {
-            return 0;
-        }
-    }
-    return 1;
-}
-
 /** Tells whether folder holds no character a glob pathspec would read as a pattern. */
 static int is_glob_safe(const char *folder) {
     return strpbrk(folder, IS_WINDOWS ? "*?[" : "*?[\\") == NULL;
@@ -120,28 +93,13 @@ static int is_separator(char character) {
     return character == '/' || (IS_WINDOWS && character == '\\');
 }
 
-/** The repo root without trailing separators, which would escape the closing quote on Windows; `/` and `C:/` stay. */
+/** The repo root without trailing separators; `/` and `C:/` stay. */
 static char *trimmed_root(const char *repo_root) {
     size_t length = strlen(repo_root);
     while (length > 1 && is_separator(repo_root[length - 1]) && repo_root[length - 2] != ':') {
         length--;
     }
     return memory_copy_bytes(repo_root, length);
-}
-
-static void command_append(command_text *command, const char *text) {
-    size_t length = strlen(text);
-    command->data = memory_resize(command->data, command->length + length + 1);
-    memcpy(command->data + command->length, text, length + 1);
-    command->length += length;
-}
-
-static void command_append_quoted(command_text *command, const char *text) {
-    char quote[2] = {SHELL_QUOTE, '\0'};
-    command_append(command, " ");
-    command_append(command, quote);
-    command_append(command, text);
-    command_append(command, quote);
 }
 
 /** The pathspec `:(glob)<folder>/<pattern>`, matching files directly in folder only; folder "" is the repo root. */
@@ -180,45 +138,42 @@ static void add_code_specs(const char *folder, string_list *specs) {
 }
 
 /**
- * Builds `git -C <root> <arguments>` with each of specs quoted after it (specs may be NULL), or returns NULL when a
- * path it would quote is not shell safe.
+ * Runs `git -C <root>` with words and then each of specs (specs may be NULL), and keeps the first line it prints;
+ * returns 0 when git cannot run or prints nothing.
  */
-static char *build_git_command(const char *repo_root, const char *arguments, const string_list *specs) {
-    command_text command = {NULL, 0};
-    size_t count = specs == NULL ? 0 : specs->count;
+static int first_git_line(const char *repo_root, const char *const *words, const string_list *specs, char *line,
+                          size_t size) {
+    size_t word_count = 0;
+    size_t spec_count = specs == NULL ? 0 : specs->count;
+    const char **arguments;
+    size_t at = 0;
     size_t index;
-    if (!is_shell_safe(repo_root)) {
-        return NULL;
+    process_output output;
+    int found;
+    while (words[word_count] != NULL) {
+        word_count++;
     }
-    for (index = 0; index < count; index++) {
-        if (!is_shell_safe(specs->items[index])) {
-            return NULL;
-        }
+    arguments = memory_allocate((word_count + spec_count + 4) * sizeof *arguments);
+    arguments[at++] = "git";
+    arguments[at++] = "-C";
+    arguments[at++] = repo_root;
+    for (index = 0; index < word_count; index++) {
+        arguments[at++] = words[index];
     }
-    command_append(&command, "git -C");
-    command_append_quoted(&command, repo_root);
-    command_append(&command, arguments);
-    for (index = 0; index < count; index++) {
-        command_append_quoted(&command, specs->items[index]);
+    for (index = 0; index < spec_count; index++) {
+        arguments[at++] = specs->items[index];
     }
-    command_append(&command, DISCARD_ERRORS);
-    return command.data;
-}
-
-static FILE *command_open(const char *command) {
-#ifdef _WIN32
-    return _popen(command, "r");
-#else
-    return popen(command, "r");
-#endif
-}
-
-static void command_close(FILE *stream) {
-#ifdef _WIN32
-    _pclose(stream);
-#else
-    pclose(stream);
-#endif
+    arguments[at] = NULL;
+    found = process_run(arguments, NULL, &output) == 0 && output.length > 0;
+    if (found) {
+        size_t length = strcspn(output.data, "\r\n");
+        length = length < size - 1 ? length : size - 1;
+        memcpy(line, output.data, length);
+        line[length] = '\0';
+    }
+    process_output_free(&output);
+    free((void *)arguments);
+    return found;
 }
 
 static int parse_seconds(const char *line, long long *seconds) {
@@ -235,42 +190,20 @@ static int parse_seconds(const char *line, long long *seconds) {
     return 1;
 }
 
-/** Runs command and keeps the first line it prints; returns 0 when it cannot run or prints nothing. */
-static int first_output_line(char *command, char *line, int size) {
-    char rest[64];
-    FILE *stream;
-    int found;
-    if (command == NULL) {
-        return 0;
-    }
-    stream = command_open(command);
-    free(command);
-    if (stream == NULL) {
-        return 0;
-    }
-    found = fgets(line, size, stream) != NULL;
-    while (fgets(rest, sizeof rest, stream) != NULL) {
-        continue;
-    }
-    command_close(stream);
-    return found;
-}
-
 /**
  * Asks git for the newest author time of specs; returns 0 when git fails, prints nothing, or cannot be asked.
  * @implNote The author time, because a rebase resets every committer time and would make a rebased doc look fresh.
  */
 static int last_commit_time(const char *repo_root, const string_list *specs, long long *seconds) {
+    static const char *const words[] = {"log", "-1", "--format=%at", "--", NULL};
     char line[64];
-    char *command = build_git_command(repo_root, " log -1 --format=%at --", specs);
-    return first_output_line(command, line, (int)sizeof line) && parse_seconds(line, seconds);
+    return first_git_line(repo_root, words, specs, line, sizeof line) && parse_seconds(line, seconds);
 }
 
 static int is_shallow_clone(const char *repo_root) {
+    static const char *const words[] = {"rev-parse", "--is-shallow-repository", NULL};
     char line[64];
-    char *command = build_git_command(repo_root, " rev-parse --is-shallow-repository", NULL);
-    return first_output_line(command, line, (int)sizeof line) && strncmp(line, "true", 4) == 0 &&
-           (line[4] == '\0' || line[4] == '\n' || line[4] == '\r');
+    return first_git_line(repo_root, words, NULL, line, sizeof line) && strcmp(line, "true") == 0;
 }
 
 static int folder_commit_time(const char *repo_root, const char *folder, int is_doc, long long *seconds) {

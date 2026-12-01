@@ -52,6 +52,11 @@ typedef struct {
  * is not a folder.
  */
 int tarn_layout_read(const char *root, tarn_layout *layout);
+/**
+ * Reads one direct child of the root, an org or a root checkout, by the same convention, so a new clone is placed
+ * without walking every other org.
+ */
+int tarn_layout_read_org(const char *root, const char *org, tarn_layout *layout);
 void tarn_layout_free(tarn_layout *layout);
 const char *tarn_layout_kind_name(tarn_layout_kind kind);
 const char *tarn_layout_reason_name(tarn_layout_reason reason);

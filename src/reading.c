@@ -401,6 +401,18 @@ static void add_fetch_times(read_context *context, answer_item *scope) {
     }
 }
 
+/** The day of the oldest host listing an answer may use, so its age is on the first line. */
+static void add_listing_time(read_context *context, answer_item *scope) {
+    long long listed = scope_number(context, "SELECT min(listed_at) FROM host_listing WHERE status = 'listed'");
+    char day[11];
+    if (listed > 0) {
+        read_format_day(listed, day);
+        char text[32];
+        snprintf(text, sizeof text, "hosts listed %s", day);
+        answer_add_shown(scope, "hosts_listed", day, text);
+    }
+}
+
 static void fill_scope_fields(read_context *context, const char *description) {
     answer_item *scope = &context->answer.scope;
     char *mode = tarn_store_meta(context->store, "branches");
@@ -414,6 +426,7 @@ static void fill_scope_fields(read_context *context, const char *description) {
         answer_add_text(scope, "branches", "local branches", ANSWER_SHOW_VALUE);
     }
     add_fetch_times(context, scope);
+    add_listing_time(context, scope);
     if (dirty > 0) {
         add_counted(scope, "dirty_count", "dirty", dirty, "dirty");
     }

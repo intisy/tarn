@@ -85,7 +85,9 @@ tarn_strict_warnings(indexer_test)
 foreach(case IN ITEMS branch-choice without-a-remote local-commits-ahead branch-local second-run-reads-no-blob
         moved-ref-rereads-one-blob dirty-tree-recorded-not-indexed fetch-runs-git-fetch read-command-reindexes-moved-repo
         vendored-repo-not-indexed identical-blob-stored-once forget-roles-gone file-forget-keeps-shared-content
-        unchanged-repo-starts-no-git unborn-head-is-empty fetch-refreshes-fetch-time remote-url-without-userinfo)
+        unchanged-repo-starts-no-git unborn-head-is-empty fetch-refreshes-fetch-time remote-url-without-userinfo
+        vendor-folder-in-a-repo-not-indexed unreadable-blob-skipped-and-counted unreadable-tree-skipped-and-counted
+        failed-repo-not-retried-until-its-refs-move)
     tarn_test_case(indexer ${case})
     set_tests_properties(indexer/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()
@@ -153,7 +155,10 @@ tarn_expect_answer(open-section 0 . open acme/docs/guide/timers.md:6)
 tarn_expect_answer(ask-prints-its-reading 0 . ask "how does the host drain the event queue" --all)
 tarn_expect_answer(ask-follows-an-faq-entry 0 . ask "how does the engine keep time without a clock" --all)
 tarn_expect_answer(ask-tasks-naming-a-repo 0 . ask "which tasks name the engine" --all)
-tarn_expect_answer(ask-shape-not-built 0 . ask "which files are we writing to" --all)
+tarn_expect_answer(ask-files-written-reads-cmake 0 . ask "which files are we writing to" --all)
+tarn_expect_answer(ask-who-calls-a-workflow 0 . ask "who calls merge.yml" --all)
+tarn_expect_answer(ask-who-uses-a-symbol 0 . ask "who uses engine_run" --all)
+tarn_expect_answer(ask-who-uses-a-part-of-a-name 0 . ask "who uses the run function" --all)
 tarn_expect_answer(ask-json 0 . ask "how does the host drain the event queue" --all --json)
 tarn_expect_answer(query-unknown-subject 0 . query "? names acme/engine" --all)
 tarn_expect_answer(query-chain 0 . query "acme contains* ?" --all)
@@ -272,16 +277,10 @@ add_test(NAME cli/warn-only-prints-every-finding-and-exits-zero
         -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_exit.cmake)
 set_tests_properties(cli/warn-only-prints-every-finding-and-exits-zero PROPERTIES FIXTURES_REQUIRED trees)
 
-if(CMAKE_HOST_WIN32)
-    set(TARN_STUB_GIT git.cmd)
-else()
-    set(TARN_STUB_GIT git)
-endif()
 set(TARN_STUB_GIT_FOLDER ${CMAKE_CURRENT_BINARY_DIR}/stub-git)
-file(REMOVE_RECURSE ${TARN_STUB_GIT_FOLDER})
-file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/stub-git/${TARN_STUB_GIT} DESTINATION ${TARN_STUB_GIT_FOLDER}
-    FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/stub-git/${TARN_STUB_GIT})
+add_executable(stub_git stub_git.c)
+set_target_properties(stub_git PROPERTIES OUTPUT_NAME git RUNTIME_OUTPUT_DIRECTORY $<1:${TARN_STUB_GIT_FOLDER}>)
+tarn_strict_warnings(stub_git)
 file(TO_NATIVE_PATH ${TARN_STUB_GIT_FOLDER} TARN_STUB_GIT_PATH)
 set_tests_properties(check/source-doc-stale check/source-doc-shallow PROPERTIES ENVIRONMENT "PATH=${TARN_STUB_GIT_PATH}")
 
@@ -458,3 +457,80 @@ if(TARN_BASH)
 else()
     message(WARNING "bash was not found, so the hook tests are not registered")
 endif()
+
+add_executable(kinds_test kinds_test.c test_assert.c)
+target_link_libraries(kinds_test PRIVATE tarn_objects)
+tarn_strict_warnings(kinds_test)
+foreach(case IN ITEMS postings-interned-and-keyed-by-name implied-extractor-not-stored unknown-kind-refused
+        kind-refused-from-an-extractor-it-does-not-name unread-counted-per-source
+        every-kind-has-its-extractor fact-tables-keyed-by-content)
+    tarn_test_case(kinds ${case})
+endforeach()
+
+if(CMAKE_CONFIGURATION_TYPES)
+    set(TARN_KIND_CONFIG $<CONFIG>)
+else()
+    set(TARN_KIND_CONFIG ${CMAKE_BUILD_TYPE})
+endif()
+add_test(NAME kinds/a-kind-is-one-file-and-one-line
+    COMMAND ${CMAKE_COMMAND}
+        -DSOURCE=${PROJECT_SOURCE_DIR}
+        -DFIXTURE=${CMAKE_CURRENT_SOURCE_DIR}/kinds/fixture.c
+        -DWORK=${TARN_TEMPORARY}/tarn-kind-${TARN_BUILD_DIGEST}
+        -DGENERATOR=${CMAKE_GENERATOR}
+        -DCONFIG=${TARN_KIND_CONFIG}
+        -DC_COMPILER=${CMAKE_C_COMPILER}
+        -DC_FLAGS=${CMAKE_C_FLAGS}
+        -DLINKER_FLAGS=${CMAKE_EXE_LINKER_FLAGS}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_kind_added.cmake)
+set_tests_properties(kinds/a-kind-is-one-file-and-one-line PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}" TIMEOUT 1200)
+
+add_executable(lexer_test lexer_test.c test_assert.c)
+target_link_libraries(lexer_test PRIVATE tarn_objects)
+tarn_strict_warnings(lexer_test)
+foreach(case IN ITEMS c-comments-and-strings shell-comments-and-quotes cmake-arguments-brackets-and-comments
+        crlf-and-bom-count-lines-as-lf template-literal-is-one-string jsx-text-is-skipped shell-heredoc-is-skipped
+        triple-quotes-run-over-lines)
+    tarn_test_case(lexer ${case})
+endforeach()
+
+add_executable(extract_test extract_test.c test_assert.c test_git.c)
+target_link_libraries(extract_test PRIVATE tarn_objects)
+tarn_strict_warnings(extract_test)
+foreach(case IN ITEMS workflow-uses-with-ref-and-inputs workflow-env-keys cmake-sibling-is-a-pin-without-commit
+        cmake-sibling-answers-per-branch cmake-sibling-rereads-when-the-folder-appears cmake-computed-path-is-a-computed-pin
+        cmake-fetchcontent-with-commit submodule-with-its-gitlink-commit moved-gitlink-rereads-the-pin
+        cmake-file-writes-exact-and-computed package-json-git-dependencies vendored-files-not-extracted
+        crlf-bom-and-non-ascii-extract-as-plain unread-constructs-counted identifiers-skip-comments-and-strings
+        identifiers-only-from-languages-read-by-their-rules identifiers-posted-once-per-file vendored-code-never-posted
+        changed-file-forgets-its-old-facts)
+    tarn_test_case(extract ${case})
+    set_tests_properties(extract/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
+endforeach()
+
+add_executable(stub_curl stub_curl.c)
+set_target_properties(stub_curl PROPERTIES OUTPUT_NAME curl RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/stub-curl)
+tarn_strict_warnings(stub_curl)
+add_test(NAME hosts/list-what-is-not-on-disk
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DSTUB=$<TARGET_FILE_DIR:stub_curl>
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/hosts -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_hosts.cmake)
+set_tests_properties(hosts/list-what-is-not-on-disk PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}" TIMEOUT 600)
+
+add_test(NAME index/unreadable-object-marked
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/index/unreadable
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_unreadable.cmake)
+
+add_executable(process_test process_test.c test_assert.c)
+target_link_libraries(process_test PRIVATE tarn_objects)
+tarn_strict_warnings(process_test)
+foreach(case IN ITEMS working-folder-never-searched relative-path-entry-never-searched
+        absolute-entry-after-them-is-searched pathext-honoured batch-file-refuses-what-cmd-would-expand)
+    tarn_test_case(process ${case})
+    set_tests_properties(process/${case} PROPERTIES ENVIRONMENT "TARN_STUB_PROGRAM=$<TARGET_FILE:stub_curl>")
+endforeach()
+
+add_test(NAME cli/check-never-runs-git-from-the-working-folder
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DSTUB=$<TARGET_FILE:stub_git>
+        -DTREE=${TARN_TREES}/source-doc-stale -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/cli/git-not-from-working-folder
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_git_not_from_working_folder.cmake)
+set_tests_properties(cli/check-never-runs-git-from-the-working-folder PROPERTIES FIXTURES_REQUIRED trees)

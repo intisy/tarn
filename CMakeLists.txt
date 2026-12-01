@@ -21,7 +21,17 @@ if(NOT WIN32)
     target_link_libraries(tarn_sqlite PUBLIC m)
 endif()
 
+add_library(tarn_cjson STATIC vendor/cjson/cJSON.c)
+target_include_directories(tarn_cjson SYSTEM PUBLIC vendor/cjson)
+if(NOT WIN32)
+    target_link_libraries(tarn_cjson PUBLIC m)
+endif()
+
+include(cmake/kinds.cmake)
+
 add_library(tarn_objects OBJECT
+    ${TARN_EXTRACTOR_SOURCES}
+    ${TARN_GENERATED_FOLDER}/extractor_registry.c
     src/adopt.c
     src/answer.c
     src/boundary.c
@@ -32,23 +42,29 @@ add_library(tarn_objects OBJECT
     src/command_ask.c
     src/command_check.c
     src/command_gaps.c
+    src/command_hosts.c
     src/command_index.c
     src/command_map.c
     src/command_open.c
     src/command_query.c
     src/command_show.c
     src/config.c
+    src/curl_run.c
     src/directory.c
     src/drift.c
+    src/emit.c
+    src/extract_helpers.c
     src/freshen.c
     src/generate.c
     src/git_batch.c
     src/git_folder.c
     src/git_log.c
     src/git_refs.c
+    src/hosts.c
     src/ignore.c
     src/indexer.c
     src/layout.c
+    src/lexer.c
     src/links.c
     src/markdown.c
     src/memory.c
@@ -73,8 +89,8 @@ add_library(tarn_objects OBJECT
     src/text.c
     src/walk.c
     src/written.c)
-target_include_directories(tarn_objects PUBLIC src)
-target_link_libraries(tarn_objects PUBLIC tarn_sqlite)
+target_include_directories(tarn_objects PUBLIC src ${TARN_GENERATED_FOLDER})
+target_link_libraries(tarn_objects PUBLIC tarn_sqlite tarn_cjson)
 tarn_strict_warnings(tarn_objects)
 
 add_executable(tarn src/main.c)
