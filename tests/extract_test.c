@@ -174,6 +174,46 @@ static void cmake_sibling_is_a_pin_without_commit(const char *work_folder) {
     free_fixture(&made);
 }
 
+static const char pins_by_role_sql[] = "SELECT group_concat(row, '; ') FROM (SELECT f.role || ' ' || p.target AS row FROM "
+                                       "fact_pins p JOIN file f ON f.repo = p.repo AND f.path = p.file AND f.blob = p.blob "
+                                       "ORDER BY f.role)";
+
+/** One CMakeLists.txt blob on two branches, only one of which tracks the folder it adds: each answers its own. */
+static void cmake_sibling_answers_per_branch(const char *work_folder) {
+    static const char *const files[] = {"CMakeLists.txt", "add_subdirectory(siblings/core)\n", "siblings/core/x.c",
+                                        "int x;\n", NULL};
+    extract_fixture made;
+    char *repo;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    repo = path_join(made.root, "org/app");
+    run_git(repo, "checkout", "-q", "-b", "development");
+    run_git(repo, "rm", "-q", "siblings/core/x.c", NULL);
+    run_git(repo, "commit", "-q", "-m", "drop the checkout");
+    run_git(repo, "checkout", "-q", "main", NULL);
+    index_fixture(&made);
+    expect_answer(made.store, pins_by_role_sql, "development core");
+    free(repo);
+    free_fixture(&made);
+}
+
+/** A folder that becomes tracked turns the pin into an ordinary subdirectory although the CMake file did not change. */
+static void cmake_sibling_rereads_when_the_folder_appears(const char *work_folder) {
+    static const char *const files[] = {"CMakeLists.txt", "add_subdirectory(siblings/core)\n", NULL};
+    extract_fixture made;
+    char *repo;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, "SELECT group_concat(target) FROM fact_pins", "core");
+    repo = path_join(made.root, "org/app");
+    commit_file(repo, "siblings/core/x.c", "int x;\n", "check the sibling out");
+    index_fixture(&made);
+    expect_answer(made.store, "SELECT count(*) FROM fact_pins", "0");
+    free(repo);
+    free_fixture(&made);
+}
+
 static void cmake_fetchcontent_with_commit(const char *work_folder) {
     static const char *const files[] = {
         "CMakeLists.txt",
@@ -439,6 +479,8 @@ static const test_case cases[] = {
     {"workflow-uses-with-ref-and-inputs", workflow_uses_with_ref_and_inputs},
     {"workflow-env-keys", workflow_env_keys},
     {"cmake-sibling-is-a-pin-without-commit", cmake_sibling_is_a_pin_without_commit},
+    {"cmake-sibling-answers-per-branch", cmake_sibling_answers_per_branch},
+    {"cmake-sibling-rereads-when-the-folder-appears", cmake_sibling_rereads_when_the_folder_appears},
     {"cmake-fetchcontent-with-commit", cmake_fetchcontent_with_commit},
     {"submodule-with-its-gitlink-commit", submodule_with_its_gitlink_commit},
     {"moved-gitlink-rereads-the-pin", moved_gitlink_rereads_the_pin},
