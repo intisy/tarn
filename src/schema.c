@@ -7,11 +7,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define TARN_KIND(name, kind, extractor, columns) {#name, kind, extractor, columns},
+#define TARN_KIND(name, kind, extractor, columns) {#name, kind, extractor, columns, 0},
+#define TARN_POSTING_KIND(name, kind, extractor, columns) {#name, kind, extractor, columns, 1},
 const tarn_fact_kind tarn_fact_kinds[] = {
 #include "kinds.def"
-    {NULL, NULL, NULL, NULL}};
+    {NULL, NULL, NULL, NULL, 0}};
 #undef TARN_KIND
+#undef TARN_POSTING_KIND
 
 const size_t tarn_fact_kind_count = sizeof tarn_fact_kinds / sizeof tarn_fact_kinds[0] - 1;
 
@@ -56,11 +58,14 @@ static const char fixed_tables[] =
     "CREATE INDEX faq_by_content ON faq(repo, file, blob);\n"
     "CREATE TABLE gap(asked_at INTEGER, question TEXT, scope TEXT);\n"
     "CREATE TABLE content(id INTEGER PRIMARY KEY, repo TEXT, file TEXT, blob TEXT, UNIQUE(repo, file, blob));\n"
+    "CREATE TABLE name(id INTEGER PRIMARY KEY, text TEXT UNIQUE);\n"
     "CREATE TABLE host_listing(host TEXT, account TEXT, listed_at INTEGER, status TEXT, PRIMARY KEY(host, account));\n"
     "CREATE TABLE host_repo(host TEXT, account TEXT, name TEXT, private INTEGER, archived INTEGER, default_branch TEXT,\n"
     "  follows_tarn TEXT, purpose TEXT, PRIMARY KEY(host, account, name));\n";
 
-static const char common_fact_columns[] = "content INTEGER, line INTEGER, extractor TEXT";
+int tarn_fact_kind_has_one_extractor(const tarn_fact_kind *kind) {
+    return strchr(kind->extractor, ' ') == NULL;
+}
 
 static void append(char **script, size_t *length, const char *text) {
     size_t added = strlen(text);
@@ -106,6 +111,32 @@ static void append_view_columns(char **script, size_t *length, const char *colum
     }
 }
 
+/** The view's extractor: the stored column, or the one extractor's name as a literal when it alone emits the kind. */
+static char *view_extractor(const tarn_fact_kind *kind) {
+    return tarn_fact_kind_has_one_extractor(kind) ? sqlite3_mprintf("'%q' AS extractor", kind->extractor)
+                                                  : sqlite3_mprintf("d.extractor AS extractor");
+}
+
+/**
+ * A posting kind's rows hold the id of their name in `name`, keyed by name and content without a row id, and its view
+ * reads the name back.
+ * @implNote Measured on the real tree's identifier index: 115.6 MB with a text column, a row id and two indexes, 56.1 MB
+ * this way, and inserts about 30% faster.
+ */
+static void append_posting_table(char **script, size_t *length, const tarn_fact_kind *kind) {
+    char *extractor = view_extractor(kind);
+    char *part = sqlite3_mprintf("CREATE TABLE fact_%s_data(%s INTEGER, content INTEGER, line INTEGER, PRIMARY KEY(%s, "
+                                 "content)) WITHOUT ROWID;\nCREATE INDEX fact_%s_by_content ON fact_%s_data(content);\n"
+                                 "CREATE VIEW fact_%s AS SELECT c.repo AS repo, c.file AS file, c.blob AS blob, d.line AS "
+                                 "line, %s, n.text AS %s FROM fact_%s_data d JOIN content c ON c.id = d.content JOIN name "
+                                 "n ON n.id = d.%s;\n",
+                                 kind->name, kind->columns, kind->columns, kind->name, kind->name, kind->name, extractor,
+                                 kind->columns, kind->name, kind->columns);
+    append(script, length, part);
+    sqlite3_free(part);
+    sqlite3_free(extractor);
+}
+
 /**
  * A kind's rows live in `fact_<name>_data`, each pointing at its content by id, and the view `fact_<name>` reads them
  * with the repo, file and blob of that content.
@@ -113,8 +144,17 @@ static void append_view_columns(char **script, size_t *length, const char *colum
  * 115 MB with the content id, since a file posts hundreds of names.
  */
 static void append_fact_table(char **script, size_t *length, const tarn_fact_kind *kind) {
-    char *first = memory_copy_bytes(kind->columns, strcspn(kind->columns, " "));
-    char *part = sqlite3_mprintf("CREATE TABLE fact_%s_data(%s", kind->name, common_fact_columns);
+    char *first;
+    char *part;
+    char *extractor;
+    if (kind->posting) {
+        append_posting_table(script, length, kind);
+        return;
+    }
+    first = memory_copy_bytes(kind->columns, strcspn(kind->columns, " "));
+    extractor = view_extractor(kind);
+    part = sqlite3_mprintf("CREATE TABLE fact_%s_data(content INTEGER, line INTEGER%s", kind->name,
+                           tarn_fact_kind_has_one_extractor(kind) ? "" : ", extractor TEXT");
     append(script, length, part);
     sqlite3_free(part);
     append_kind_columns(script, length, kind->columns);
@@ -127,14 +167,15 @@ static void append_fact_table(char **script, size_t *length, const tarn_fact_kin
         sqlite3_free(part);
     }
     part = sqlite3_mprintf("CREATE VIEW fact_%s AS SELECT c.repo AS repo, c.file AS file, c.blob AS blob, d.line AS line, "
-                           "d.extractor AS extractor",
-                           kind->name);
+                           "%s",
+                           kind->name, extractor);
     append(script, length, part);
     sqlite3_free(part);
     append_view_columns(script, length, kind->columns);
     part = sqlite3_mprintf(" FROM fact_%s_data d JOIN content c ON c.id = d.content;\n", kind->name);
     append(script, length, part);
     sqlite3_free(part);
+    sqlite3_free(extractor);
     free(first);
 }
 

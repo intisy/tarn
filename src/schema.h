@@ -8,7 +8,12 @@ typedef struct {
     const char *kind;
     const char *extractor;
     const char *columns;
+    /** A kind of one column posted at most once per name and file, its names interned in `name`. */
+    int posting;
 } tarn_fact_kind;
+
+/** Whether one extractor alone emits the kind, so its rows store no extractor and its view names it. */
+int tarn_fact_kind_has_one_extractor(const tarn_fact_kind *kind);
 
 extern const tarn_fact_kind tarn_fact_kinds[];
 extern const size_t tarn_fact_kind_count;

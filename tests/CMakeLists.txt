@@ -461,7 +461,8 @@ endif()
 add_executable(kinds_test kinds_test.c test_assert.c)
 target_link_libraries(kinds_test PRIVATE tarn_objects)
 tarn_strict_warnings(kinds_test)
-foreach(case IN ITEMS unknown-kind-refused kind-refused-from-an-extractor-it-does-not-name unread-counted-per-source
+foreach(case IN ITEMS postings-interned-and-keyed-by-name implied-extractor-not-stored unknown-kind-refused
+        kind-refused-from-an-extractor-it-does-not-name unread-counted-per-source
         every-kind-has-its-extractor fact-tables-keyed-by-content)
     tarn_test_case(kinds ${case})
 endforeach()

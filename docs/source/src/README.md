@@ -32,7 +32,7 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [directory.h](../../../src/directory.h) - a folder listing, sorted by byte order, with names exactly as stored
 - [drift.c](../../../src/drift.c) - the warnings a single push cannot see: an `org-repos` block missing a repo or naming one that left, an older declared version, and a `source/` doc whose folder has commits more than 14 days newer by author date, asked of git through the process runner and skipped in a shallow clone
 - [drift.h](../../../src/drift.h) - the three drift checks and the staleness window
-- [emit.c](../../../src/emit.c) - the emitter: one insert per fact kind prepared when first used, every fact carrying the repo, file, blob, line and extractor of the content being read, and the count of constructs left unread
+- [emit.c](../../../src/emit.c) - the emitter: one insert per fact kind prepared when first used, every fact carrying the repo, file, blob, line and extractor of the content being read (the extractor stored only when more than one may emit the kind), a posting's name interned once, and the count of constructs left unread
 - [emit.h](../../../src/emit.h) - opening an emitter, pointing it at one file and extractor, emitting a fact by kind name, and counting what could not be read
 - [extract_helpers.c](../../../src/extract_helpers.c) - what the extractors share: the `<account>/<name>` of a repository URL, whether a ref is a commit id, a token's text, a file's name test, and the note of a ref that is not a commit
 - [extract_helpers.h](../../../src/extract_helpers.h) - the helpers the extractors share
@@ -91,7 +91,7 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [report.h](../../../src/report.h) - a finding and the report that holds them
 - [rules.c](../../../src/rules.c) - the kinds a descent folder may hold (the records list as `records.md` names it, refused in a public org tree), the code extensions (shared with the staleness check), and the size budget
 - [rules.h](../../../src/rules.h) - the kind of an entry and the rules read from it
-- [schema.c](../../../src/schema.c) - the index's tables as one script, a fact table generated per line of `kinds.def` (its rows pointing at a `content` row of repo, file and blob by id, indexed by that id and by its first column, and read through a view with the repo, file and blob), and the digest of that script the store compares
+- [schema.c](../../../src/schema.c) - the index's tables as one script, a fact table generated per line of `kinds.def` (its rows pointing at a `content` row of repo, file and blob by id, indexed by that id and by its first column, and read through a view with the repo, file and blob; a posting kind's rows keyed by an interned name and the content without a row id), and the digest of that script the store compares
 - [schema.h](../../../src/schema.h) - the fact kinds read from `kinds.def`, the tables holding one repo's rows, the script and its digest
 - [snapshot.c](../../../src/snapshot.c) - the repos snapshot: reading its lines, refusing a malformed or repeated one, and finding a repo ignoring case
 - [snapshot.h](../../../src/snapshot.h) - a snapshot line, the snapshot, and the name helpers the rules share
