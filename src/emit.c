@@ -9,10 +9,14 @@
 struct tarn_emit {
     tarn_store *store;
     sqlite3_stmt **statements;
+    sqlite3_stmt *add_content;
+    sqlite3_stmt *find_content;
     const char *repo;
     const char *file;
     const char *blob;
     const char *extractor;
+    /** The content row of the file being read, 0 until its first fact makes it. */
+    long long content;
     size_t unread;
 };
 
@@ -33,6 +37,8 @@ void tarn_emit_close(tarn_emit *emit) {
     for (index = 0; index < tarn_fact_kind_count; index++) {
         sqlite3_finalize(emit->statements[index]);
     }
+    sqlite3_finalize(emit->add_content);
+    sqlite3_finalize(emit->find_content);
     free(emit->statements);
     free(emit);
 }
@@ -42,7 +48,43 @@ void tarn_emit_begin(tarn_emit *emit, const char *repo, const char *file, const 
     emit->file = file;
     emit->blob = blob;
     emit->extractor = extractor;
+    emit->content = 0;
     emit->unread = 0;
+}
+
+static sqlite3_stmt *prepared(tarn_emit *emit, sqlite3_stmt **statement, const char *sql) {
+    if (*statement == NULL &&
+        sqlite3_prepare_v2(tarn_store_database(emit->store), sql, -1, statement, NULL) != SQLITE_OK) {
+        sqlite3_finalize(*statement);
+        *statement = NULL;
+    }
+    return *statement;
+}
+
+static void bind_source(sqlite3_stmt *statement, const tarn_emit *emit) {
+    sqlite3_bind_text(statement, 1, emit->repo, -1, SQLITE_STATIC);
+    sqlite3_bind_text(statement, 2, emit->file, -1, SQLITE_STATIC);
+    sqlite3_bind_text(statement, 3, emit->blob, -1, SQLITE_STATIC);
+}
+
+/** The id of the content row of the file being read, made when it does not exist yet; 0 when the store refused. */
+static long long content_id(tarn_emit *emit) {
+    sqlite3_stmt *add = prepared(emit, &emit->add_content,
+                                 "INSERT OR IGNORE INTO content(repo, file, blob) VALUES (?, ?, ?)");
+    sqlite3_stmt *find = prepared(emit, &emit->find_content,
+                                  "SELECT id FROM content WHERE repo = ? AND file = ? AND blob = ?");
+    if (emit->content != 0 || add == NULL || find == NULL) {
+        return emit->content;
+    }
+    bind_source(add, emit);
+    sqlite3_step(add);
+    sqlite3_reset(add);
+    bind_source(find, emit);
+    if (sqlite3_step(find) == SQLITE_ROW) {
+        emit->content = sqlite3_column_int64(find, 0);
+    }
+    sqlite3_reset(find);
+    return emit->content;
 }
 
 static size_t word_count(const char *columns) {
@@ -78,7 +120,7 @@ static sqlite3_stmt *prepare_insert(tarn_store *store, const tarn_fact_kind *kin
             names[index] = ',';
         }
     }
-    sql = sqlite3_mprintf("INSERT INTO \"fact_%w\"(repo, file, blob, line, extractor%s%s) VALUES (?, ?, ?, ?, ?%s)",
+    sql = sqlite3_mprintf("INSERT INTO \"fact_%w_data\"(content, line, extractor%s%s) VALUES (?, ?, ?%s)",
                           kind->name, columns > 0 ? ", " : "", names, placeholders);
     if (sqlite3_prepare_v2(tarn_store_database(store), sql, -1, &statement, NULL) != SQLITE_OK) {
         statement = NULL;
@@ -125,17 +167,15 @@ int tarn_emit_fact(tarn_emit *emit, const char *kind, size_t line, const char *c
         emit->statements[found] = prepare_insert(emit->store, &tarn_fact_kinds[found]);
     }
     statement = emit->statements[found];
-    if (statement == NULL) {
+    if (statement == NULL || content_id(emit) == 0) {
         return -1;
     }
     columns = word_count(tarn_fact_kinds[found].columns);
-    sqlite3_bind_text(statement, 1, emit->repo, -1, SQLITE_STATIC);
-    sqlite3_bind_text(statement, 2, emit->file, -1, SQLITE_STATIC);
-    sqlite3_bind_text(statement, 3, emit->blob, -1, SQLITE_STATIC);
-    sqlite3_bind_int64(statement, 4, (long long)line);
-    sqlite3_bind_text(statement, 5, emit->extractor, -1, SQLITE_STATIC);
+    sqlite3_bind_int64(statement, 1, emit->content);
+    sqlite3_bind_int64(statement, 2, (long long)line);
+    sqlite3_bind_text(statement, 3, emit->extractor, -1, SQLITE_STATIC);
     for (index = 0; index < columns; index++) {
-        sqlite3_bind_text(statement, (int)index + 6, values[index], -1, SQLITE_TRANSIENT);
+        sqlite3_bind_text(statement, (int)index + 4, values[index], -1, SQLITE_TRANSIENT);
     }
     done = sqlite3_step(statement) == SQLITE_DONE;
     sqlite3_reset(statement);

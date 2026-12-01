@@ -157,6 +157,7 @@ tarn_expect_answer(ask-tasks-naming-a-repo 0 . ask "which tasks name the engine"
 tarn_expect_answer(ask-files-written-reads-cmake 0 . ask "which files are we writing to" --all)
 tarn_expect_answer(ask-who-calls-a-workflow 0 . ask "who calls merge.yml" --all)
 tarn_expect_answer(ask-who-uses-a-symbol 0 . ask "who uses engine_run" --all)
+tarn_expect_answer(ask-who-uses-a-part-of-a-name 0 . ask "who uses the run function" --all)
 tarn_expect_answer(ask-json 0 . ask "how does the host drain the event queue" --all --json)
 tarn_expect_answer(query-unknown-subject 0 . query "? names acme/engine" --all)
 tarn_expect_answer(query-chain 0 . query "acme contains* ?" --all)
@@ -503,7 +504,7 @@ foreach(case IN ITEMS workflow-uses-with-ref-and-inputs workflow-env-keys cmake-
         cmake-fetchcontent-with-commit submodule-with-its-gitlink-commit moved-gitlink-rereads-the-pin
         cmake-file-writes-exact-and-computed package-json-git-dependencies vendored-files-not-extracted
         crlf-bom-and-non-ascii-extract-as-plain unread-constructs-counted identifiers-skip-comments-and-strings
-        identifiers-posted-once-per-file vendored-code-never-posted)
+        identifiers-posted-once-per-file vendored-code-never-posted changed-file-forgets-its-old-facts)
     tarn_test_case(extract ${case})
     set_tests_properties(extract/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()

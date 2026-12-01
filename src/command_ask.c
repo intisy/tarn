@@ -392,8 +392,8 @@ static char *symbol_asked(const char *question, const ask_reading *reading) {
 }
 
 /**
- * Every file in scope posting the symbol, or a name in its module (`<symbol>_...`), once per file with the line it
- * first appears on and the names it posts.
+ * Every file in scope posting the symbol as a name or as an underscore-separated part of one (`runtime_processes_run`
+ * for `processes`), once per file with the line it first appears on and the names it posts.
  */
 static int answer_references(read_context *context, const char *question, const ask_reading *reading) {
     char *symbol = symbol_asked(question, reading);
@@ -406,20 +406,16 @@ static int answer_references(read_context *context, const char *question, const 
     }
     query = read_prepare(context, "SELECT f.repo, f.file, min(f.line), group_concat(DISTINCT f.identifier) FROM "
                                   "fact_references f JOIN scope_file s ON s.repo = f.repo AND s.file = f.file AND s.blob = "
-                                  "f.blob WHERE f.identifier = ?1 OR f.identifier GLOB ?2 GROUP BY f.repo, f.file ORDER BY "
-                                  "f.repo, f.file");
-    {
-        char *module = sqlite3_mprintf("%s_*", symbol);
-        sqlite3_bind_text(query, 1, symbol, -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(query, 2, module, -1, SQLITE_TRANSIENT);
-        sqlite3_free(module);
-    }
+                                  "f.blob WHERE f.identifier = ?1 OR f.identifier GLOB ?1 || '_*' OR f.identifier GLOB '*_' "
+                                  "|| ?1 OR f.identifier GLOB '*_' || ?1 || '_*' GROUP BY f.repo, f.file ORDER BY f.repo, "
+                                  "f.file");
+    sqlite3_bind_text(query, 1, symbol, -1, SQLITE_TRANSIENT);
     while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
         file_count++;
     }
     item = answer_add_item(&context->answer, "shape", 0);
-    note = sqlite3_mprintf("%lld %s reference %s or a name in its module", file_count, file_count == 1 ? "file" : "files",
-                           symbol);
+    note = sqlite3_mprintf("%lld %s name %s or a name holding it as a part", file_count,
+                           file_count == 1 ? "file" : "files", symbol);
     answer_add_text(item, "name", reading->shape->name, ANSWER_SHOW_VALUE);
     answer_add_text(item, "note", note, ANSWER_SHOW_VALUE);
     sqlite3_free(note);
