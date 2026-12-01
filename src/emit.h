@@ -18,7 +18,8 @@ void tarn_emit_begin(tarn_emit *emit, const char *repo, const char *file, const 
 
 /**
  * One fact of kind at line, values holding the kind's own columns in the order `kinds.def` names them, NULL for one
- * without a value. Returns 0, or -1 for a kind that does not exist or a write the store refused.
+ * without a value. Returns 0, or -1 for a kind that does not exist, a kind whose `kinds.def` line does not name the
+ * extractor emitting it, or a write the store refused.
  */
 int tarn_emit_fact(tarn_emit *emit, const char *kind, size_t line, const char *const *values);
 

@@ -1,0 +1,386 @@
+#include "directory.h"
+#include "indexer.h"
+#include "layout.h"
+#include "memory.h"
+#include "path.h"
+#include "store.h"
+#include "test_assert.h"
+#include "test_git.h"
+
+#include <stdlib.h>
+
+#define CORE_COMMIT "0123456789abcdef0123456789abcdef01234567"
+
+/** Repos under one org, each without a remote and read at its local `main`; files are given as path, content. */
+typedef struct {
+    char *root;
+    char *work;
+    tarn_store *store;
+} extract_fixture;
+
+static void open_fixture(const char *work_folder, extract_fixture *made) {
+    char *store_path = path_join(work_folder, "cache/index.sqlite");
+    made->root = path_join(work_folder, "root");
+    made->work = path_join(work_folder, "work");
+    directory_make_all(made->work);
+    EXPECT_TRUE(tarn_store_open(store_path, &made->store) == 0);
+    free(store_path);
+}
+
+/** Writes the files of one repo and commits them, with a submodule entry at gitlink_path when it is not NULL. */
+static void add_repo(extract_fixture *made, const char *name, const char *const *files, const char *gitlink_path) {
+    char *repo = path_join(made->root, name);
+    size_t index;
+    directory_make_all(repo);
+    free(git_in(repo, "init", "-q", "-b", "main", NULL));
+    run_git(repo, "config", "core.autocrlf", "false", NULL);
+    for (index = 0; files[index] != NULL; index += 2) {
+        write_file(repo, files[index], files[index + 1]);
+    }
+    run_git(repo, "add", "-A", NULL, NULL);
+    if (gitlink_path != NULL) {
+        char *cacheinfo = memory_allocate(strlen(gitlink_path) + 64);
+        strcpy(cacheinfo, "160000," CORE_COMMIT ",");
+        strcat(cacheinfo, gitlink_path);
+        run_git(repo, "update-index", "--add", "--cacheinfo", cacheinfo);
+        free(cacheinfo);
+    }
+    run_git(repo, "commit", "-q", "-m", "the fixture");
+    free(repo);
+}
+
+static tarn_index_summary index_fixture(extract_fixture *made) {
+    tarn_layout layout;
+    tarn_index_options options;
+    tarn_index_summary summary;
+    options.fetch = 0;
+    options.branches = TARN_BRANCHES_REMOTE;
+    options.work_folder = made->work;
+    memset(&summary, 0, sizeof summary);
+    EXPECT_TRUE(tarn_layout_read(made->root, &layout) == 0);
+    EXPECT_TRUE(tarn_index_root(made->store, &layout, &options, &summary) == 0);
+    tarn_layout_free(&layout);
+    return summary;
+}
+
+static void free_fixture(extract_fixture *made) {
+    tarn_store_close(made->store);
+    free(made->root);
+    free(made->work);
+}
+
+static char *answer(tarn_store *store, const char *sql) {
+    sqlite3_stmt *query = NULL;
+    char *text = NULL;
+    if (sqlite3_prepare_v2(tarn_store_database(store), sql, -1, &query, NULL) == SQLITE_OK &&
+        sqlite3_step(query) == SQLITE_ROW && sqlite3_column_text(query, 0) != NULL) {
+        text = memory_copy_string((const char *)sqlite3_column_text(query, 0));
+    }
+    if (query == NULL) {
+        fprintf(stderr, "%s: %s\n", sql, sqlite3_errmsg(tarn_store_database(store)));
+    }
+    sqlite3_finalize(query);
+    return text != NULL ? text : memory_copy_string("(none)");
+}
+
+static void expect_answer(tarn_store *store, const char *sql, const char *expected) {
+    char *actual = answer(store, sql);
+    EXPECT_TEXT(actual, expected);
+    free(actual);
+}
+
+static const char calls_sql[] = "SELECT group_concat(workflow || '@' || coalesce(ref, '') || ' [' || coalesce(inputs, '') "
+                                "|| '] ' || file || ':' || line, '; ') FROM (SELECT * FROM fact_calls_workflow ORDER BY "
+                                "file, line)";
+static const char env_sql[] = "SELECT group_concat(variable || ':' || line, ' ') FROM (SELECT * FROM fact_reads_env "
+                              "ORDER BY line)";
+static const char pins_sql[] = "SELECT group_concat(target || ' ' || coalesce(pinned, '-') || ' ' || path || ' (' || "
+                               "coalesce(note, '') || ') ' || extractor || ' ' || file || ':' || line, '; ') FROM (SELECT * "
+                               "FROM fact_pins ORDER BY file, line)";
+static const char writes_sql[] = "SELECT group_concat(target || ' ' || resolution || ':' || line, '; ') FROM (SELECT * "
+                                 "FROM fact_writes_file ORDER BY line)";
+static const char reads_sql[] = "SELECT group_concat(target || ' ' || resolution || ':' || line, '; ') FROM (SELECT * "
+                                "FROM fact_reads_file ORDER BY line)";
+
+static const char workflow[] =
+    "name: ci\n"
+    "on: push\n"
+    "env:\n"
+    "  TOP_LEVEL: one\n"
+    "jobs:\n"
+    "  merge:\n"
+    "    uses: intisy/workflows/.github/workflows/merge.yml@main # promote\n"
+    "    with:\n"
+    "      default_branch: main\n"
+    "      development_branch: \"development\"\n"
+    "    secrets: inherit\n"
+    "  local:\n"
+    "    uses: ./.github/workflows/build.yml\n"
+    "  test:\n"
+    "    runs-on: ubuntu-latest\n"
+    "    env:\n"
+    "      JOB_LEVEL: two\n"
+    "    steps:\n"
+    "      - uses: actions/checkout@v4\n"
+    "      - name: run\n"
+    "        env:\n"
+    "          STEP_LEVEL: ${{ secrets.TOKEN }}\n"
+    "        run: |\n"
+    "          echo uses: not/a/.github/workflows/call.yml@main\n"
+    "          echo env: NOT_A_KEY\n";
+
+static void workflow_uses_with_ref_and_inputs(const char *work_folder) {
+    static const char *const files[] = {".github/workflows/ci.yml", workflow, NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, calls_sql,
+                  "intisy/workflows/.github/workflows/merge.yml@main [default_branch=main, development_branch=development] "
+                  ".github/workflows/ci.yml:7; .github/workflows/build.yml@ [] .github/workflows/ci.yml:13");
+    free_fixture(&made);
+}
+
+static void workflow_env_keys(const char *work_folder) {
+    static const char *const files[] = {".github/workflows/ci.yml", workflow, NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, env_sql, "TOP_LEVEL:4 JOB_LEVEL:17 STEP_LEVEL:22");
+    free_fixture(&made);
+}
+
+static void cmake_sibling_is_a_pin_without_commit(const char *work_folder) {
+    static const char *const files[] = {
+        "CMakeLists.txt",
+        "cmake_minimum_required(VERSION 3.15)\n"
+        "project(app C)\n"
+        "add_subdirectory(${CMAKE_SOURCE_DIR}/siblings/core)\n"
+        "add_subdirectory(tests)\n"
+        "# add_subdirectory(../commented/out)\n"
+        "message(\"add_subdirectory(../in/a/string)\")\n"
+        "add_subdirectory(\n"
+        "    ../beside/lib\n"
+        "    lib-build)\n",
+        "tests/CMakeLists.txt", "add_executable(t t.c)\n", NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, pins_sql,
+                  "core - ${CMAKE_SOURCE_DIR}/siblings/core (commit in a file tarn does not read) cmake CMakeLists.txt:3; "
+                  "lib - ../beside/lib (commit in a file tarn does not read) cmake CMakeLists.txt:7");
+    free_fixture(&made);
+}
+
+static void cmake_fetchcontent_with_commit(const char *work_folder) {
+    static const char *const files[] = {
+        "CMakeLists.txt",
+        "include(FetchContent)\n"
+        "FetchContent_Declare(\n"
+        "  weivel_core\n"
+        "  GIT_REPOSITORY https://github.com/weivel/core.git\n"
+        "  GIT_TAG " CORE_COMMIT "\n"
+        ")\n"
+        "FetchContent_Declare(other GIT_REPOSITORY \"https://github.com/acme/other\" GIT_TAG main)\n",
+        NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, pins_sql,
+                  "weivel/core " CORE_COMMIT " weivel_core () cmake CMakeLists.txt:2; "
+                  "acme/other - other (ref main, not a commit) cmake CMakeLists.txt:7");
+    free_fixture(&made);
+}
+
+static void submodule_with_its_gitlink_commit(const char *work_folder) {
+    static const char *const files[] = {
+        ".gitmodules", "[submodule \"core\"]\n\tpath = siblings/core\n\turl = https://github.com/weivel/core.git\n", NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, "siblings/core");
+    index_fixture(&made);
+    expect_answer(made.store, pins_sql,
+                  "weivel/core " CORE_COMMIT " siblings/core () submodules .gitmodules:1");
+    free_fixture(&made);
+}
+
+static void moved_gitlink_rereads_the_pin(const char *work_folder) {
+    static const char *const files[] = {
+        ".gitmodules", "[submodule \"core\"]\n\tpath = siblings/core\n\turl = https://github.com/weivel/core.git\n", NULL};
+    extract_fixture made;
+    char *repo;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, "siblings/core");
+    index_fixture(&made);
+    repo = path_join(made.root, "org/app");
+    run_git(repo, "update-index", "--cacheinfo", "160000,fedcba9876543210fedcba9876543210fedcba98,siblings/core", NULL);
+    run_git(repo, "commit", "-q", "-m", "bump core");
+    index_fixture(&made);
+    expect_answer(made.store, "SELECT group_concat(pinned) FROM fact_pins",
+                  "fedcba9876543210fedcba9876543210fedcba98");
+    free(repo);
+    free_fixture(&made);
+}
+
+static void cmake_file_writes_exact_and_computed(const char *work_folder) {
+    static const char *const files[] = {
+        "CMakeLists.txt",
+        "file(WRITE \"out/version.txt\" \"1\")\n"
+        "file(APPEND ${CMAKE_BINARY_DIR}/generated/log.txt \"line\")\n"
+        "file(READ VERSION version_text)\n"
+        "configure_file(config.h.in ${CMAKE_BINARY_DIR}/config.h)\n"
+        "file(WRITE [[bracketed/path.txt]] \"x\")\n"
+        "file(GLOB sources *.c)\n",
+        NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, writes_sql,
+                  "out/version.txt exact:1; ${CMAKE_BINARY_DIR}/generated/log.txt computed:2; "
+                  "${CMAKE_BINARY_DIR}/config.h computed:4; bracketed/path.txt exact:5");
+    expect_answer(made.store, reads_sql, "VERSION exact:3; config.h.in exact:4");
+    free_fixture(&made);
+}
+
+static void package_json_git_dependencies(const char *work_folder) {
+    static const char *const files[] = {
+        "package.json",
+        "{\n"
+        "  \"name\": \"app\",\n"
+        "  \"description\": \"github:not/a#dependency\",\n"
+        "  \"dependencies\": {\n"
+        "    \"lib\": \"github:acme/lib#" CORE_COMMIT "\",\n"
+        "    \"left-pad\": \"^1.0.0\"\n"
+        "  },\n"
+        "  \"devDependencies\": {\"tool\": \"git+https://github.com/acme/tool.git#main\"}\n"
+        "}\n",
+        NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, pins_sql,
+                  "acme/lib " CORE_COMMIT " lib () package_pins package.json:5; "
+                  "acme/tool - tool (ref main, not a commit) package_pins package.json:8");
+    free_fixture(&made);
+}
+
+/** A file in a repo's `vendor/` folder is never extracted, whatever its kind. */
+static void vendored_files_not_extracted(const char *work_folder) {
+    static const char *const files[] = {"vendor/lib/CMakeLists.txt", "file(WRITE out.txt \"x\")\n",
+                                        "vendor/lib/.github/workflows/ci.yml", workflow, NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, "SELECT (SELECT count(*) FROM fact_writes_file) + (SELECT count(*) FROM "
+                              "fact_calls_workflow) + (SELECT count(*) FROM file WHERE path LIKE 'vendor/%')",
+                  "0");
+    free_fixture(&made);
+}
+
+static char *to_crlf_with_bom(const char *text) {
+    char *converted = memory_allocate(2 * strlen(text) + 4);
+    char *at = converted;
+    memcpy(at, "\xef\xbb\xbf", 3);
+    at += 3;
+    for (; *text != '\0'; text++) {
+        if (*text == '\n') {
+            *at++ = '\r';
+        }
+        *at++ = *text;
+    }
+    *at = '\0';
+    return converted;
+}
+
+static const char cmake_text[] = "add_subdirectory(${CMAKE_SOURCE_DIR}/siblings/core)\n"
+                                 "file(WRITE \"out/version.txt\" \"1\")\n"
+                                 "FetchContent_Declare(core GIT_REPOSITORY https://github.com/weivel/core.git\n"
+                                 "  GIT_TAG " CORE_COMMIT ")\n";
+
+/** Review Focus 5: CRLF, a BOM and a non-ASCII path index the same as LF and ASCII, in a workflow and a CMake file. */
+static void crlf_bom_and_non_ascii_extract_as_plain(const char *work_folder) {
+    char *crlf_workflow = to_crlf_with_bom(workflow);
+    char *crlf_cmake = to_crlf_with_bom(cmake_text);
+    const char *plain_files[] = {".github/workflows/ci.yml", workflow, "build/CMakeLists.txt", cmake_text, NULL};
+    const char *odd_files[] = {".github/workflows/\xc3\xbc" "ber.yml", crlf_workflow,
+                               "b\xc3\xa4u/CMakeLists.txt", crlf_cmake, NULL};
+    static const char facts_sql[] =
+        "SELECT group_concat(row, '; ') FROM (SELECT kind || ' ' || detail || ':' || line AS row FROM ("
+        "SELECT repo, 'calls' AS kind, workflow || '@' || coalesce(ref, '') || ' ' || coalesce(inputs, '') AS detail, "
+        "line FROM fact_calls_workflow UNION ALL SELECT repo, 'env', variable, line FROM fact_reads_env UNION ALL "
+        "SELECT repo, 'pins', target || ' ' || coalesce(pinned, '-'), line FROM fact_pins UNION ALL SELECT repo, "
+        "'writes', target || ' ' || resolution, line FROM fact_writes_file) WHERE repo = '%s' ORDER BY kind, line, "
+        "detail)";
+    char sql[2048];
+    char *plain;
+    char *odd;
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/plain", plain_files, NULL);
+    add_repo(&made, "org/odd", odd_files, NULL);
+    index_fixture(&made);
+    snprintf(sql, sizeof sql, facts_sql, "org/plain");
+    plain = answer(made.store, sql);
+    snprintf(sql, sizeof sql, facts_sql, "org/odd");
+    odd = answer(made.store, sql);
+    EXPECT_TRUE(strcmp(plain, "(none)") != 0);
+    EXPECT_TEXT(odd, plain);
+    expect_answer(made.store, "SELECT count(*) FROM fact_calls_workflow WHERE file = '.github/workflows/\xc3\xbc" "ber.yml'",
+                  "2");
+    free(plain);
+    free(odd);
+    free(crlf_workflow);
+    free(crlf_cmake);
+    free_fixture(&made);
+}
+
+static void unread_constructs_counted(const char *work_folder) {
+    static const char *const files[] = {
+        ".github/workflows/ci.yml",
+        "jobs:\n"
+        "  dynamic:\n"
+        "    uses: ${{ inputs.workflow }}\n"
+        "  flow:\n"
+        "    uses: acme/workflows/.github/workflows/x.yml@v1\n"
+        "    with: { a: b }\n",
+        NULL};
+    extract_fixture made;
+    tarn_index_summary summary;
+    size_t index;
+    size_t unread = 0;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    summary = index_fixture(&made);
+    for (index = 0; index < tarn_extractor_count; index++) {
+        if (strcmp(tarn_extractors[index]->name, "workflow") == 0) {
+            unread = summary.unread[index];
+        }
+    }
+    EXPECT_TRUE(unread == 2);
+    expect_answer(made.store, calls_sql, "acme/workflows/.github/workflows/x.yml@v1 [] .github/workflows/ci.yml:5");
+    free_fixture(&made);
+}
+
+static const test_case cases[] = {
+    {"workflow-uses-with-ref-and-inputs", workflow_uses_with_ref_and_inputs},
+    {"workflow-env-keys", workflow_env_keys},
+    {"cmake-sibling-is-a-pin-without-commit", cmake_sibling_is_a_pin_without_commit},
+    {"cmake-fetchcontent-with-commit", cmake_fetchcontent_with_commit},
+    {"submodule-with-its-gitlink-commit", submodule_with_its_gitlink_commit},
+    {"moved-gitlink-rereads-the-pin", moved_gitlink_rereads_the_pin},
+    {"cmake-file-writes-exact-and-computed", cmake_file_writes_exact_and_computed},
+    {"package-json-git-dependencies", package_json_git_dependencies},
+    {"vendored-files-not-extracted", vendored_files_not_extracted},
+    {"crlf-bom-and-non-ascii-extract-as-plain", crlf_bom_and_non_ascii_extract_as_plain},
+    {"unread-constructs-counted", unread_constructs_counted},
+};
+
+int main(int argument_count, char **arguments) {
+    return test_run_named(cases, sizeof cases / sizeof cases[0], argument_count, arguments);
+}

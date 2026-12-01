@@ -50,7 +50,9 @@ make_repo("${ROOT}/acme/engine" https://github.com/acme/engine.git
     docs/queue.md "# Event queue\n\nThe host drains the event queue on its own thread.\n"
     docs/source/README.md "The engine root.\n"
     docs/source/src/README.md "The engine sources, one file per part.\n"
-    notes/scratch.md "# Scratch\n\nAn event noted in passing.\n")
+    notes/scratch.md "# Scratch\n\nAn event noted in passing.\n"
+    .github/workflows/ci.yml "jobs:\n  merge:\n    uses: acme/workflows/.github/workflows/merge.yml@main\n"
+    CMakeLists.txt "file(WRITE \${CMAKE_BINARY_DIR}/version.h \"1\")\n")
 
 make_repo("${ROOT}/acme/shared/lib" https://github.com/acme/lib.git
     docs/README.md "Shared helpers for the engine.\n")

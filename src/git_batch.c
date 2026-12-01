@@ -7,24 +7,28 @@
 #include <stdlib.h>
 #include <string.h>
 
-static void tree_push(git_tree *tree, const char *path, const char *blob) {
+static void tree_push(git_tree *tree, const char *path, const char *object, int gitlink) {
     git_tree_entry *entry;
     tree->items = memory_resize(tree->items, (tree->count + 1) * sizeof *tree->items);
     entry = &tree->items[tree->count++];
     entry->path = memory_copy_string(path);
-    memcpy(entry->blob, blob, GIT_COMMIT_LENGTH);
-    entry->blob[GIT_COMMIT_LENGTH] = '\0';
+    memcpy(entry->object, object, GIT_COMMIT_LENGTH);
+    entry->object[GIT_COMMIT_LENGTH] = '\0';
+    memcpy(entry->blob, entry->object, GIT_COMMIT_LENGTH + 1);
+    entry->gitlink = gitlink;
 }
 
-/** One `<mode> blob <id>\t<path>` record; a submodule's `commit` record and anything else is skipped. */
+/** One `<mode> blob <id>\t<path>` or `<mode> commit <id>\t<path>` record; anything else is skipped. */
 static void read_tree_record(git_tree *tree, const char *record) {
     const char *type = strchr(record, ' ');
     const char *tab = strchr(record, '\t');
-    if (type == NULL || tab == NULL || strncmp(type + 1, "blob ", 5) != 0 ||
-        (size_t)(tab - (type + 6)) != GIT_COMMIT_LENGTH) {
+    int blob = type != NULL && strncmp(type + 1, "blob ", 5) == 0;
+    int commit = type != NULL && strncmp(type + 1, "commit ", 7) == 0;
+    const char *object = type == NULL ? NULL : type + (blob ? 6 : 8);
+    if (tab == NULL || !(blob || commit) || tab < object || (size_t)(tab - object) != GIT_COMMIT_LENGTH) {
         return;
     }
-    tree_push(tree, tab + 1, type + 6);
+    tree_push(tree, tab + 1, object, commit);
 }
 
 int git_tree_read(const char *checkout, const char *commit, git_tree *tree) {

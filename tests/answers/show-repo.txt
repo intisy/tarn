@@ -6,5 +6,9 @@ repo  acme/engine  org acme  follows tarn 1  main at <commit> (local branch)
   doc  acme/engine/docs/queue.md  Event queue
   doc  acme/engine/docs/source/README.md  docs/source/README.md
   doc  acme/engine/docs/source/src/README.md  docs/source/src/README.md
-  facts  no fact kind is built yet
+  facts  calls-workflow  1
+  facts  reads-env  0
+  facts  pins  0
+  facts  writes-file  1
+  facts  reads-file  0
   task  AC-1  open  Make the engine fast  acme/docs/TASKS.md:5
