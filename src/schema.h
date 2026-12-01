@@ -37,7 +37,7 @@ char *tarn_schema_script(void);
  * extractor or to the written layer that alters what an unchanged file yields raises this by one, or an index keeps
  * the old rows for every file that did not change.
  */
-#define TARN_READERS 2
+#define TARN_READERS 3
 
 /**
  * A digest of the schema script and TARN_READERS, stored in `meta` and compared on open, so any change to a table, the

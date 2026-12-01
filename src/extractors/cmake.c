@@ -653,6 +653,44 @@ static void emit_file(const cmake_file *file, size_t at, const char *kind, const
     string_list_free(&values);
 }
 
+/** `file(CONFIGURE OUTPUT <file> CONTENT ...)` writes its output. */
+static void read_file_configure(const cmake_file *file, size_t at, tarn_emit *emit) {
+    const char *output = keyword_value(&file->commands[at], "OUTPUT");
+    if (output == NULL) {
+        tarn_emit_unread(emit);
+        return;
+    }
+    emit_file(file, at, "writes-file", output, emit);
+}
+
+/** `file(COPY|INSTALL <sources>... DESTINATION <folder> ...)` reads each source and writes into the folder. */
+static void read_file_copy(const cmake_file *file, size_t at, tarn_emit *emit) {
+    const cmake_command *command = &file->commands[at];
+    const char *destination = keyword_value(command, "DESTINATION");
+    size_t index;
+    if (destination == NULL) {
+        tarn_emit_unread(emit);
+        return;
+    }
+    for (index = 1; index < command->arguments.count && strcmp(command->arguments.items[index], "DESTINATION") != 0;
+         index++) {
+        emit_file(file, at, "reads-file", command->arguments.items[index], emit);
+    }
+    emit_file(file, at, "writes-file", destination, emit);
+}
+
+/** `file(COPY_FILE <source> <destination> ...)` reads the one and writes the other. */
+static void read_file_copy_file(const cmake_file *file, size_t at, tarn_emit *emit) {
+    const char *source = argument(&file->commands[at], 1);
+    const char *destination = argument(&file->commands[at], 2);
+    if (source == NULL || destination == NULL) {
+        tarn_emit_unread(emit);
+        return;
+    }
+    emit_file(file, at, "reads-file", source, emit);
+    emit_file(file, at, "writes-file", destination, emit);
+}
+
 static void read_file_command(const cmake_file *file, size_t at, tarn_emit *emit) {
     const cmake_command *command = &file->commands[at];
     const char *mode = argument(command, 0);
@@ -664,6 +702,12 @@ static void read_file_command(const cmake_file *file, size_t at, tarn_emit *emit
         emit_file(file, at, "writes-file", target, emit);
     } else if (strcmp(mode, "READ") == 0 || strcmp(mode, "STRINGS") == 0) {
         emit_file(file, at, "reads-file", target, emit);
+    } else if (strcmp(mode, "CONFIGURE") == 0) {
+        read_file_configure(file, at, emit);
+    } else if (strcmp(mode, "COPY") == 0 || strcmp(mode, "INSTALL") == 0) {
+        read_file_copy(file, at, emit);
+    } else if (strcmp(mode, "COPY_FILE") == 0) {
+        read_file_copy_file(file, at, emit);
     }
 }
 

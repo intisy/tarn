@@ -337,6 +337,28 @@ static void moved_gitlink_rereads_the_pin(const char *work_folder) {
     free_fixture(&made);
 }
 
+/** `file(CONFIGURE)`, `file(COPY)`, `file(INSTALL)` and `file(COPY_FILE)` write, and the copies read their sources. */
+static void cmake_configure_and_copy_write(const char *work_folder) {
+    static const char *const files[] = {
+        "CMakeLists.txt",
+        "file(CONFIGURE OUTPUT generated/header.h CONTENT \"#define X 1\" @ONLY)\n"
+        "file(COPY assets/a.png assets/b.png DESTINATION bundle FILE_PERMISSIONS OWNER_READ)\n"
+        "file(INSTALL tool.sh DESTINATION ${CMAKE_INSTALL_PREFIX}/bin)\n"
+        "file(COPY_FILE template.json out/config.json ONLY_IF_DIFFERENT)\n"
+        "file(CONFIGURE CONTENT \"no output\")\n",
+        NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, writes_sql,
+                  "generated/header.h exact:1; bundle exact:2; ${CMAKE_INSTALL_PREFIX}/bin computed:3; "
+                  "out/config.json exact:4");
+    expect_answer(made.store, reads_sql,
+                  "assets/a.png exact:2; assets/b.png exact:2; tool.sh exact:3; template.json exact:4");
+    free_fixture(&made);
+}
+
 static void cmake_file_writes_exact_and_computed(const char *work_folder) {
     static const char *const files[] = {
         "CMakeLists.txt",
@@ -758,6 +780,11 @@ static void workflow_secrets_and_with_names(const char *work_folder) {
     add_repo(&made, "org/app", files, NULL);
     index_fixture(&made);
     expect_answer(made.store, env_sql, "CLOUDFLARE_API_TOKEN:10 CLOUDFLARE_ACCOUNT_ID:11 NPM_TOKEN:19");
+    expect_answer(made.store,
+                  "SELECT group_concat(variable || ' to ' || coalesce(passed_to, '-'), '; ') FROM (SELECT * FROM "
+                  "fact_reads_env ORDER BY line)",
+                  "CLOUDFLARE_API_TOKEN to acme/workflows/.github/workflows/deploy.yml@main; CLOUDFLARE_ACCOUNT_ID to "
+                  "acme/workflows/.github/workflows/deploy.yml@main; NPM_TOKEN to actions/setup-node@v4");
     free_fixture(&made);
 }
 
@@ -811,6 +838,7 @@ static void every_code_extension_extracted_or_listed(const char *work_folder) {
 }
 
 static const test_case cases[] = {
+    {"cmake-configure-and-copy-write", cmake_configure_and_copy_write},
     {"every-code-extension-extracted-or-listed", every_code_extension_extracted_or_listed},
     {"workflow-uses-with-ref-and-inputs", workflow_uses_with_ref_and_inputs},
     {"workflow-env-keys", workflow_env_keys},

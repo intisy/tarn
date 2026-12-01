@@ -260,18 +260,21 @@ static int is_name_character(char character) {
            (character >= '0' && character <= '9') || character == '_' || character == '-';
 }
 
-static void emit_variable(const char *name, size_t line, string_list *emitted, tarn_emit *emit) {
-    const char *values[1];
+static void emit_variable(const char *name, const char *passed_to, size_t line, string_list *emitted,
+                          tarn_emit *emit) {
+    const char *values[2];
     if (string_list_contains(emitted, name)) {
         return;
     }
     string_list_push(emitted, name);
     values[0] = name;
+    values[1] = passed_to;
     tarn_emit_fact(emit, "reads-env", line, values);
 }
 
 /** Each `secrets.<name>` and `vars.<name>` inside a `${{ ... }}` expression of a value, as the name alone. */
-static void emit_expression_names(const char *value, size_t line, string_list *emitted, tarn_emit *emit) {
+static void emit_expression_names(const char *value, const char *passed_to, size_t line, string_list *emitted,
+                                  tarn_emit *emit) {
     static const char *const contexts[] = {"secrets.", "vars."};
     const char *open = strstr(value, "${{");
     while (open != NULL) {
@@ -291,7 +294,7 @@ static void emit_expression_names(const char *value, size_t line, string_list *e
                     }
                     if (name_length > 0) {
                         char *copy = memory_copy_bytes(name, name_length);
-                        emit_variable(copy, line, emitted, emit);
+                        emit_variable(copy, passed_to, line, emitted, emit);
                         free(copy);
                     }
                 }
@@ -303,11 +306,30 @@ static void emit_expression_names(const char *value, size_t line, string_list *e
 
 /**
  * A mapping that hands values on, `env:`, `with:` or a reusable call's `secrets:`: each `${{ secrets.X }}` or
- * `${{ vars.X }}` in its values is read as X, and an `env:` key is a variable too. A `secrets: inherit` names nothing;
+ * `${{ vars.X }}` in its values is read as X, and an `env:` key is a variable too; each is recorded with the workflow
+ * or action the same job or step `uses:`, which the values are passed to. A `secrets: inherit` names nothing;
  * an inline `env:` mapping is counted as unread.
  */
+/**
+ * The `uses:` beside a mapping, in the same job or step, as written without a leading `./`: the reusable workflow or
+ * the action its values are passed to, or NULL.
+ */
+static const char *uses_beside(const yaml_entries *entries, size_t map) {
+    const yaml_entry *mapping = &entries->items[map];
+    size_t index;
+    for (index = 0; index < entries->count; index++) {
+        const yaml_entry *entry = &entries->items[index];
+        if (index != map && entry->parent == mapping->parent && entry->item == mapping->item &&
+            entry->indent == mapping->indent && strcmp(entry->key, "uses") == 0 && entry->value[0] != '\0') {
+            return text_starts_with(entry->value, "./") ? entry->value + 2 : entry->value;
+        }
+    }
+    return NULL;
+}
+
 static void emit_passed_names(const yaml_entries *entries, size_t map, tarn_emit *emit) {
     int is_environment = strcmp(entries->items[map].key, "env") == 0;
+    const char *passed_to = uses_beside(entries, map);
     size_t child;
     if (entries->items[map].value[0] != '\0') {
         if (is_environment) {
@@ -323,9 +345,9 @@ static void emit_passed_names(const yaml_entries *entries, size_t map, tarn_emit
         }
         string_list_init(&emitted);
         if (is_environment) {
-            emit_variable(entry->key, entry->line, &emitted, emit);
+            emit_variable(entry->key, passed_to, entry->line, &emitted, emit);
         }
-        emit_expression_names(entry->value, entry->line, &emitted, emit);
+        emit_expression_names(entry->value, passed_to, entry->line, &emitted, emit);
         string_list_free(&emitted);
     }
 }
