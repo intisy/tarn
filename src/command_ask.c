@@ -30,11 +30,12 @@ typedef enum {
     ANSWER_PINS,
     ANSWER_PINNED_BY,
     ANSWER_EXPLAINS,
-    ANSWER_CHANGED
+    ANSWER_CHANGED,
+    ANSWER_READS_ENV
 } shape_answer;
 
 /** What a shape needs the words to name before it can be read: nothing, a path or place, or an indexed entity. */
-typedef enum { NEEDS_NOTHING, NEEDS_OBJECT, NEEDS_ENTITY, NEEDS_REPO } shape_needs;
+typedef enum { NEEDS_NOTHING, NEEDS_OBJECT, NEEDS_ENTITY, NEEDS_REPO, NEEDS_REPO_OR_ORG } shape_needs;
 
 /**
  * A shape the words can be read as: its name, which typed as the first word selects it, the words that select it, any
@@ -56,6 +57,7 @@ static const char *const calling[] = {"call", "calls", "calling", "called", "cal
 static const char *const workflows[] = {"workflow", "workflows", ".yml", NULL};
 static const char *const pinning[] = {"pin", "pins", "pinned", "pinning", NULL};
 static const char *const tasks_words[] = {"task", "tasks", "queue", NULL};
+static const char *const queue_words[] = {"queue", NULL};
 static const char *const using_words[] = {"use",        "uses",       "using",       "used",      "consume",
                                           "consumes",   "consuming",  "consumer",    "consumers", "reference",
                                           "references", "referencing", "mention",    "mentions",  NULL};
@@ -64,8 +66,11 @@ static const char *const changing[] = {"changed", "history", NULL};
 static const char *const explaining[] = {"explain",  "explains",   "explained", "explaining", "documents",
                                          "documented", "describes", "described", NULL};
 static const char *const asking_the_subject[] = {"does", "do", "did", NULL};
+static const char *const secret_words[] = {"secret", "secrets", "variable", "variables", "env", NULL};
+static const char *const passing[] = {"pass", "passes", "passed", "passing", "read", "reads", "reading", NULL};
 
 static const ask_shape shapes[] = {
+    {"reads-env", secret_words, NULL, "reads-env", ANSWER_READS_ENV, NEEDS_NOTHING},
     {"who-writes", writing, NULL, "writes-file", ANSWER_WHO_WRITES, NEEDS_OBJECT},
     {"files written", writing, files, "writes-file", ANSWER_FILES, NEEDS_NOTHING},
     {"files read", reading_words, files, "reads-file", ANSWER_FILES, NEEDS_NOTHING},
@@ -76,7 +81,7 @@ static const ask_shape shapes[] = {
     {"uses", using_words, NULL, "references", ANSWER_REFERENCES, NEEDS_NOTHING},
     {"pinned-by", NULL, NULL, "pins", ANSWER_PINNED_BY, NEEDS_REPO},
     {"pins", pinning, NULL, "pins", ANSWER_PINS, NEEDS_NOTHING},
-    {"tasks", tasks_words, NULL, NULL, ANSWER_TASKS, NEEDS_REPO},
+    {"tasks", tasks_words, NULL, NULL, ANSWER_TASKS, NEEDS_REPO_OR_ORG},
 };
 
 #define SHAPE_COUNT (sizeof shapes / sizeof shapes[0])
@@ -94,6 +99,8 @@ typedef struct {
     int has_entity;
     /** The word after `since`, NULL when the words hold none. */
     const char *since;
+    /** The variable the question names in capitals, NULL when it names none. */
+    char *variable;
 } ask_reading;
 
 /** The question's words in lower case, with dots, slashes and hyphens kept so names such as `merge.yml` survive. */
@@ -239,6 +246,9 @@ static int needs_met(read_context *context, ask_reading *reading, const ask_shap
     if (shape->needs == NEEDS_REPO) {
         return reading->repos.count > 0;
     }
+    if (shape->needs == NEEDS_REPO_OR_ORG) {
+        return reading->repos.count > 0 || reading->orgs.count > 0;
+    }
     if (shape->needs == NEEDS_ENTITY) {
         if (reading->has_entity == 0) {
             reading->has_entity = find_entity(context, reading) ? 1 : -1;
@@ -258,6 +268,32 @@ static const ask_shape *shape_answering(shape_answer answer) {
     return NULL;
 }
 
+/**
+ * The variable a question names, spelt as asked: the first word of capitals, digits and underscores, not part of a path or file name, three characters
+ * or more and holding a capital, such as `CLOUDFLARE_API_TOKEN`; NULL when there is none.
+ */
+static int is_path_character(char character) {
+    return isalnum((unsigned char)character) || character == '.' || character == '/' || character == '-';
+}
+
+static char *variable_asked(const char *question) {
+    const char *at = question;
+    while (*at != '\0') {
+        size_t length = 0;
+        int capital = 0;
+        while ((at[length] >= 'A' && at[length] <= 'Z') || (at[length] >= '0' && at[length] <= '9') || at[length] == '_') {
+            capital |= at[length] >= 'A' && at[length] <= 'Z';
+            length++;
+        }
+        if (length >= 3 && capital && (at == question || !is_path_character(at[-1])) &&
+            !is_path_character(at[length])) {
+            return memory_copy_bytes(at, length);
+        }
+        at += length > 0 ? length : 1;
+    }
+    return NULL;
+}
+
 /** A shape typed by its name as the first word, else the first whose words the question holds and whose needs it meets. */
 static const ask_shape *choose_shape(read_context *context, ask_reading *reading) {
     size_t index;
@@ -265,6 +301,9 @@ static const ask_shape *choose_shape(read_context *context, ask_reading *reading
         if (strcmp(reading->words.items[0], shapes[index].name) == 0 && needs_met(context, reading, &shapes[index])) {
             return &shapes[index];
         }
+    }
+    if (has_any(&reading->words, passing) && reading->variable != NULL) {
+        return shape_answering(ANSWER_READS_ENV);
     }
     for (index = 0; index < SHAPE_COUNT; index++) {
         if (shapes[index].first != NULL && has_any(&reading->words, shapes[index].first) &&
@@ -330,6 +369,7 @@ static void read_question(read_context *context, const char *question, ask_readi
                "kind IN ('org', 'sub-org') ORDER BY key",
                &reading->words, &reading->orgs);
     reading->since = since_word(&reading->words);
+    reading->variable = variable_asked(question);
     reading->shape = choose_shape(context, reading);
     reading->what_is = reading->shape == NULL && reading->repos.count > 0 && reading->words.count >= 2 &&
                        strcmp(reading->words.items[0], "what") == 0 &&
@@ -337,6 +377,7 @@ static void read_question(read_context *context, const char *question, ask_readi
 }
 
 static void free_reading(ask_reading *reading) {
+    free(reading->variable);
     tarn_target_free(&reading->entity);
     string_list_free(&reading->words);
     string_list_free(&reading->terms);
@@ -817,7 +858,12 @@ static int answer_shape(read_context *context, const ask_reading *reading) {
     }
     switch (shape->answer) {
     case ANSWER_TASKS:
+        if (has_any(&reading->words, queue_words) && shape_queue(context, &reading->repos, &reading->orgs)) {
+            return 1;
+        }
         return answer_tasks(context, reading);
+    case ANSWER_READS_ENV:
+        return shape_reads_env(context, reading->variable != NULL ? reading->variable : "?");
     case ANSWER_REFERENCES:
         return answer_references(context, reading->question, reading);
     case ANSWER_FILES:

@@ -86,7 +86,7 @@ foreach(case IN ITEMS branch-choice without-a-remote local-commits-ahead branch-
         moved-ref-rereads-one-blob dirty-tree-recorded-not-indexed fetch-runs-git-fetch failed-fetch-is-named
         read-command-reindexes-moved-repo
         vendored-repo-not-indexed identical-blob-stored-once forget-roles-gone file-forget-keeps-shared-content
-        unchanged-repo-starts-no-git unborn-head-is-empty fetch-refreshes-fetch-time remote-url-without-userinfo
+        unchanged-repo-starts-no-git excluded-file-never-read unborn-head-is-empty fetch-refreshes-fetch-time remote-url-without-userinfo
         vendor-folder-in-a-repo-not-indexed unreadable-blob-skipped-and-counted unreadable-tree-skipped-and-counted
         failed-repo-not-retried-until-its-refs-move)
     tarn_test_case(indexer ${case})
@@ -217,6 +217,13 @@ tarn_expect_answer(ask-changed-a-file-since-a-day 0 . ask "what changed in acme/
 tarn_expect_answer(ask-changed-refuses-a-since-it-cannot-read 0 . ask "changed acme/engine since yesterday" --all)
 tarn_expect_answer(ask-who-writes-a-path 0 . ask "who writes version.txt" --all)
 tarn_expect_answer(ask-who-writes-typed 0 . ask "who-writes generated/version.txt" --all --json)
+tarn_expect_answer(ask-a-record-that-matches-clearly-better-outranks-current 0 . ask "how does the flush window batch writes"
+    --all)
+tarn_expect_answer(ask-cites-the-answering-section-of-a-whole-doc 0 . ask "how is a sink budget watermark chosen" --all)
+tarn_expect_answer(ask-a-record-loses-a-tie 0 . ask "what does a lane carry" --all)
+tarn_expect_answer(ask-what-a-queue-holds 0 . ask "what does the acme queue hold" --all)
+tarn_expect_answer(ask-who-passes-a-secret 0 . ask "which repos pass DEPLOY_TOKEN" --all)
+tarn_expect_answer(ask-who-reads-a-secret-json 0 . ask "who reads the DEPLOY_TOKEN secret" --all --json)
 
 add_test(NAME answer/stale-remote-ref-and-fetch
     COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/answer/stale-ref
@@ -557,7 +564,7 @@ foreach(case IN ITEMS workflow-uses-with-ref-and-inputs workflow-env-keys cmake-
         changed-file-forgets-its-old-facts workflow-block-scalar-body-not-read workflow-bom-before-the-first-key
         cmake-variable-set-once-resolves cmake-function-hands-back-a-variable cmake-parameter-read-at-each-call
         cmake-unsure-variable-stays-computed identifiers-inside-generator-expressions workflow-secrets-and-with-names
-        every-code-extension-extracted-or-listed)
+        every-code-extension-extracted-or-listed cmake-configure-and-copy-write)
     tarn_test_case(extract ${case})
     set_tests_properties(extract/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()

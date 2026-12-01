@@ -1,5 +1,8 @@
 scope: all orgs, 7 repos, branch development else default, 7 at local refs
 read as  sections  words host check deadline
 section  1  acme/docs/guide/timers.md:5  Timeouts  current
-section  2  acme/engine/docs/queue.md:1  Event queue  current
-section  3  acme/docs/records/<date>-review.md:1  Review  record
+section  2  acme/docs/records/<date>-review.md:1  Review  record
+section  3  acme/docs/guide/hosts.md:1  Hosts  current
+section  4  acme/engine/docs/queue.md:1  Event queue  current
+section  5  acme/docs/specs/<date>-flush-design.md:5  Flush window  record
+section  6  acme/docs/guide/sinks.md:9  Budget  current
