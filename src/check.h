@@ -19,7 +19,7 @@ typedef struct {
     const char *temporary_folder;
 } check_options;
 
-/** The one version this checker reads; a tree declaring an older one is refused and moved by `tarn upgrade`. */
+/** The one version this checker reads; a tree declaring an older one is refused and checked by the tarn of its version. */
 #define CHECK_VERSION 2
 
 enum { CHECK_DONE = 0, CHECK_NOT_A_FOLDER = -1, CHECK_REPOSITORY_UNKNOWN = -2 };

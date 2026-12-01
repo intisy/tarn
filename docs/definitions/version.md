@@ -26,14 +26,14 @@ next.
    `README.md` of an org tree is a descent README, not a generated one.
 5. A `VERSION` file is not a child for `folder-readme.md`: a README need not list it.
 6. The checker reads one version. A tree declaring an older one is refused as `version-old` on line 1 of the version
-   file, naming the upgrade below, and a newer one as `version-unknown`. A tree that cannot move yet keeps checking
+   file, and a newer one as `version-unknown`. A tree that cannot move yet keeps checking
    against the last tarn commit of its version: its caller pins that commit as `standard-ref`, which is temporary and
    names the task that moves the tree.
 7. Another repo or org counts as following the standard when its tree has a version file of either kind whose first
    line is exactly `tarn <n>`. The repos snapshot marks such a repo `follows` (see `category.md`), and the session
    hook reads a root `VERSION` the same way.
 8. Each version ships a change list that says exactly what to change, and an automatic upgrade where the change is
-   mechanical. Version 2's is the upgrade below; its changes are a source doc only where a folder has a why
+   mechanical, deleted once no tree is on the older version. Version 2's changes are a source doc only where a folder has a why
    (`source.md`), a tree's purpose written once, as the first sentence of its top README (`folder-readme.md`), the
    `org-repos` block rendering those sentences and keeping no text of its own (`generated.md`), the rules read from git
    and the index (`category.md`), and `CONTENT.md` no longer read.
@@ -83,25 +83,3 @@ argument `adopt` always means this command, so a repo root of that name is check
    `purpose-missing` until the top README's first sentence is written, and `snapshot-absent` when it is checked
    without a snapshot.
 
-## Upgrading
-
-`tarn upgrade --standard-ref <commit> [--write] [--snapshot <file> --repository <owner>/<name>] [<repo root>]` moves
-a tree from version 1 to version 2. An org tree requires `--snapshot` and `--repository`, since its `org-repos` block
-renders each repo's purpose from the snapshot, and a repo tree refuses them.
-
-1. It plans, in this order, one line per change: `version <path> tarn 2` for the version file; `pin <workflow>
-   <commit>` for each file under `.github/workflows` that calls `intisy/tarn/.github/workflows/check-docs.yml`, whose
-   commit after `@` and whose `standard-ref:` commit become `<commit>`; `remove <path>` for each source README that
-   holds only a skeleton or only child lines (nothing but blank lines, headings, `to write`, generated markers, child
-   lines and a size exception) and has no kept doc below it, with its folder, the line saying how many hand-written
-   child texts the removal drops; `edit docs/README.md` when the whole source mirror
-   goes, which drops the child line naming `source/`; and `regenerate <path>` for each file whose generated blocks
-   change, among them an `org-repos` block whose texts were kept by hand. It prints `nothing to change` when the tree
-   has moved already.
-2. Without `--write` nothing is written. With it the plan is applied in its order, keeping each file's line endings,
-   so upgrading twice changes nothing: the second run prints `nothing to change`.
-3. It exits 0 when the plan is carried out and 2 on bad usage. It exits 1 when the repo has no version file of either
-   kind, when its version file declares a version newer than this tarn knows, and, naming the path, when a file
-   cannot be written.
-4. An upgraded tree passes `tarn check` wherever its version 1 tree passed, but for what version 2 adds: a missing
-   purpose sentence and the warnings of the rules read from git and the index.
