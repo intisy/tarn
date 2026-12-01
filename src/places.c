@@ -57,6 +57,17 @@ int tarn_places(const tarn_environment *environment, tarn_place_paths *paths) {
     return 0;
 }
 
+char *tarn_temporary_folder(const tarn_environment *environment) {
+    const char *folder;
+    if (environment->system == TARN_SYSTEM_WINDOWS) {
+        folder = variable(environment, "TEMP");
+        folder = folder != NULL ? folder : variable(environment, "TMP");
+        return folder != NULL ? memory_copy_string(folder) : NULL;
+    }
+    folder = variable(environment, "TMPDIR");
+    return memory_copy_string(folder != NULL ? folder : "/tmp");
+}
+
 void tarn_place_paths_free(tarn_place_paths *paths) {
     free(paths->cache);
     free(paths->state);

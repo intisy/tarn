@@ -9,11 +9,16 @@ typedef struct {
     /** NULL when no snapshot was given; otherwise repository names the checked repo's line in it. */
     const repos_snapshot *snapshot;
     const char *repository;
-    /** Skips the git staleness calls, the only slow part, and nothing else. */
+    /** Asks git nothing: skips the staleness calls and name-gone, the only slow parts, and nothing else. */
     int quick;
     int write;
     /** The newest version a declared one is judged against; 0 means the newest this checker knows. */
     int newest_version;
+    /**
+     * The folder the check's own index is made in, and deleted from afterwards; never the cache place. NULL skips
+     * name-gone, which needs that index.
+     */
+    const char *temporary_folder;
 } check_options;
 
 #define CHECK_NEWEST_VERSION 1

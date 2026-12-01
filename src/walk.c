@@ -238,6 +238,31 @@ void walk_descent_tree(check_context *context) {
     }
 }
 
+static void collect_docs(const check_context *context, const char *folder, string_list *paths) {
+    directory_listing listing;
+    size_t index;
+    if (list_relative(context, folder, &listing) != 0) {
+        return;
+    }
+    for (index = 0; index < listing.count; index++) {
+        const directory_entry *entry = &listing.entries[index];
+        entry_kind kind = rules_classify(context, folder, entry);
+        char *path = path_join(folder, entry->name);
+        if (kind == ENTRY_README || kind == ENTRY_PROSE) {
+            string_list_push(paths, path);
+        } else if (kind == ENTRY_FOLDER) {
+            collect_docs(context, path, paths);
+        }
+        free(path);
+    }
+    directory_listing_free(&listing);
+}
+
+void walk_descent_docs(const check_context *context, string_list *paths) {
+    string_list_init(paths);
+    collect_docs(context, context->descent_root, paths);
+}
+
 void walk_check_mirror_complete(check_context *context) {
     size_t index;
     for (index = 0; index < context->code_folders.count; index++) {

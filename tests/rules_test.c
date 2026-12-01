@@ -1,0 +1,175 @@
+#include "check.h"
+#include "directory.h"
+#include "memory.h"
+#include "path.h"
+#include "process.h"
+#include "report.h"
+#include "test_assert.h"
+#include "test_git.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#define VERSION_LINE "tarn 1\n"
+
+/** A repo whose docs tree is only `docs/VERSION` and `docs/README.md`, committed on `main`. */
+static char *make_repo(const char *work_folder, const char *name, const char *readme, const char *code_path,
+                       const char *code) {
+    char *repo = path_join(work_folder, name);
+    directory_make_all(repo);
+    free(git_in(repo, "init", "-q", "-b", "main", NULL));
+    run_git(repo, "config", "core.autocrlf", "false", NULL);
+    write_file(repo, "docs/VERSION", VERSION_LINE);
+    write_file(repo, "docs/README.md", readme);
+    commit_file(repo, code_path, code, "the first version");
+    return repo;
+}
+
+static char *temporary_folder(const char *work_folder) {
+    char *folder = path_join(work_folder, "temporary");
+    directory_make_all(folder);
+    return folder;
+}
+
+/** Runs the check with a temporary folder under the work folder, keeping only the findings of rules starting prefix. */
+static char *findings(const char *work_folder, const char *repo, int quick, const char *prefix) {
+    char *temporary = temporary_folder(work_folder);
+    check_options options;
+    report out;
+    char *kept = memory_copy_string("");
+    size_t length = 0;
+    size_t index;
+    memset(&options, 0, sizeof options);
+    options.quick = quick;
+    options.temporary_folder = temporary;
+    report_init(&out);
+    EXPECT_TRUE(check_tree(repo, &options, &out) == CHECK_DONE);
+    for (index = 0; index < out.count; index++) {
+        const report_entry *entry = &out.entries[index];
+        if (strncmp(entry->rule, prefix, strlen(prefix)) == 0) {
+            const char *severity = entry->severity == SEVERITY_REFUSED ? "refused" : "warned";
+            size_t added = strlen(severity) + strlen(entry->path) + strlen(entry->rule) + 32;
+            kept = memory_resize(kept, length + added);
+            length += (size_t)sprintf(kept + length, "%s %s:%zu %s\n", severity, entry->path, entry->line,
+                                      entry->rule);
+        }
+    }
+    report_free(&out);
+    free(temporary);
+    return kept;
+}
+
+static void expect_findings(const char *work_folder, const char *repo, const char *expected) {
+    char *actual = findings(work_folder, repo, 0, "name-gone");
+    EXPECT_TEXT(actual, expected);
+    free(actual);
+}
+
+static void expect_temporary_folder_left_empty(const char *work_folder) {
+    char *temporary = temporary_folder(work_folder);
+    directory_listing listing;
+    EXPECT_TRUE(directory_list(temporary, &listing) == 0);
+    EXPECT_TRUE(listing.count == 0);
+    directory_listing_free(&listing);
+    free(temporary);
+}
+
+static void name_gone_refused_in_its_repo(const char *work_folder) {
+    char *repo = make_repo(work_folder, "engine", "The engine. Call `engine_start` first.\n", "include/engine.h",
+                           "int engine_start(void);\n");
+    commit_file(repo, "include/engine.h", "int engine_begin(void);\n", "rename the start");
+    expect_findings(work_folder, repo, "refused docs/README.md:1 name-gone\n");
+    expect_temporary_folder_left_empty(work_folder);
+    free(repo);
+}
+
+static void name_gone_warned_in_another_repo(const char *work_folder) {
+    char *repo = make_repo(work_folder, "user", "The user. It calls `engine_start` once.\n", "src/user.c",
+                           "int engine_start(void);\nint main(void) { return engine_start(); }\n");
+    write_file(repo, "src/user.c", "int engine_begin(void);\nint main(void) { return engine_begin(); }\n");
+    write_file(repo, "src/user.h", "int user_run(void);\n");
+    run_git(repo, "add", "-A", NULL, NULL);
+    run_git(repo, "commit", "-q", "-m", "follow the engine's rename");
+    expect_findings(work_folder, repo, "warned docs/README.md:1 name-gone\n");
+    free(repo);
+}
+
+static void ordinary_words_in_backticks_not_flagged(const char *work_folder) {
+    char *repo = make_repo(work_folder, "plain",
+                           "The plain repo. It runs `quietly`, prints `ordinary`, calls `plain_run` and reads "
+                           "`src/plain.c`.\n",
+                           "src/plain.c",
+                           "/* quietly */\nint plain_run(void) { const char *text = \"ordinary\"; return text[0]; }\n");
+    commit_file(repo, "src/plain.c", "int plain_run(void) { return 0; }\n", "drop the comment and the string");
+    expect_findings(work_folder, repo, "");
+    free(repo);
+}
+
+static void name_gone_path_refused(const char *work_folder) {
+    char *repo = make_repo(work_folder, "paths", "The paths repo. Its loop is `src/old.c`.\n", "src/old.c",
+                           "int loop(void) { return 0; }\n");
+    run_git(repo, "mv", "src/old.c", "src/new.c", NULL);
+    run_git(repo, "commit", "-q", "-m", "rename the loop file");
+    expect_findings(work_folder, repo, "refused docs/README.md:1 name-gone\n");
+    free(repo);
+}
+
+static void line_written_after_the_name_went_not_flagged(const char *work_folder) {
+    char *repo = make_repo(work_folder, "late", "The late repo.\n", "include/late.h", "int late_start(void);\n");
+    commit_file(repo, "include/late.h", "int late_begin(void);\n", "rename the start");
+    commit_file(repo, "docs/README.md", "The late repo. It once had `late_start`.\n", "name the old start");
+    expect_findings(work_folder, repo, "");
+    free(repo);
+}
+
+static void uncommitted_line_not_flagged(const char *work_folder) {
+    char *repo = make_repo(work_folder, "draft", "The draft repo.\n", "include/draft.h", "int draft_start(void);\n");
+    commit_file(repo, "include/draft.h", "int draft_begin(void);\n", "rename the start");
+    write_file(repo, "docs/README.md", "The draft repo. Call `draft_start`.\n");
+    expect_findings(work_folder, repo, "");
+    free(repo);
+}
+
+static void shallow_clone_skips_name_gone(const char *work_folder) {
+    char *repo = make_repo(work_folder, "deep", "The deep repo. Call `deep_start` first.\n", "include/deep.h",
+                           "int deep_start(void);\n");
+    char *clone = path_join(work_folder, "shallow");
+    char *source = memory_copy_string("file://");
+    commit_file(repo, "include/deep.h", "int deep_begin(void);\n", "rename the start");
+    source = memory_resize(source, strlen(source) + strlen(repo) + 2);
+    strcat(source, repo[0] == '/' ? "" : "/");
+    strcat(source, repo);
+    free(git_in(work_folder, "clone", "-q", "--depth", "1", source, clone, NULL));
+    expect_findings(work_folder, clone, "warned .:0 name-gone-skipped\n");
+    free(source);
+    free(clone);
+    free(repo);
+}
+
+static void quick_starts_no_process(const char *work_folder) {
+    char *repo = make_repo(work_folder, "quick", "The quick repo. Call `quick_start` first.\n", "include/quick.h",
+                           "int quick_start(void);\n");
+    long before;
+    char *actual;
+    commit_file(repo, "include/quick.h", "int quick_begin(void);\n", "rename the start");
+    before = process_run_count();
+    actual = findings(work_folder, repo, 1, "name-gone");
+    EXPECT_TEXT(actual, "");
+    EXPECT_TRUE(process_run_count() == before);
+    free(actual);
+    free(repo);
+}
+
+int main(int argument_count, char **arguments) {
+    static const test_case cases[] = {
+        {"name-gone-refused-in-its-repo", name_gone_refused_in_its_repo},
+        {"name-gone-warned-in-another-repo", name_gone_warned_in_another_repo},
+        {"ordinary-words-in-backticks-not-flagged", ordinary_words_in_backticks_not_flagged},
+        {"name-gone-path-refused", name_gone_path_refused},
+        {"line-written-after-the-name-went-not-flagged", line_written_after_the_name_went_not_flagged},
+        {"uncommitted-line-not-flagged", uncommitted_line_not_flagged},
+        {"shallow-clone-skips-name-gone", shallow_clone_skips_name_gone},
+        {"quick-starts-no-process", quick_starts_no_process},
+    };
+    return test_run_named(cases, sizeof cases / sizeof cases[0], argument_count, arguments);
+}

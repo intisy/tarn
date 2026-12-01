@@ -374,22 +374,19 @@ static void plan_repo(const check_context *context, const char *standard_ref, ad
 static void plan_org(const check_context *context, const char *standard_ref, adoption_plan *plan) {
     string_list names;
     string_list lines;
-    string_list no_lines;
     string_list block;
     string_list_init(&names);
     string_list_init(&lines);
-    string_list_init(&no_lines);
     string_list_init(&block);
     plan_add(context, plan, "VERSION", version_text());
     collect_child_names(context, "", NULL, &names);
     string_list_sort(&names);
     child_lines_for(&names, placeholder_for, &lines);
-    org_repos_lines(context, &no_lines, &block);
+    org_repos_lines(context, &block);
     plan_add(context, plan, "README.md", readme_skeleton(&lines, "org-repos", &block));
     plan_descent_subfolders(context, plan, "");
     plan_add(context, plan, ADOPT_CALLER_PATH, adopt_caller_text(standard_ref));
     string_list_free(&block);
-    string_list_free(&no_lines);
     string_list_free(&lines);
     string_list_free(&names);
 }

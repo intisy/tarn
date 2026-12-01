@@ -239,7 +239,7 @@ static int generate_lines(const generated_file *file, block_kind kind, const str
     if (file->context->snapshot == NULL) {
         return 0;
     }
-    org_repos_lines(file->context, current, expected);
+    org_repos_lines(file->context, expected);
     return 1;
 }
 
@@ -294,13 +294,11 @@ static void refuse_org_repos_forms(const generated_file *file, const generated_b
     }
 }
 
-static void warn_unwritten(const generated_file *file, const generated_block *block, block_kind kind, long shift,
+static void warn_unwritten(const generated_file *file, const generated_block *block, long shift,
                            const string_list *lines) {
     size_t index;
     for (index = 0; index < lines->count; index++) {
-        const char *line = lines->items[index];
-        int unwritten = kind == KIND_ORG_REPOS ? org_repos_is_unwritten(line) : source_children_is_unwritten(line);
-        if (unwritten) {
+        if (source_children_is_unwritten(lines->items[index])) {
             report_prose_to_write(file->context->out, file->path, final_line_number(file, block, shift, index));
         }
     }
@@ -333,8 +331,9 @@ static void process_block(const generated_file *file, const generated_block *blo
     resolve_body(file, block, kind, &current, &final_lines, &rewrite);
     if (kind == KIND_ORG_REPOS) {
         refuse_org_repos_forms(file, block, state->shift, &final_lines);
+    } else {
+        warn_unwritten(file, block, state->shift, &final_lines);
     }
-    warn_unwritten(file, block, kind, state->shift, &final_lines);
     if (rewrite) {
         append_replacement(file, block, &final_lines, state);
         state->shift += (long)final_lines.count - (long)current.count;

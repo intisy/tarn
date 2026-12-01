@@ -44,7 +44,7 @@ static const write_case write_cases[] = {
      {"docs/source/src/README.md", NULL, NULL},
      NULL,
      NULL},
-    {"write-org-repos", TO_WRITE("README.md", "5"), {"README.md", NULL, NULL}, "intisy.snapshot", "intisy/docs"},
+    {"write-org-repos", "", {"README.md", NULL, NULL}, "intisy.snapshot", "intisy/docs"},
 };
 
 static const write_case *find_case(const char *name) {
@@ -154,7 +154,7 @@ static int write_and_check(const char *root, check_options *options, const write
 }
 
 static int run_case(const char *trees, const char *snapshots, const write_case *expected) {
-    check_options options = {NULL, NULL, 0, 0, 0};
+    check_options options = {NULL, NULL, 0, 0, 0, NULL};
     repos_snapshot snapshot = {NULL, 0};
     char *root = test_path_join(trees, expected->name);
     int passed = root != NULL;

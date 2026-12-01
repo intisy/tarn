@@ -28,5 +28,7 @@ int process_run_with_input(const char *const *arguments, const char *input, size
 void process_output_free(process_output *out);
 /** How many programs this process has asked process_run to start, so a test can tell that none was. */
 long process_run_count(void);
+/** This process's own id, which names a folder no other running tarn picks. */
+long process_own_id(void);
 
 #endif

@@ -167,6 +167,17 @@ int directory_remove_file(const char *path) {
     return gone ? 0 : -1;
 }
 
+int directory_remove_folder(const char *path) {
+    wchar_t *wide = widen(path);
+    int gone;
+    if (wide == NULL) {
+        return -1;
+    }
+    gone = RemoveDirectoryW(wide) != 0;
+    free(wide);
+    return gone ? 0 : -1;
+}
+
 /** FILETIME counts 100-nanosecond intervals since 1601; the offset is the seconds from 1601 to 1970. */
 long long directory_modified_time(const char *path) {
     wchar_t *wide = widen(path);
@@ -281,6 +292,10 @@ static FILE *open_replacing(const char *path) {
 
 int directory_remove_file(const char *path) {
     return remove(path) == 0 || !directory_is_file(path) ? 0 : -1;
+}
+
+int directory_remove_folder(const char *path) {
+    return rmdir(path) == 0 ? 0 : -1;
 }
 
 long long directory_modified_time(const char *path) {
