@@ -525,3 +525,9 @@ foreach(case IN ITEMS working-folder-never-searched relative-path-entry-never-se
     tarn_test_case(process ${case})
     set_tests_properties(process/${case} PROPERTIES ENVIRONMENT "TARN_STUB_PROGRAM=$<TARGET_FILE:stub_curl>")
 endforeach()
+
+add_test(NAME cli/check-never-runs-git-from-the-working-folder
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DSTUB=$<TARGET_FILE:stub_git>
+        -DTREE=${TARN_TREES}/source-doc-stale -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/cli/git-not-from-working-folder
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_git_not_from_working_folder.cmake)
+set_tests_properties(cli/check-never-runs-git-from-the-working-folder PROPERTIES FIXTURES_REQUIRED trees)
