@@ -1,0 +1,14 @@
+scope: all orgs, 7 repos, branch development else default, 7 at local refs
+read as  changed  words changed acme engine src since 2026  about acme/engine/src/engine.c  since <date>
+shape  changed  1 change to acme/engine/src/engine.c since <date>, newest first, at most 10
+  change  <commit>  <date>  tarn-test  stop the engine
+section  1  acme/engine/docs/README.md:1  engine  current
+section  2  acme/docs/README.md:1  acme  current
+section  3  acme/shared/lib/docs/README.md:1  docs/README.md  current
+section  4  acme/engine/docs/source/src/README.md:1  docs/source/src/README.md  current
+section  5  acme/docs/guide/timers.md:1  Timers  current
+section  6  acme/docs/TASKS.md:5  AC-1 Make the engine fast  record
+section  7  acme/docs/specs/<date>-new-ticks-design.md:1  New design  record
+section  8  acme/docs/TASKS.md:11  AC-2 Retire the old engine  record
+section  9  acme/docs/specs/<date>-old-ticks-design.md:1  Old ticks  superseded
+section  10  acme/engine/docs/source/README.md:1  docs/source/README.md  current

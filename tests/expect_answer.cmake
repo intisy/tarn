@@ -19,7 +19,7 @@ function(run_tarn argument_text result_variable output_variable errors_variable)
     string(REPLACE "|" ";" arguments "${argument_text}")
     execute_process(COMMAND ${CMAKE_COMMAND} -E env "TARN_CACHE=${INDEX_CACHE}" "TARN_STATE=${INDEX_STATE}" "${PROGRAM}"
             ${arguments}
-        WORKING_DIRECTORY "${WORKING}" RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors)
+        WORKING_DIRECTORY "${WORKING}" RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors ENCODING UTF8)
     set(${result_variable} "${result}" PARENT_SCOPE)
     set(${output_variable} "${output}" PARENT_SCOPE)
     set(${errors_variable} "${errors}" PARENT_SCOPE)

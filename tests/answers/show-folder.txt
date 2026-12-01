@@ -3,3 +3,5 @@ folder  acme/engine/src
   explained by  acme/engine/docs/source/src/README.md
     The engine sources, one file per part.
   file  acme/engine/src/engine.c
+  change  <commit>  <date>  tarn-test  stop the engine
+  change  <commit>  <date>  tarn-test  the fixture

@@ -59,8 +59,19 @@ make_repo("${ROOT}/acme/engine" https://github.com/acme/engine.git
     tests/CMakeLists.txt "file(WRITE generated/fixture.txt \"x\")\n"
     src/engine.c "void engine_run(void) {}\n")
 
+file(WRITE "${ROOT}/acme/engine/src/engine.c" "void engine_run(void) {}\nvoid engine_stop(void) {}\n")
+run_git("${ROOT}/acme/engine" add -A)
+execute_process(COMMAND ${CMAKE_COMMAND} -E env ${git_identity} GIT_AUTHOR_DATE=2026-12-01T12:00:00+0000
+        GIT_COMMITTER_DATE=2026-12-01T12:00:00+0000 git -C "${ROOT}/acme/engine" commit -q -m "stop the engine"
+    RESULT_VARIABLE result ERROR_VARIABLE errors)
+if(NOT result EQUAL 0)
+    message(FATAL_ERROR "the second commit of acme/engine failed: ${errors}")
+endif()
+
 make_repo("${ROOT}/acme/shared/lib" https://github.com/acme/lib.git
-    docs/README.md "Shared helpers for the engine.\n"
+    docs/README.md "Shared helpers for the engine. Its build is described in [the engine's sources](https://github.com/acme/engine/tree/main/src).\n"
+    package.json "{\"dependencies\": {\"engine\": \"github:acme/engine#0123456789abcdef0123456789abcdef01234567\"}}\n"
+    CMakeLists.txt "add_subdirectory(\${CMAKE_SOURCE_DIR}/siblings/engine)\n"
     lib.c "/* engine_start is only named here */\n#define START engine_run()\n")
 
 make_repo("${ROOT}/acme/beta/tool" https://github.com/beta/tool.git

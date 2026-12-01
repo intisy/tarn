@@ -23,6 +23,8 @@ typedef struct {
  * why the name stands for nothing.
  */
 int tarn_target_resolve(read_context *context, const char *name, tarn_target *target);
+/** Like tarn_target_resolve, printing nothing when the name stands for nothing. */
+int tarn_target_find(read_context *context, const char *name, tarn_target *target);
 void tarn_target_free(tarn_target *target);
 /** The role the scope reads a repo at, as a new string, or NULL when the repo is not in scope. */
 char *tarn_target_role(read_context *context, const char *repo);

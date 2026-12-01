@@ -5,6 +5,10 @@
 #include "rank.h"
 #include "reading.h"
 #include "references.h"
+#include "shapes.h"
+#include "target.h"
+#include "text.h"
+#include "history.h"
 
 #include <ctype.h>
 #include <stdlib.h>
@@ -17,12 +21,32 @@ static const char usage[] = "usage: tarn ask \"<words>\" [--json] [--limit <n>] 
 #define DEFAULT_LIMIT 10
 #define MOST_SHARED_NAME 3
 
-/** A shape the words can be read as: the words that select it, any of each group, and the fact kind it reads. */
+typedef enum {
+    ANSWER_FACTS,
+    ANSWER_FILES,
+    ANSWER_WHO_WRITES,
+    ANSWER_REFERENCES,
+    ANSWER_TASKS,
+    ANSWER_PINS,
+    ANSWER_PINNED_BY,
+    ANSWER_EXPLAINS,
+    ANSWER_CHANGED
+} shape_answer;
+
+/** What a shape needs the words to name before it can be read: nothing, a path or place, or an indexed entity. */
+typedef enum { NEEDS_NOTHING, NEEDS_OBJECT, NEEDS_ENTITY, NEEDS_REPO } shape_needs;
+
+/**
+ * A shape the words can be read as: its name, which typed as the first word selects it, the words that select it, any
+ * of each group, the fact kind it reads, how it answers and what it needs named.
+ */
 typedef struct {
     const char *name;
     const char *const *first;
     const char *const *second;
     const char *fact_kind;
+    shape_answer answer;
+    shape_needs needs;
 } ask_shape;
 
 static const char *const writing[] = {"write", "writes", "writing", "written", "wrote", NULL};
@@ -36,15 +60,26 @@ static const char *const using_words[] = {"use",        "uses",       "using",  
                                           "consumes",   "consuming",  "consumer",    "consumers", "reference",
                                           "references", "referencing", "mention",    "mentions",  NULL};
 
+static const char *const changing[] = {"changed", "history", NULL};
+static const char *const explaining[] = {"explain",  "explains",   "explained", "explaining", "documents",
+                                         "documented", "describes", "described", NULL};
+static const char *const asking_the_subject[] = {"does", "do", "did", NULL};
+
 static const ask_shape shapes[] = {
-    {"files written", writing, files, "writes-file"},
-    {"files read", reading_words, files, "reads-file"},
-    {"who-calls", calling, workflows, "calls-workflow"},
-    {"who-calls", calling, NULL, "references"},
-    {"uses", using_words, NULL, "references"},
-    {"pins", pinning, NULL, "pins"},
-    {"tasks", tasks_words, NULL, NULL},
+    {"who-writes", writing, NULL, "writes-file", ANSWER_WHO_WRITES, NEEDS_OBJECT},
+    {"files written", writing, files, "writes-file", ANSWER_FILES, NEEDS_NOTHING},
+    {"files read", reading_words, files, "reads-file", ANSWER_FILES, NEEDS_NOTHING},
+    {"who-calls", calling, workflows, "calls-workflow", ANSWER_FACTS, NEEDS_NOTHING},
+    {"who-calls", calling, NULL, "references", ANSWER_REFERENCES, NEEDS_NOTHING},
+    {"changed", changing, NULL, NULL, ANSWER_CHANGED, NEEDS_ENTITY},
+    {"explains", explaining, NULL, NULL, ANSWER_EXPLAINS, NEEDS_ENTITY},
+    {"uses", using_words, NULL, "references", ANSWER_REFERENCES, NEEDS_NOTHING},
+    {"pinned-by", NULL, NULL, "pins", ANSWER_PINNED_BY, NEEDS_REPO},
+    {"pins", pinning, NULL, "pins", ANSWER_PINS, NEEDS_NOTHING},
+    {"tasks", tasks_words, NULL, NULL, ANSWER_TASKS, NEEDS_REPO},
 };
+
+#define SHAPE_COUNT (sizeof shapes / sizeof shapes[0])
 
 typedef struct {
     string_list words;
@@ -54,6 +89,11 @@ typedef struct {
     const ask_shape *shape;
     int what_is;
     const char *question;
+    /** The entity a shape needing one is about, found among the words; kind TARGET_ORG with no key when none is. */
+    tarn_target entity;
+    int has_entity;
+    /** The word after `since`, NULL when the words hold none. */
+    const char *since;
 } ask_reading;
 
 /** The question's words in lower case, with dots, slashes and hyphens kept so names such as `merge.yml` survive. */
@@ -82,24 +122,171 @@ static void split_words(const char *question, string_list *words) {
     }
 }
 
-static int has_any(const string_list *words, const char *const *group) {
-    size_t index;
+/** The index of the first word in the group, a word ending in a group member starting with `.` included, or count. */
+static size_t first_of(const string_list *words, const char *const *group) {
     size_t word;
-    if (group == NULL) {
-        return 1;
-    }
-    for (index = 0; group[index] != NULL; index++) {
-        for (word = 0; word < words->count; word++) {
-            const char *candidate = words->items[word];
-            size_t length = strlen(candidate);
+    size_t index;
+    for (word = 0; word < words->count; word++) {
+        const char *candidate = words->items[word];
+        size_t length = strlen(candidate);
+        for (index = 0; group[index] != NULL; index++) {
             size_t wanted = strlen(group[index]);
             if (strcmp(candidate, group[index]) == 0 ||
                 (group[index][0] == '.' && length > wanted && strcmp(candidate + length - wanted, group[index]) == 0)) {
-                return 1;
+                return word;
             }
         }
     }
+    return words->count;
+}
+
+static int has_any(const string_list *words, const char *const *group) {
+    return group == NULL || first_of(words, group) < words->count;
+}
+
+/** The word naming the object a shape is asked about, one holding a dot or a slash such as `merge.yml`, or `?`. */
+static const char *shape_object(const ask_reading *reading) {
+    size_t index;
+    for (index = 0; index < reading->words.count; index++) {
+        const char *word = reading->words.items[index];
+        if (strchr(word, '.') != NULL || strchr(word, '/') != NULL) {
+            return word;
+        }
+    }
+    return "?";
+}
+
+/** Whether the length bytes at text equal word, ignoring ASCII case. */
+static int starts_ignoring_case(const char *text, const char *word, size_t length) {
+    size_t index;
+    for (index = 0; index < length; index++) {
+        if (text[index] == '\0' || tolower((unsigned char)text[index]) != tolower((unsigned char)word[index])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/** A word as the question spells it, since the words are lower case and paths and identifiers keep their case. */
+static char *spelt_as_asked(const char *question, const char *word) {
+    size_t length = strlen(word);
+    const char *at;
+    for (at = question; *at != '\0'; at++) {
+        if (starts_ignoring_case(at, word, length)) {
+            return memory_copy_bytes(at, length);
+        }
+    }
+    return memory_copy_string(word);
+}
+
+/** The index of the first word naming the key, as the key itself or as its last part, or the word count. */
+static size_t word_naming(const string_list *words, const char *key) {
+    const char *slash = strrchr(key, '/');
+    const char *name = slash != NULL ? slash + 1 : key;
+    size_t index;
+    for (index = 0; index < words->count; index++) {
+        if (text_equal_ignoring_case(words->items[index], key) || text_equal_ignoring_case(words->items[index], name)) {
+            return index;
+        }
+    }
+    return words->count;
+}
+
+/**
+ * The entity the words are about: the first word holding a slash that names an indexed repo, folder, file or org,
+ * else the first repo named, else the first org named.
+ */
+static int find_entity(read_context *context, ask_reading *reading) {
+    size_t index;
+    for (index = 0; index < reading->words.count; index++) {
+        if (strchr(reading->words.items[index], '/') != NULL) {
+            char *name = spelt_as_asked(reading->question, reading->words.items[index]);
+            int found = tarn_target_find(context, name, &reading->entity) == 0;
+            free(name);
+            if (found) {
+                return 1;
+            }
+            tarn_target_free(&reading->entity);
+        }
+    }
+    if (reading->repos.count > 0) {
+        return tarn_target_find(context, reading->repos.items[0], &reading->entity) == 0;
+    }
+    if (reading->orgs.count > 0) {
+        return tarn_target_find(context, reading->orgs.items[0], &reading->entity) == 0;
+    }
     return 0;
+}
+
+/**
+ * Whether pin words ask who pins the repo named rather than what it pins: `pinned by`, or the repo named after the pin
+ * word with no `does` asking about the repo as the subject.
+ */
+static int asks_pinned_by(const ask_reading *reading) {
+    size_t pin = first_of(&reading->words, pinning);
+    if (pin + 1 < reading->words.count && strcmp(reading->words.items[pin], "pinned") == 0 &&
+        strcmp(reading->words.items[pin + 1], "by") == 0) {
+        return 1;
+    }
+    return reading->repos.count > 0 && word_naming(&reading->words, reading->repos.items[0]) > pin &&
+           !has_any(&reading->words, asking_the_subject);
+}
+
+static int needs_met(read_context *context, ask_reading *reading, const ask_shape *shape) {
+    if (shape->needs == NEEDS_OBJECT) {
+        return strcmp(shape_object(reading), "?") != 0;
+    }
+    if (shape->needs == NEEDS_REPO) {
+        return reading->repos.count > 0;
+    }
+    if (shape->needs == NEEDS_ENTITY) {
+        if (reading->has_entity == 0) {
+            reading->has_entity = find_entity(context, reading) ? 1 : -1;
+        }
+        return reading->has_entity == 1;
+    }
+    return 1;
+}
+
+static const ask_shape *shape_answering(shape_answer answer) {
+    size_t index;
+    for (index = 0; index < SHAPE_COUNT; index++) {
+        if (shapes[index].answer == answer) {
+            return &shapes[index];
+        }
+    }
+    return NULL;
+}
+
+/** A shape typed by its name as the first word, else the first whose words the question holds and whose needs it meets. */
+static const ask_shape *choose_shape(read_context *context, ask_reading *reading) {
+    size_t index;
+    for (index = 0; reading->words.count > 0 && index < SHAPE_COUNT; index++) {
+        if (strcmp(reading->words.items[0], shapes[index].name) == 0 && needs_met(context, reading, &shapes[index])) {
+            return &shapes[index];
+        }
+    }
+    for (index = 0; index < SHAPE_COUNT; index++) {
+        if (shapes[index].first != NULL && has_any(&reading->words, shapes[index].first) &&
+            has_any(&reading->words, shapes[index].second) && needs_met(context, reading, &shapes[index])) {
+            if (shapes[index].answer == ANSWER_PINS && asks_pinned_by(reading)) {
+                return shape_answering(ANSWER_PINNED_BY);
+            }
+            return &shapes[index];
+        }
+    }
+    return NULL;
+}
+
+/** The word after `since`, which `changed` reads as a day or a commit. */
+static const char *since_word(const string_list *words) {
+    size_t index;
+    for (index = 0; index + 1 < words->count; index++) {
+        if (strcmp(words->items[index], "since") == 0) {
+            return words->items[index + 1];
+        }
+    }
+    return NULL;
 }
 
 /**
@@ -130,7 +317,6 @@ static void find_named(read_context *context, const char *sql, const string_list
 }
 
 static void read_question(read_context *context, const char *question, ask_reading *reading) {
-    size_t index;
     memset(reading, 0, sizeof *reading);
     reading->question = question;
     split_words(question, &reading->words);
@@ -143,18 +329,15 @@ static void read_question(read_context *context, const char *question, ask_readi
                "SELECT key, name, (SELECT count(*) FROM org o WHERE lower(o.name) = lower(org.name)) FROM org WHERE "
                "kind IN ('org', 'sub-org') ORDER BY key",
                &reading->words, &reading->orgs);
-    for (index = 0; reading->shape == NULL && index < sizeof shapes / sizeof shapes[0]; index++) {
-        if (has_any(&reading->words, shapes[index].first) && has_any(&reading->words, shapes[index].second) &&
-            (shapes[index].fact_kind != NULL || reading->repos.count > 0)) {
-            reading->shape = &shapes[index];
-        }
-    }
+    reading->since = since_word(&reading->words);
+    reading->shape = choose_shape(context, reading);
     reading->what_is = reading->shape == NULL && reading->repos.count > 0 && reading->words.count >= 2 &&
                        strcmp(reading->words.items[0], "what") == 0 &&
                        (strcmp(reading->words.items[1], "is") == 0 || strcmp(reading->words.items[1], "'s") == 0);
 }
 
 static void free_reading(ask_reading *reading) {
+    tarn_target_free(&reading->entity);
     string_list_free(&reading->words);
     string_list_free(&reading->terms);
     string_list_free(&reading->repos);
@@ -200,6 +383,19 @@ static void add_reading_item(read_context *context, const ask_reading *reading) 
         answer_add_shown(item, "orgs", orgs, text);
         sqlite3_free(text);
     }
+    if (reading->shape != NULL && reading->shape->needs == NEEDS_ENTITY) {
+        char *entity = reading->entity.path != NULL ? sqlite3_mprintf("%s/%s", reading->entity.key, reading->entity.path)
+                                                    : sqlite3_mprintf("%s", reading->entity.key);
+        text = sqlite3_mprintf("about %s", entity);
+        answer_add_shown(item, "about", entity, text);
+        sqlite3_free(text);
+        sqlite3_free(entity);
+    }
+    if (reading->shape != NULL && reading->shape->answer == ANSWER_CHANGED && reading->since != NULL) {
+        text = sqlite3_mprintf("since %s", reading->since);
+        answer_add_shown(item, "since", reading->since, text);
+        sqlite3_free(text);
+    }
     free(terms);
     free(named);
     free(orgs);
@@ -242,96 +438,6 @@ static int answer_what_is(read_context *context, const ask_reading *reading) {
     }
     sqlite3_finalize(query);
     return reading->repos.count > 0;
-}
-
-/** The word naming the object a shape is asked about, one holding a dot or a slash such as `merge.yml`, or `?`. */
-static const char *shape_object(const ask_reading *reading) {
-    size_t index;
-    for (index = 0; index < reading->words.count; index++) {
-        const char *word = reading->words.items[index];
-        if (strchr(word, '.') != NULL || strchr(word, '/') != NULL) {
-            return word;
-        }
-    }
-    return "?";
-}
-
-static void add_fact_item(read_context *context, const char *kind, const char *columns, sqlite3_stmt *row) {
-    answer_item *item = answer_add_item(&context->answer, "fact", 1);
-    const char *at = columns + strcspn(columns, " ");
-    int column = 7;
-    char *where = sqlite3_mprintf("%s/%s:%lld", (const char *)sqlite3_column_text(row, 2),
-                                  (const char *)sqlite3_column_text(row, 3), sqlite3_column_int64(row, 4));
-    const char *resolution = read_column_value(columns, "resolution", row, 6);
-    int computed = resolution != NULL && strcmp(resolution, "computed") == 0;
-    answer_add_text(item, "subject", (const char *)sqlite3_column_text(row, 0), ANSWER_SHOW_VALUE);
-    answer_add_text(item, "fact_kind", kind, ANSWER_SHOW_VALUE);
-    read_add_fact_object(item, (const char *)sqlite3_column_text(row, 1), resolution, where);
-    while (*at == ' ') {
-        at++;
-    }
-    while (*at != '\0') {
-        size_t length = strcspn(at, " ");
-        char *name = memory_copy_bytes(at, length);
-        const char *value = (const char *)sqlite3_column_text(row, column++);
-        if (value != NULL && value[0] != '\0') {
-            char *text = sqlite3_mprintf("%s=%s", name, value);
-            answer_add_shown(item, name, value, text);
-            sqlite3_free(text);
-        }
-        free(name);
-        at += length;
-        while (*at == ' ') {
-            at++;
-        }
-    }
-    answer_add_text(item, "at", where, computed ? ANSWER_SHOW_HIDDEN : ANSWER_SHOW_VALUE);
-    sqlite3_free(where);
-}
-
-/**
- * A shape over one fact kind: every fact of it in scope, about the object the words name when they name one. The
- * file shapes say which languages they read, since only CMake is extracted for them so far.
- */
-static int answer_fact_shape(read_context *context, const ask_shape *shape, const char *columns,
-                             const ask_reading *reading) {
-    tarn_pattern pattern;
-    string_list parameters;
-    sqlite3_stmt *query;
-    answer_item *item;
-    char *sql;
-    char *note;
-    long long count = 0;
-    size_t index;
-    memset(&pattern, 0, sizeof pattern);
-    pattern.subject = "?";
-    pattern.kind = (char *)shape->fact_kind;
-    pattern.object = (char *)shape_object(reading);
-    string_list_init(&parameters);
-    sql = tarn_pattern_sql(&pattern, &parameters);
-    query = read_prepare(context, sql);
-    for (index = 0; query != NULL && index < parameters.count; index++) {
-        sqlite3_bind_text(query, (int)index + 1, parameters.items[index], -1, SQLITE_STATIC);
-    }
-    while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
-        count++;
-    }
-    item = answer_add_item(&context->answer, "shape", 0);
-    note = sqlite3_mprintf("%lld %s %s%s", count, shape->fact_kind, count == 1 ? "fact" : "facts",
-                           strcmp(shape->fact_kind, "writes-file") == 0 || strcmp(shape->fact_kind, "reads-file") == 0
-                               ? ", read from CMake only; the gate decided against path extractors for C, TypeScript and shell"
-                               : "");
-    answer_add_text(item, "name", shape->name, ANSWER_SHOW_VALUE);
-    answer_add_text(item, "note", note, ANSWER_SHOW_VALUE);
-    sqlite3_free(note);
-    sqlite3_reset(query);
-    while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
-        add_fact_item(context, shape->fact_kind, columns, query);
-    }
-    sqlite3_finalize(query);
-    free(sql);
-    string_list_free(&parameters);
-    return count > 0;
 }
 
 /** Whether a file lies under a folder named `test`, `tests` or `testing`, so what it writes only a test writes. */
@@ -491,13 +597,23 @@ static void add_not_extracted(read_context *context) {
     sqlite3_finalize(query);
 }
 
+/** Names on the shape the languages whose writes it reads and that no other language's writes are in it. */
+static void add_coverage(answer_item *shape) {
+    answer_add_text(shape, "covers", TARN_LANGUAGE_WITH_SINKS, ANSWER_SHOW_NAMED);
+    answer_add_text(shape, "not_covered",
+                    "C, TypeScript, shell and every other language, whose writes tarn does not read; those in scope "
+                    "are listed as not extracted",
+                    ANSWER_SHOW_NAMED);
+}
+
 /**
  * `files written` and `files read` (spec 6.5): the shape's facts in scope grouped by resolved target, each group with
  * the repos and orgs that write and read it, every computed site a group of its own, test files' sites left out
  * unless `--tests`, and the languages in scope whose writes are not extracted.
  */
 static int answer_file_shape(read_context *context, const ask_shape *shape, const ask_reading *reading) {
-    const char *object = shape_object(reading);
+    char *object = strcmp(shape_object(reading), "?") == 0 ? memory_copy_string("?")
+                                                           : spelt_as_asked(reading->question, shape_object(reading));
     char *table = sqlite3_mprintf("fact_%s", strcmp(shape->fact_kind, "writes-file") == 0 ? "writes_file" : "reads_file");
     char *sql = sqlite3_mprintf("SELECT f.repo, f.file, f.line, f.target, r.org, f.resolution FROM \"%w\" f JOIN "
                                 "scope_file c ON c.repo = f.repo AND c.file = f.file AND c.blob = f.blob JOIN repo r ON "
@@ -535,6 +651,9 @@ static int answer_file_shape(read_context *context, const ask_shape *shape, cons
     answer_add_text(item, "name", shape->name, ANSWER_SHOW_VALUE);
     answer_add_text(item, "note", note, ANSWER_SHOW_VALUE);
     sqlite3_free(note);
+    if (shape->answer == ANSWER_WHO_WRITES) {
+        add_coverage(item);
+    }
     {
         size_t index;
         for (index = 0; index < targets.count; index++) {
@@ -550,21 +669,11 @@ static int answer_file_shape(read_context *context, const ask_shape *shape, cons
     }
     sqlite3_finalize(query);
     add_not_extracted(context);
+    free(object);
     string_list_free(&targets);
     sqlite3_free(sql);
     sqlite3_free(table);
     return sites > 0;
-}
-
-/** Whether the length bytes at text equal word, ignoring ASCII case. */
-static int starts_ignoring_case(const char *text, const char *word, size_t length) {
-    size_t index;
-    for (index = 0; index < length; index++) {
-        if (text[index] == '\0' || tolower((unsigned char)text[index]) != tolower((unsigned char)word[index])) {
-            return 0;
-        }
-    }
-    return 1;
 }
 
 static int is_question_word(const char *word) {
@@ -616,6 +725,19 @@ static char *symbol_asked(const char *question, const ask_reading *reading) {
 }
 
 /**
+ * The names matching the symbol are found in the interned names first, then their postings by the posting key, which
+ * leads with the name; the CTE is materialized and the joins are CROSS JOINs so SQLite keeps that order.
+ * @implNote Left to itself the planner scanned every content row and every posting (1.7 million on the real tree,
+ * 5.2 s for the query alone); in this order the same query takes 0.1 s.
+ */
+static const char references_sql[] =
+    "WITH wanted(id, text) AS MATERIALIZED (SELECT id, text FROM name WHERE text = ?1 OR text GLOB ?1 || '_*' OR text "
+    "GLOB '*_' || ?1 OR text GLOB '*_' || ?1 || '_*') SELECT c.repo, c.file, min(d.line), group_concat(DISTINCT "
+    "w.text) FROM wanted w CROSS JOIN fact_references_data d ON d.identifier = w.id CROSS JOIN content c ON c.id = "
+    "d.content JOIN scope_file s ON s.repo = c.repo AND s.file = c.file AND s.blob = c.blob GROUP BY c.repo, c.file "
+    "ORDER BY c.repo, c.file";
+
+/**
  * Every file in scope posting the symbol as a name or as an underscore-separated part of one (`runtime_processes_run`
  * for `processes`), once per file with the line it first appears on and the names it posts.
  */
@@ -628,11 +750,7 @@ static int answer_references(read_context *context, const char *question, const 
     if (symbol == NULL) {
         return 0;
     }
-    query = read_prepare(context, "SELECT f.repo, f.file, min(f.line), group_concat(DISTINCT f.identifier) FROM "
-                                  "fact_references f JOIN scope_file s ON s.repo = f.repo AND s.file = f.file AND s.blob = "
-                                  "f.blob WHERE f.identifier = ?1 OR f.identifier GLOB ?1 || '_*' OR f.identifier GLOB '*_' "
-                                  "|| ?1 OR f.identifier GLOB '*_' || ?1 || '_*' GROUP BY f.repo, f.file ORDER BY f.repo, "
-                                  "f.file");
+    query = read_prepare(context, references_sql);
     sqlite3_bind_text(query, 1, symbol, -1, SQLITE_TRANSIENT);
     while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
         file_count++;
@@ -657,39 +775,63 @@ static int answer_references(read_context *context, const char *question, const 
     return file_count > 0;
 }
 
+/** `pins`: what the repo named pins, else what pins the object a word names, else every pin in scope. */
+static int answer_pins(read_context *context, const ask_shape *shape, const ask_reading *reading) {
+    if (reading->repos.count > 0) {
+        return shape_facts(context, shape->name, shape->fact_kind, reading->repos.items[0], "?", "");
+    }
+    return shape_facts(context, shape->name, shape->fact_kind, "?", shape_object(reading), "");
+}
+
+static int add_refusal(read_context *context, const char *name, const char *note) {
+    answer_item *item = answer_add_item(&context->answer, "shape", 0);
+    answer_add_text(item, "name", name, ANSWER_SHOW_VALUE);
+    answer_add_text(item, "note", note, ANSWER_SHOW_VALUE);
+    return 0;
+}
+
+/** `explains` and `changed` read a repo, a folder or a file; a section stands for its file. */
+static int answer_entity_shape(read_context *context, const ask_reading *reading) {
+    const tarn_target *entity = &reading->entity;
+    size_t limit = context->options.limit > 0 ? context->options.limit : DEFAULT_LIMIT;
+    if (entity->kind == TARGET_ORG) {
+        return add_refusal(context, reading->shape->name, "this shape reads a repo, a folder or a file, not an org");
+    }
+    if (reading->shape->answer == ANSWER_EXPLAINS) {
+        return shape_explains(context, entity);
+    }
+    if (reading->since != NULL && !history_since_is_valid(reading->since)) {
+        return add_refusal(context, reading->shape->name, "since reads a day (YYYY-MM-DD) or a commit id");
+    }
+    return shape_changed(context, entity, reading->since, limit) > 0;
+}
+
 /** Runs the shape the words were read as; returns 1 when it answered with facts. */
 static int answer_shape(read_context *context, const ask_reading *reading) {
-    char *columns;
+    const ask_shape *shape = reading->shape;
     if (reading->what_is) {
         return answer_what_is(context, reading);
     }
-    if (reading->shape == NULL) {
+    if (shape == NULL) {
         return 0;
     }
-    if (reading->shape->fact_kind == NULL) {
+    switch (shape->answer) {
+    case ANSWER_TASKS:
         return answer_tasks(context, reading);
-    }
-    columns = tarn_pattern_columns(reading->shape->fact_kind);
-    if (columns == NULL) {
-        answer_item *item = answer_add_item(&context->answer, "shape", 0);
-        char *note = sqlite3_mprintf("the fact kind %s is not built yet", reading->shape->fact_kind);
-        answer_add_text(item, "name", reading->shape->name, ANSWER_SHOW_VALUE);
-        answer_add_text(item, "note", note, ANSWER_SHOW_VALUE);
-        sqlite3_free(note);
-        return 0;
-    }
-    if (strcmp(reading->shape->fact_kind, "references") == 0) {
-        free(columns);
+    case ANSWER_REFERENCES:
         return answer_references(context, reading->question, reading);
-    }
-    if (strcmp(reading->shape->fact_kind, "writes-file") == 0 || strcmp(reading->shape->fact_kind, "reads-file") == 0) {
-        free(columns);
-        return answer_file_shape(context, reading->shape, reading);
-    }
-    {
-        int answered = answer_fact_shape(context, reading->shape, columns, reading);
-        free(columns);
-        return answered;
+    case ANSWER_FILES:
+    case ANSWER_WHO_WRITES:
+        return answer_file_shape(context, shape, reading);
+    case ANSWER_PINS:
+        return answer_pins(context, shape, reading);
+    case ANSWER_PINNED_BY:
+        return shape_pinned_by(context, reading->repos.items[0]);
+    case ANSWER_EXPLAINS:
+    case ANSWER_CHANGED:
+        return answer_entity_shape(context, reading);
+    default:
+        return shape_facts(context, shape->name, shape->fact_kind, "?", shape_object(reading), "");
     }
 }
 

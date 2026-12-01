@@ -61,6 +61,7 @@ add_library(tarn_objects OBJECT
     src/git_folder.c
     src/git_log.c
     src/git_refs.c
+    src/history.c
     src/hosts.c
     src/ignore.c
     src/indexer.c
@@ -87,6 +88,7 @@ add_library(tarn_objects OBJECT
     src/rule_purpose.c
     src/rules.c
     src/schema.c
+    src/shapes.c
     src/snapshot.c
     src/store.c
     src/string_list.c
@@ -100,6 +102,9 @@ tarn_strict_warnings(tarn_objects)
 
 add_executable(tarn src/main.c)
 target_link_libraries(tarn PRIVATE tarn_objects)
+if(WIN32)
+    target_link_libraries(tarn PRIVATE shell32)
+endif()
 tarn_strict_warnings(tarn)
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
