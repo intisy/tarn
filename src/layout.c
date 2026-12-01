@@ -17,7 +17,6 @@
 typedef struct {
     tarn_layout *layout;
     size_t capacity;
-    size_t root_org;
 } layout_builder;
 
 static size_t add_node(layout_builder *builder, tarn_layout_kind kind, tarn_layout_reason reason, const char *path,
@@ -33,7 +32,7 @@ static size_t add_node(layout_builder *builder, tarn_layout_kind kind, tarn_layo
     node->kind = kind;
     node->reason = reason;
     node->path = memory_copy_string(path);
-    node->name = memory_copy_string(path[0] == '\0' ? path_base_name(layout->root) : path_base_name(path));
+    node->name = memory_copy_string(path_base_name(path));
     node->parent = parent;
     node->owner = LAYOUT_NO_PARENT;
     string_list_init(&node->locations);
@@ -51,9 +50,23 @@ int tarn_is_checkout(const char *folder) {
     return found;
 }
 
+/** Whether a folder on the way to path, the last part not counted, is named `vendor`. */
+static int under_vendor_folder(const char *relative) {
+    const char *start = relative;
+    const char *slash;
+    while ((slash = strchr(start, '/')) != NULL) {
+        if (slash - start == 6 && strncmp(start, "vendor", 6) == 0) {
+            return 1;
+        }
+        start = slash + 1;
+    }
+    return 0;
+}
+
 static size_t add_repo(layout_builder *builder, const char *relative, size_t parent) {
     size_t index = add_node(builder, LAYOUT_REPO, LAYOUT_BY_CHECKOUT, relative, parent);
     char *folder = on_disk(builder, relative);
+    builder->layout->nodes[index].vendored = under_vendor_folder(relative);
     tarn_remotes_read(folder, &builder->layout->nodes[index].remotes);
     string_list_push(&builder->layout->nodes[index].locations, relative);
     free(folder);
@@ -185,13 +198,6 @@ static void walk_grouping(layout_builder *builder, size_t parent, const char *re
     directory_listing_free(&listing);
 }
 
-static size_t root_org(layout_builder *builder) {
-    if (builder->root_org == LAYOUT_NO_PARENT) {
-        builder->root_org = add_node(builder, LAYOUT_ORG, LAYOUT_BY_ROOT_FOLDER, "", LAYOUT_NO_PARENT);
-    }
-    return builder->root_org;
-}
-
 static int has_repo_after(const tarn_layout *layout, size_t first) {
     size_t index;
     for (index = first + 1; index < layout->count; index++) {
@@ -204,7 +210,7 @@ static int has_repo_after(const tarn_layout *layout, size_t first) {
 
 /**
  * A checkout directly under the root is an org when it holds further checkouts (a superproject such as `scad`), with
- * its own checkout one of its repos; otherwise it is a repo of the org named after the root.
+ * its own checkout one of its repos; otherwise it is a root repo, which belongs to no org.
  */
 static void read_root_checkout(layout_builder *builder, const char *name) {
     size_t org = add_node(builder, LAYOUT_ORG, LAYOUT_BY_FAMILY, name, LAYOUT_NO_PARENT);
@@ -212,7 +218,7 @@ static void read_root_checkout(layout_builder *builder, const char *name) {
     walk_grouping(builder, org, name);
     if (!has_repo_after(builder->layout, repo)) {
         builder->layout->nodes[org].kind = LAYOUT_DROPPED;
-        builder->layout->nodes[repo].parent = root_org(builder);
+        builder->layout->nodes[repo].parent = LAYOUT_NO_PARENT;
     }
 }
 
@@ -248,9 +254,10 @@ static void assign_owners(tarn_layout *layout) {
     }
 }
 
+/** A repo's account, NULL for a vendored repo, whose account is someone else's by design. */
 static const char *repo_account(const tarn_layout_node *node) {
     const tarn_remote *remote = tarn_remotes_primary(&node->remotes);
-    return remote != NULL && remote->account[0] != '\0' ? remote->account : NULL;
+    return !node->vendored && remote != NULL && remote->account[0] != '\0' ? remote->account : NULL;
 }
 
 /** The account more than half of an owner's own repos use, or NULL when none has a strict majority. */
@@ -258,7 +265,8 @@ static const char *majority_account(const tarn_layout *layout, size_t owner) {
     size_t index;
     size_t total = 0;
     for (index = 0; index < layout->count; index++) {
-        if (layout->nodes[index].kind == LAYOUT_REPO && layout->nodes[index].owner == owner) {
+        if (layout->nodes[index].kind == LAYOUT_REPO && layout->nodes[index].owner == owner &&
+            !layout->nodes[index].vendored) {
             total++;
         }
     }
@@ -420,7 +428,6 @@ int tarn_layout_read(const char *root, tarn_layout *layout) {
     }
     builder.layout = layout;
     builder.capacity = 0;
-    builder.root_org = LAYOUT_NO_PARENT;
     read_root(&builder, &listing);
     directory_listing_free(&listing);
     merge_same_repos(&builder);
@@ -465,8 +472,6 @@ const char *tarn_layout_reason_name(tarn_layout_reason reason) {
         return "account-name";
     case LAYOUT_BY_GROUP:
         return "group";
-    case LAYOUT_BY_ROOT_FOLDER:
-        return "root-folder";
     default:
         return "checkout";
     }
@@ -494,6 +499,9 @@ static char *describe_node(const tarn_layout_node *node, size_t depth) {
     }
     if (tarn_remotes_primary(&node->remotes) == NULL) {
         append_text(&line, " [no remote]");
+    }
+    if (node->vendored) {
+        append_text(&line, " [vendored]");
     }
     if (node->account_differs != NULL) {
         append_text(&line, " [account differs: ");

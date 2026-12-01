@@ -64,7 +64,7 @@ print_findings() {
     fi
 }
 
-# Exit 2 means no root is remembered or the folder is in no repo under it, which is no failure of the index; a run
+# Exit 2 means the index is empty or knows no repo holding the folder, which is no failure of the index; a run
 # past the limit is stopped, and the next read command finishes it.
 index_working_repo() {
     "$1" index --repo "$PWD" > /dev/null 2>&1 &

@@ -5,10 +5,10 @@
 
 #include <stddef.h>
 
-/** One Markdown file of one repo at one role, its content as git holds it. */
+/** One Markdown file of one repo at one blob, its content as git holds it. */
 typedef struct {
     const char *repo;
-    const char *role;
+    const char *blob;
     const char *path;
     const char *content;
     size_t length;

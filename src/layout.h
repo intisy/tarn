@@ -14,7 +14,6 @@ typedef enum {
     LAYOUT_BY_DOCS_TREE,
     LAYOUT_BY_ACCOUNT_NAME,
     LAYOUT_BY_GROUP,
-    LAYOUT_BY_ROOT_FOLDER,
     LAYOUT_BY_CHECKOUT
 } tarn_layout_reason;
 
@@ -23,12 +22,17 @@ typedef enum {
 typedef struct {
     tarn_layout_kind kind;
     tarn_layout_reason reason;
-    /** Relative to the root with forward slashes; a repo's first location; "" for the org named after the root. */
+    /** Relative to the root with forward slashes; a repo's first location. */
     char *path;
     char *name;
     size_t parent;
-    /** The nearest enclosing org or sub-org of a repo or group, LAYOUT_NO_PARENT for an org. */
+    /** The nearest enclosing org or sub-org of a repo or group, LAYOUT_NO_PARENT for an org and for a root repo. */
     size_t owner;
+    /**
+     * A repo under a grouping folder named `vendor`: someone else's code kept beside ours, listed with its remote and
+     * never indexed.
+     */
+    int vendored;
     tarn_remotes remotes;
     /** Every checkout of one repo, the first being path; a repo is one by its root commit and its remote. */
     string_list locations;

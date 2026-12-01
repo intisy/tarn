@@ -42,5 +42,10 @@ void tarn_rank_terms(const char *question, string_list *terms);
  */
 int tarn_rank_docs(read_context *context, const string_list *terms, const rank_options *options, ranked_docs *docs);
 void tarn_ranked_docs_free(ranked_docs *docs);
+/**
+ * Whether an FAQ entry's question matches the asked words: at least 2 of its meaningful words, and at least 60% of
+ * them, are among the asked words.
+ */
+int tarn_rank_faq_matches(const string_list *asked_words, const char *question);
 
 #endif

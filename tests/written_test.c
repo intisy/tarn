@@ -43,7 +43,6 @@ static void index_fixture(written_fixture *made) {
     options.fetch = 0;
     options.branches = TARN_BRANCHES_REMOTE;
     options.work_folder = made->work;
-    options.only_repo = NULL;
     EXPECT_TRUE(tarn_layout_read(made->root, &layout) == 0);
     EXPECT_TRUE(tarn_index_root(made->store, &layout, &options, &summary) == 0);
     tarn_layout_free(&layout);
@@ -84,8 +83,8 @@ static void descent_doc_sections_are_current(const char *work_folder) {
     make_repo(work_folder, &made, files);
     index_fixture(&made);
     expect_answer(made.store,
-                  "SELECT title || ' ' || tarn_kind || ' ' || line FROM section WHERE section MATCH 'fetch' "
-                  "AND file = 'docs/guide.md'",
+                  "SELECT section.title || ' ' || tarn_kind || ' ' || line FROM section JOIN section_search ON "
+                  "section_search.rowid = section.id WHERE section_search MATCH 'fetch' AND file = 'docs/guide.md'",
                   "Freshness current 5");
     expect_answer(made.store, "SELECT count(*) FROM section WHERE file = 'docs/guide.md'", "2");
     expect_answer(made.store, "SELECT tarn_kind FROM section WHERE file = 'notes/scratch.md'", "other");
@@ -130,7 +129,7 @@ static void faq_yields_targets_not_sections(const char *work_folder) {
     make_repo(work_folder, &made, files);
     index_fixture(&made);
     expect_answer(made.store, "SELECT question || '|' || targets FROM faq",
-                  "How is a tree found?|docs/index.md https://github.com/intisy/tarn/blob/main/src/layout.c");
+                  "How is a tree found?|docs/index.md\nhttps://github.com/intisy/tarn/blob/main/src/layout.c");
     expect_answer(made.store, "SELECT count(*) FROM section WHERE file = 'FAQ.md'", "0");
     expect_answer(made.store, "SELECT count(*) FROM link WHERE relation = 'answers'", "2");
     free_fixture(&made);

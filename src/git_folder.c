@@ -57,6 +57,20 @@ static char *common_folder(const char *own) {
     return common;
 }
 
+long long git_index_time(const char *checkout) {
+    git_folders folders;
+    char *index;
+    long long seconds;
+    if (git_folders_find(checkout, &folders) != 0) {
+        return 0;
+    }
+    index = path_join(folders.own, "index");
+    seconds = directory_modified_time(index);
+    free(index);
+    git_folders_free(&folders);
+    return seconds;
+}
+
 int git_folders_find(const char *checkout, git_folders *folders) {
     folders->own = own_folder(checkout);
     folders->common = NULL;

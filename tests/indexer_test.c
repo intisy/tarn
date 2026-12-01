@@ -10,6 +10,7 @@
 #include "test_git.h"
 
 #include <stdlib.h>
+#include <time.h>
 
 typedef struct {
     char *seed;
@@ -69,7 +70,6 @@ static tarn_index_options default_options(const fixture *made) {
     options.fetch = 0;
     options.branches = TARN_BRANCHES_REMOTE;
     options.work_folder = made->work;
-    options.only_repo = NULL;
     return options;
 }
 
@@ -281,6 +281,181 @@ static void read_command_reindexes_moved_repo(const char *work_folder) {
     free_fixture(&made);
 }
 
+static long long stored_number(tarn_store *store, const char *sql) {
+    char *text = answer(store, sql);
+    long long number = strtoll(text, NULL, 10);
+    free(text);
+    return number;
+}
+
+/** Waits until the clock has passed seconds, so a time written next differs from one written before. */
+static void wait_past(long long seconds) {
+    while ((long long)time(NULL) <= seconds) {
+    }
+}
+
+static void vendored_repo_not_indexed(const char *work_folder) {
+    fixture made;
+    tarn_store *store = open_store(work_folder);
+    tarn_index_options options;
+    tarn_index_summary summary;
+    char *vendored = path_join(work_folder, "root/org/vendor/lib");
+    make_fixture(work_folder, &made);
+    directory_make_all(vendored);
+    free(git_in(vendored, "init", "-q", "-b", "main", NULL));
+    run_git(vendored, "remote", "add", "origin", "https://github.com/someone/lib.git");
+    commit_file(vendored, "docs/README.md", "# Lib\n\nA library someone else writes.\n", "lib");
+    options = default_options(&made);
+    summary = index_root(store, &made, &options);
+    expect_answer(store, "SELECT vendored || ' ' || remote_url FROM repo WHERE key = 'org/vendor/lib'",
+                  "1 https://github.com/someone/lib.git");
+    expect_answer(store, "SELECT count(*) FROM file WHERE repo = 'org/vendor/lib'", "0");
+    expect_answer(store, "SELECT count(*) FROM section WHERE repo = 'org/vendor/lib'", "0");
+    expect_answer(store, "SELECT count(*) FROM branch_read WHERE repo = 'org/vendor/lib'", "0");
+    EXPECT_TRUE(summary.repos_failed == 0);
+    tarn_store_close(store);
+    free(vendored);
+    free_fixture(&made);
+}
+
+static void identical_blob_stored_once(const char *work_folder) {
+    fixture made;
+    tarn_store *store = open_store(work_folder);
+    tarn_index_options options;
+    make_fixture(work_folder, &made);
+    options = default_options(&made);
+    index_root(store, &made, &options);
+    expect_answer(store, "SELECT count(*) FROM file WHERE repo = 'org/app' AND path = 'docs/README.md'", "2");
+    expect_answer(store, "SELECT count(*) FROM section WHERE repo = 'org/app' AND file = 'docs/README.md'", "1");
+    expect_answer(store, "SELECT count(*) FROM section WHERE repo = 'org/app' AND file = 'docs/dev.md'", "1");
+    tarn_store_close(store);
+    free_fixture(&made);
+}
+
+static void forget_roles_gone(const char *work_folder) {
+    fixture made;
+    tarn_store *store = open_store(work_folder);
+    tarn_index_options options;
+    make_fixture(work_folder, &made);
+    options = default_options(&made);
+    index_root(store, &made, &options);
+    run_git(made.app, "update-ref", "-d", "refs/remotes/origin/development", NULL);
+    index_root(store, &made, &options);
+    expect_answer(store, "SELECT count(*) FROM branch_read WHERE repo = 'org/app' AND role = 'development'", "0");
+    expect_answer(store, "SELECT count(*) FROM file WHERE repo = 'org/app' AND role = 'development'", "0");
+    expect_answer(store, "SELECT count(*) FROM section WHERE repo = 'org/app' AND file = 'docs/dev.md'", "0");
+    expect_answer(store, "SELECT count(*) FROM section WHERE repo = 'org/app' AND file = 'docs/README.md'", "1");
+    tarn_store_close(store);
+    free_fixture(&made);
+}
+
+static void file_forget_keeps_shared_content(const char *work_folder) {
+    fixture made;
+    tarn_store *store = open_store(work_folder);
+    tarn_index_options options;
+    make_fixture(work_folder, &made);
+    options = default_options(&made);
+    index_root(store, &made, &options);
+    EXPECT_TRUE(tarn_store_file_forget(store, "org/app", "development", "docs/README.md") == 0);
+    expect_answer(store, "SELECT group_concat(role) FROM file WHERE repo = 'org/app' AND path = 'docs/README.md'",
+                  "default");
+    expect_answer(store, "SELECT count(*) FROM section WHERE repo = 'org/app' AND file = 'docs/README.md'", "1");
+    EXPECT_TRUE(tarn_store_file_forget(store, "org/app", "default", "docs/README.md") == 0);
+    expect_answer(store, "SELECT count(*) FROM file WHERE repo = 'org/app' AND path = 'docs/README.md'", "0");
+    expect_answer(store, "SELECT count(*) FROM section WHERE repo = 'org/app' AND file = 'docs/README.md'", "0");
+    tarn_store_close(store);
+    free_fixture(&made);
+}
+
+static void unchanged_repo_starts_no_git(const char *work_folder) {
+    fixture made;
+    tarn_store *store = open_store(work_folder);
+    tarn_index_options options;
+    tarn_scope scope;
+    tarn_index_summary summary;
+    long before;
+    char *index_file;
+    char *content;
+    size_t length;
+    make_fixture(work_folder, &made);
+    string_list_init(&scope.repos);
+    options = default_options(&made);
+    index_root(store, &made, &options);
+    before = process_run_count();
+    index_root(store, &made, &options);
+    EXPECT_TRUE(tarn_freshen(store, &scope, &options, &summary) == 0);
+    EXPECT_TRUE(process_run_count() == before);
+    expect_answer(store, "SELECT dirty FROM repo WHERE key = 'org/app'", "0");
+    write_file(made.app, "docs/README.md", "# Dirty\n");
+    run_git(made.app, "add", "docs/README.md", NULL, NULL);
+    index_file = path_join(made.app, ".git/index");
+    wait_past(stored_number(store, "SELECT index_time FROM repo WHERE key = 'org/app'"));
+    EXPECT_TRUE(directory_read_file(index_file, &content, &length) == 0);
+    EXPECT_TRUE(directory_replace_file(index_file, content, length) == 0);
+    EXPECT_TRUE(tarn_freshen(store, &scope, &options, &summary) == 0);
+    expect_answer(store, "SELECT dirty FROM repo WHERE key = 'org/app'", "1");
+    free(content);
+    free(index_file);
+    tarn_store_close(store);
+    free_fixture(&made);
+}
+
+static void unborn_head_is_empty(const char *work_folder) {
+    fixture made;
+    tarn_store *store = open_store(work_folder);
+    tarn_index_options options;
+    tarn_index_summary summary;
+    char *empty = path_join(work_folder, "root/org/empty");
+    make_fixture(work_folder, &made);
+    directory_make_all(empty);
+    free(git_in(empty, "init", "-q", "-b", "main", NULL));
+    options = default_options(&made);
+    summary = index_root(store, &made, &options);
+    EXPECT_TRUE(summary.repos_failed == 0);
+    expect_answer(store, "SELECT empty FROM repo WHERE key = 'org/empty'", "1");
+    tarn_store_close(store);
+    free(empty);
+    free_fixture(&made);
+}
+
+static void fetch_refreshes_fetch_time(const char *work_folder) {
+    fixture made;
+    tarn_store *store = open_store(work_folder);
+    tarn_index_options options;
+    long long first;
+    make_fixture(work_folder, &made);
+    options = default_options(&made);
+    options.fetch = 1;
+    index_root(store, &made, &options);
+    first = stored_number(store, "SELECT fetched_at FROM branch_read WHERE repo = 'org/app' AND role = 'default'");
+    EXPECT_TRUE(first > 0);
+    wait_past(first + 1);
+    index_root(store, &made, &options);
+    EXPECT_TRUE(stored_number(store, "SELECT fetched_at FROM branch_read WHERE repo = 'org/app' AND role = "
+                                     "'default'") > first);
+    tarn_store_close(store);
+    free_fixture(&made);
+}
+
+static void remote_url_without_userinfo(const char *work_folder) {
+    fixture made;
+    tarn_store *store = open_store(work_folder);
+    tarn_index_options options;
+    char *secret = path_join(work_folder, "root/org/secret");
+    make_fixture(work_folder, &made);
+    directory_make_all(secret);
+    free(git_in(secret, "init", "-q", "-b", "main", NULL));
+    run_git(secret, "remote", "add", "origin", "https://someone:a-token@github.com/acme/secret.git");
+    commit_file(secret, "README.md", "Secret.\n", "secret");
+    options = default_options(&made);
+    index_root(store, &made, &options);
+    expect_answer(store, "SELECT remote_url || ' ' || account FROM repo WHERE key = 'org/secret'",
+                  "https://github.com/acme/secret.git acme");
+    tarn_store_close(store);
+    free(secret);
+    free_fixture(&made);
+}
+
 static const test_case cases[] = {
     {"branch-choice", branch_choice},
     {"without-a-remote", without_a_remote},
@@ -291,6 +466,14 @@ static const test_case cases[] = {
     {"dirty-tree-recorded-not-indexed", dirty_tree_recorded_not_indexed},
     {"fetch-runs-git-fetch", fetch_runs_git_fetch},
     {"read-command-reindexes-moved-repo", read_command_reindexes_moved_repo},
+    {"vendored-repo-not-indexed", vendored_repo_not_indexed},
+    {"identical-blob-stored-once", identical_blob_stored_once},
+    {"forget-roles-gone", forget_roles_gone},
+    {"file-forget-keeps-shared-content", file_forget_keeps_shared_content},
+    {"unchanged-repo-starts-no-git", unchanged_repo_starts_no_git},
+    {"unborn-head-is-empty", unborn_head_is_empty},
+    {"fetch-refreshes-fetch-time", fetch_refreshes_fetch_time},
+    {"remote-url-without-userinfo", remote_url_without_userinfo},
 };
 
 int main(int argument_count, char **arguments) {

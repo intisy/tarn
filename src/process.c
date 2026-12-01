@@ -153,7 +153,7 @@ static int start_and_collect(wchar_t *line, HANDLE input, HANDLE error, process_
     return (int)exit_code;
 }
 
-int process_run(const char *const *arguments, const char *input_path, process_output *out) {
+static int run_process(const char *const *arguments, const char *input_path, process_output *out) {
     wchar_t *line = command_line(arguments);
     HANDLE input = open_inheritable(input_path != NULL ? input_path : "NUL", 0);
     HANDLE error = open_inheritable("NUL", 1);
@@ -208,7 +208,7 @@ static int wait_for(pid_t child) {
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
 }
 
-int process_run(const char *const *arguments, const char *input_path, process_output *out) {
+static int run_process(const char *const *arguments, const char *input_path, process_output *out) {
     posix_spawn_file_actions_t actions;
     int pipe_ends[2];
     pid_t child;
@@ -238,3 +238,14 @@ int process_run(const char *const *arguments, const char *input_path, process_ou
 }
 
 #endif
+
+static long processes_run = 0;
+
+int process_run(const char *const *arguments, const char *input_path, process_output *out) {
+    processes_run++;
+    return run_process(arguments, input_path, out);
+}
+
+long process_run_count(void) {
+    return processes_run;
+}

@@ -86,7 +86,7 @@ static void junction_not_followed(const char *roots) {
 }
 
 static void root_of_repos(const char *roots) {
-    static const char *const expected[] = {"org root-of-repos (root-folder)", "  repo a", "  repo b", NULL};
+    static const char *const expected[] = {"repo a", "repo b", NULL};
     expect_layout(roots, "root-of-repos", expected);
 }
 
@@ -121,10 +121,20 @@ static void superproject_is_org(const char *roots) {
                                            "  group scad/models (group)",
                                            "    group scad/models/cases (group)",
                                            "      repo scad/models/cases/pi",
-                                           "org superproject-is-org (root-folder)",
-                                           "  repo workspace",
+                                           "repo workspace",
                                            NULL};
     expect_layout(roots, "superproject-is-org", expected);
+}
+
+static void vendor_folder_vendored(const char *roots) {
+    static const char *const expected[] = {"org intisy (family)",
+                                           "  group intisy/tools (group)",
+                                           "    repo intisy/tools/tarn",
+                                           "    repo intisy/tools/workflows",
+                                           "  group intisy/vendor (group)",
+                                           "    repo intisy/vendor/OmniRoute [vendored]",
+                                           NULL};
+    expect_layout(roots, "vendor-folder-vendored", expected);
 }
 
 static void foreign_files_unread(const char *roots) {
@@ -187,6 +197,7 @@ LAYOUT_CASE(account_differs)
 LAYOUT_CASE(same_repo_twice)
 LAYOUT_CASE(superproject_is_org)
 LAYOUT_CASE(foreign_files_unread)
+LAYOUT_CASE(vendor_folder_vendored)
 ROOT_CASE(root_remembered)
 ROOT_CASE(root_found_walking_up)
 
@@ -204,6 +215,7 @@ static const test_case cases[] = {
     {"same-repo-twice", run_same_repo_twice},
     {"superproject-is-org", run_superproject_is_org},
     {"foreign-files-unread", run_foreign_files_unread},
+    {"vendor-folder-vendored", run_vendor_folder_vendored},
     {"root-remembered", run_root_remembered},
     {"root-found-walking-up", run_root_found_walking_up},
 };

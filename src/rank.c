@@ -12,6 +12,8 @@
 #define BODY_WEIGHT "1.0"
 #define ORG_BOOST 1.2
 #define SOURCE_MIRROR_WEIGHT 0.5
+#define FAQ_SHARE 0.6
+#define FAQ_MINIMUM_TERMS 2
 
 typedef struct {
     const char *kind;
@@ -207,23 +209,21 @@ int tarn_rank_docs(read_context *context, const string_list *terms, const rank_o
     expression = match_expression(terms);
     query = read_prepare(context,
                          "SELECT section.repo, section.file, section.line, section.title, "
-                         READ_EFFECTIVE_KIND("section", "r") ", "
-                         "section.body, bm25(section, " TITLE_WEIGHT ", " BODY_WEIGHT "), repo.org FROM section "
-                         "JOIN scope_read r ON r.repo = section.repo AND r.role = section.role JOIN repo ON repo.key = "
-                         "section.repo WHERE section MATCH ?1 ORDER BY bm25(section, " TITLE_WEIGHT ", " BODY_WEIGHT
-                         ") LIMIT ?2");
+                         READ_EFFECTIVE_KIND("section", "r") ", section.body, bm25(section_search, " TITLE_WEIGHT ", "
+                         BODY_WEIGHT "), repo.org FROM section_search JOIN section ON section.id = "
+                         "section_search.rowid JOIN scope_file r ON r.repo = section.repo AND r.file = section.file "
+                         "AND r.blob = section.blob JOIN repo ON repo.key = section.repo WHERE section_search MATCH ?1 "
+                         "AND (?3 OR " READ_EFFECTIVE_KIND("section", "r") " NOT IN ('record', 'archived')) ORDER BY "
+                         "bm25(section_search, " TITLE_WEIGHT ", " BODY_WEIGHT ") LIMIT ?2");
     if (query == NULL) {
         free(expression);
         return -1;
     }
     sqlite3_bind_text(query, 1, expression, -1, SQLITE_STATIC);
     sqlite3_bind_int(query, 2, CANDIDATE_SECTIONS);
+    sqlite3_bind_int(query, 3, options->records);
     while (sqlite3_step(query) == SQLITE_ROW) {
         const char *kind = (const char *)sqlite3_column_text(query, 4);
-        int is_record = strcmp(kind, "record") == 0 || strcmp(kind, "archived") == 0;
-        if (is_record && !options->records) {
-            continue;
-        }
         take_section(docs, query,
                      -sqlite3_column_double(query, 6) * weight_of(kind) *
                          mirror_weight((const char *)sqlite3_column_text(query, 1)) *
@@ -239,4 +239,34 @@ void tarn_ranked_docs_free(ranked_docs *docs) {
     keep_best(docs, 0);
     free(docs->items);
     docs->items = NULL;
+}
+
+/** A word's length without a plural `s`, so `clocks` and `clock` share a stem and `use` and `user` do not. */
+static size_t stem_length(const char *word) {
+    size_t length = strlen(word);
+    return length > 3 && word[length - 1] == 's' && word[length - 2] != 's' ? length - 1 : length;
+}
+
+static int same_stem(const char *left, const char *right) {
+    size_t length = stem_length(left);
+    return length == stem_length(right) && strncmp(left, right, length) == 0;
+}
+
+int tarn_rank_faq_matches(const string_list *asked, const char *question) {
+    string_list terms;
+    size_t index;
+    size_t held = 0;
+    tarn_rank_terms(question, &terms);
+    for (index = 0; index < terms.count; index++) {
+        size_t word;
+        for (word = 0; word < asked->count; word++) {
+            if (same_stem(terms.items[index], asked->items[word])) {
+                held++;
+                break;
+            }
+        }
+    }
+    index = terms.count;
+    string_list_free(&terms);
+    return held >= FAQ_MINIMUM_TERMS && (double)held >= FAQ_SHARE * (double)index;
 }

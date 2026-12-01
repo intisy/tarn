@@ -25,8 +25,15 @@ int tarn_store_repo_commit(tarn_store *store);
 int tarn_store_repo_abandon(tarn_store *store);
 /** Deletes every row the repo owns, its facts included; called inside the repo's transaction. */
 int tarn_store_repo_forget(tarn_store *store, const char *repo);
-/** Deletes every row read from one file of a repo at one role, so the file can be read again or is gone. */
+/**
+ * Deletes a repo's file row at one role, and the rows read from its content when no other role still points at the
+ * same blob of the same path.
+ */
 int tarn_store_file_forget(tarn_store *store, const char *repo, const char *role, const char *file);
+/** Whether some role of the repo holds the file at that blob, so its content is already stored. */
+int tarn_store_content_shared(tarn_store *store, const char *repo, const char *file, const char *blob);
+/** Deletes the content rows of a repo that no file row points at any more, after file rows were deleted in bulk. */
+int tarn_store_content_collect(tarn_store *store, const char *repo);
 
 /** Runs one statement without results; returns 0 when it succeeded. */
 int tarn_store_execute(tarn_store *store, const char *statement);

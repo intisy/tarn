@@ -135,10 +135,53 @@ void answer_write_text(const tarn_answer *answer, FILE *out) {
     }
 }
 
+/** How many continuation bytes a lead byte announces, or -1 for a byte that cannot start a character. */
+static int continuation_count(unsigned char lead) {
+    if (lead >= 0xC2 && lead <= 0xDF) {
+        return 1;
+    }
+    if (lead >= 0xE0 && lead <= 0xEF) {
+        return 2;
+    }
+    if (lead >= 0xF0 && lead <= 0xF4) {
+        return 3;
+    }
+    return -1;
+}
+
+/** Whether a byte may follow at position (1 for the first continuation), refusing overlong forms and surrogates. */
+static int continues(unsigned char lead, int position, unsigned char byte) {
+    unsigned char low = 0x80;
+    unsigned char high = 0xBF;
+    if (position == 1) {
+        low = lead == 0xE0 ? 0xA0 : lead == 0xF0 ? 0x90 : 0x80;
+        high = lead == 0xED ? 0x9F : lead == 0xF4 ? 0x8F : 0xBF;
+    }
+    return byte >= low && byte <= high;
+}
+
+/**
+ * Writes the character at text, or U+FFFD for a byte sequence that is not UTF-8 (a file name in another encoding),
+ * and returns how many bytes it consumed.
+ */
+static size_t write_utf8(const unsigned char *text, FILE *out) {
+    int needed = continuation_count(text[0]);
+    int found = 0;
+    while (needed > 0 && found < needed && continues(text[0], found + 1, text[found + 1])) {
+        found++;
+    }
+    if (needed > 0 && found == needed) {
+        fwrite(text, 1, (size_t)needed + 1, out);
+    } else {
+        fputs("\xef\xbf\xbd", out);
+    }
+    return (size_t)found + 1;
+}
+
 void answer_write_json_string(const char *text, FILE *out) {
-    const unsigned char *character;
+    const unsigned char *character = (const unsigned char *)text;
     fputc('"', out);
-    for (character = (const unsigned char *)text; *character != '\0'; character++) {
+    while (*character != '\0') {
         if (*character == '"' || *character == '\\') {
             fputc('\\', out);
             fputc(*character, out);
@@ -148,9 +191,13 @@ void answer_write_json_string(const char *text, FILE *out) {
             fputs("\\t", out);
         } else if (*character < 0x20) {
             fprintf(out, "\\u%04x", *character);
+        } else if (*character >= 0x80) {
+            character += write_utf8(character, out);
+            continue;
         } else {
             fputc(*character, out);
         }
+        character++;
     }
     fputc('"', out);
 }

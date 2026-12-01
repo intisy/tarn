@@ -1,6 +1,7 @@
 #include "indexer.h"
 
 #include "git_batch.h"
+#include "git_folder.h"
 #include "git_log.h"
 #include "memory.h"
 #include "path.h"
@@ -158,7 +159,7 @@ static void store_file_row(repo_read *read, const git_tree_entry *entry, const c
 static void index_written(repo_read *read, const git_tree_entry *entry, const char *content, size_t length) {
     tarn_written_source source;
     source.repo = read->repo;
-    source.role = read->choice->role;
+    source.blob = entry->blob;
     source.path = entry->path;
     source.content = content;
     source.length = length;
@@ -188,6 +189,19 @@ static void forget_files_gone(repo_read *read, const stored_files *stored, const
     }
 }
 
+/** Points this role at content another role already read from the same path and blob; nothing is read again. */
+static void share_file_row(repo_read *read, const git_tree_entry *entry) {
+    sqlite3_stmt *statement =
+        prepare(read->store, "INSERT OR REPLACE INTO file(repo, role, path, blob, tarn_kind, first_line, purpose) "
+                             "SELECT repo, ?2, path, blob, tarn_kind, first_line, purpose FROM file WHERE repo = ?1 AND "
+                             "path = ?3 AND blob = ?4 LIMIT 1");
+    bind_text(statement, 1, read->repo);
+    bind_text(statement, 2, read->choice->role);
+    bind_text(statement, 3, entry->path);
+    bind_text(statement, 4, entry->blob);
+    finish(statement);
+}
+
 static void collect_changed(repo_read *read, const stored_files *stored, const git_tree *tree, string_list *blobs) {
     size_t index;
     read->changed = memory_allocate((tree->count + 1) * sizeof *read->changed);
@@ -196,6 +210,10 @@ static void collect_changed(repo_read *read, const stored_files *stored, const g
         const git_tree_entry *entry = &tree->items[index];
         const stored_file *known = find_stored(stored, entry->path);
         if (!is_indexed_file(entry->path) || (known != NULL && strcmp(known->blob, entry->blob) == 0)) {
+            continue;
+        }
+        if (tarn_store_content_shared(read->store, read->repo, entry->path, entry->blob)) {
+            share_file_row(read, entry);
             continue;
         }
         read->changed[read->changed_count++] = entry;
@@ -283,30 +301,30 @@ static int refs_moved(tarn_store *store, const char *repo, const tarn_branch_cho
 }
 
 static void forget_role(tarn_store *store, const char *repo, const char *role) {
-    char *statement = sqlite3_mprintf("DELETE FROM branch_read WHERE repo = %Q AND role = %Q", repo, role);
-    size_t index;
+    char *statement = sqlite3_mprintf("DELETE FROM branch_read WHERE repo = %Q AND role = %Q; DELETE FROM file WHERE "
+                                      "repo = %Q AND role = %Q",
+                                      repo, role, repo, role);
     tarn_store_execute(store, statement);
     sqlite3_free(statement);
-    for (index = 0; tarn_file_tables[index] != NULL; index++) {
-        statement = sqlite3_mprintf("DELETE FROM \"%w\" WHERE repo = %Q AND role = %Q", tarn_file_tables[index], repo,
-                                    role);
-        tarn_store_execute(store, statement);
-        sqlite3_free(statement);
-    }
+    tarn_store_content_collect(store, repo);
 }
 
+/** Forgets each role the choices no longer hold; a role that was never read costs nothing. */
 static void forget_roles_gone(tarn_store *store, const char *repo, const tarn_branch_choices *choices) {
     static const char *const roles[] = {TARN_ROLE_DEVELOPMENT, TARN_ROLE_DEFAULT};
     size_t role;
     for (role = 0; role < sizeof roles / sizeof roles[0]; role++) {
         size_t index;
         int chosen = 0;
+        char *commit;
         for (index = 0; index < choices->count; index++) {
             chosen |= strcmp(choices->items[index].role, roles[role]) == 0;
         }
-        if (!chosen) {
+        commit = chosen ? NULL : stored_commit(store, repo, roles[role]);
+        if (commit != NULL) {
             forget_role(store, repo, roles[role]);
         }
+        free(commit);
     }
 }
 
@@ -350,51 +368,119 @@ static int read_branches(tarn_store *store, const char *repo, const char *checko
     return result;
 }
 
-static int branches_unchanged(tarn_store *store, const char *repo, const char *checkout,
-                              const tarn_index_options *options) {
-    tarn_branch_choices choices;
-    int unchanged;
-    if (tarn_branches_choose(checkout, options->branches, 0, &choices) != 0) {
-        return 0;
+/** Each role's fetch time as read now: a fetch that moved no ref still makes the answer's fetch time current. */
+static void refresh_fetch_times(tarn_store *store, const char *repo, const tarn_branch_choices *choices) {
+    size_t index;
+    for (index = 0; index < choices->count; index++) {
+        sqlite3_stmt *statement = prepare(store, "UPDATE branch_read SET fetched_at = ? WHERE repo = ? AND role = ?");
+        bind_number(statement, 1, choices->items[index].fetched_at);
+        bind_text(statement, 2, repo);
+        bind_text(statement, 3, choices->items[index].role);
+        finish(statement);
     }
-    unchanged = !refs_moved(store, repo, &choices);
-    tarn_branch_choices_free(&choices);
-    return unchanged;
+}
+
+static long long stored_index_time(tarn_store *store, const char *repo) {
+    sqlite3_stmt *query = prepare(store, "SELECT index_time FROM repo WHERE key = ?");
+    long long seconds = -1;
+    bind_text(query, 1, repo);
+    if (query != NULL && sqlite3_step(query) == SQLITE_ROW && sqlite3_column_type(query, 0) != SQLITE_NULL) {
+        seconds = sqlite3_column_int64(query, 0);
+    }
+    sqlite3_finalize(query);
+    return seconds;
+}
+
+int tarn_index_time_changed(tarn_store *store, const char *repo, const char *checkout) {
+    return stored_index_time(store, repo) != git_index_time(checkout);
+}
+
+/**
+ * Asks git whether the tree is dirty and how far each local branch is ahead, then remembers the index file's time
+ * as it stands after the status, which may itself rewrite the index.
+ */
+static void refresh_working_state(tarn_store *store, const char *repo, const char *checkout,
+                                  const tarn_index_options *options) {
+    tarn_branch_choices choices;
+    sqlite3_stmt *statement = prepare(store, "UPDATE repo SET dirty = ?2 WHERE key = ?1");
+    size_t index;
+    int dirty = git_is_dirty(checkout);
+    bind_text(statement, 1, repo);
+    bind_number(statement, 2, dirty > 0);
+    finish(statement);
+    if (tarn_branches_choose(checkout, options->branches, 1, &choices) == 0) {
+        for (index = 0; index < choices.count; index++) {
+            statement = prepare(store, "UPDATE branch_read SET ahead = ? WHERE repo = ? AND role = ?");
+            bind_number(statement, 1, choices.items[index].ahead);
+            bind_text(statement, 2, repo);
+            bind_text(statement, 3, choices.items[index].role);
+            finish(statement);
+        }
+        tarn_branch_choices_free(&choices);
+    }
+    statement = prepare(store, "UPDATE repo SET index_time = ?2 WHERE key = ?1");
+    bind_text(statement, 1, repo);
+    bind_number(statement, 2, git_index_time(checkout));
+    finish(statement);
+}
+
+static void set_empty(tarn_store *store, const char *repo, int empty) {
+    sqlite3_stmt *statement = prepare(store, "UPDATE repo SET empty = ?2 WHERE key = ?1");
+    bind_text(statement, 1, repo);
+    bind_number(statement, 2, empty);
+    finish(statement);
 }
 
 /** The version a repo follows, from the first line of `docs/VERSION` or a root `VERSION` reading `tarn <n>`. */
-static void update_follows_and_dirty(tarn_store *store, const char *repo, const char *checkout) {
+static void update_follows(tarn_store *store, const char *repo) {
     sqlite3_stmt *statement = prepare(
-        store, "UPDATE repo SET dirty = ?2, indexed_at = ?3, follows_tarn = (SELECT substr(first_line, 6) FROM file "
+        store, "UPDATE repo SET indexed_at = ?3, follows_tarn = (SELECT substr(first_line, 6) FROM file "
                "WHERE file.repo = ?1 AND path IN ('docs/VERSION', 'VERSION') AND first_line GLOB 'tarn [0-9]*' "
                "AND first_line NOT GLOB 'tarn *[^0-9]*' ORDER BY role = 'development' DESC, path = 'docs/VERSION' "
                "DESC LIMIT 1), purpose = (SELECT purpose FROM file WHERE file.repo = ?1 AND (path = 'docs/README.md' "
                "OR (path = 'README.md' AND EXISTS (SELECT 1 FROM file AS version WHERE version.repo = ?1 AND "
                "version.role = file.role AND version.path = 'VERSION' AND version.first_line GLOB 'tarn [0-9]*'))) "
                "ORDER BY role = 'development' DESC, path = 'docs/README.md' DESC LIMIT 1) WHERE key = ?1");
-    int dirty = git_is_dirty(checkout);
     bind_text(statement, 1, repo);
-    bind_number(statement, 2, dirty > 0);
     bind_number(statement, 3, (long long)time(NULL));
     finish(statement);
 }
 
+/**
+ * A repo whose refs did not move is not read, and git is asked about its working tree only when its index file
+ * changed since the last time; an unborn HEAD is an empty repo, not a failure.
+ */
 static int read_repo(tarn_store *store, const char *repo, const char *checkout, const tarn_index_options *options,
                      tarn_index_summary *summary) {
+    tarn_branch_choices choices;
+    int moved;
     if (options->fetch) {
         git_fetch(checkout);
     }
-    if (branches_unchanged(store, repo, checkout, options)) {
-        summary->repos_unchanged++;
-        update_follows_and_dirty(store, repo, checkout);
-        return 0;
-    }
-    if (read_branches(store, repo, checkout, options, summary) != 0) {
+    if (tarn_branches_choose(checkout, options->branches, 0, &choices) != 0) {
         summary->repos_failed++;
         return -1;
     }
-    summary->repos_read++;
-    update_follows_and_dirty(store, repo, checkout);
+    set_empty(store, repo, choices.count == 0);
+    moved = refs_moved(store, repo, &choices);
+    if (choices.count == 0) {
+        forget_roles_gone(store, repo, &choices);
+        summary->repos_empty++;
+    } else if (!moved) {
+        refresh_fetch_times(store, repo, &choices);
+        summary->repos_unchanged++;
+    } else if (read_branches(store, repo, checkout, options, summary) != 0) {
+        tarn_branch_choices_free(&choices);
+        summary->repos_failed++;
+        return -1;
+    } else {
+        summary->repos_read++;
+    }
+    tarn_branch_choices_free(&choices);
+    if (moved || tarn_index_time_changed(store, repo, checkout)) {
+        refresh_working_state(store, repo, checkout, options);
+    }
+    update_follows(store, repo);
     return 0;
 }
 
@@ -405,9 +491,10 @@ static const char *owner_key(const tarn_layout *layout, size_t index) {
 static int store_repo_row(tarn_store *store, const tarn_layout *layout, const tarn_layout_node *node) {
     const tarn_remote *remote = tarn_remotes_primary(&node->remotes);
     sqlite3_stmt *statement =
-        prepare(store, "INSERT INTO repo(key, name, org, parent, host, account, remote_url, account_differs) "
-                       "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(key) DO UPDATE SET name = ?2, org = ?3, "
-                       "parent = ?4, host = ?5, account = ?6, remote_url = ?7, account_differs = ?8");
+        prepare(store, "INSERT INTO repo(key, name, org, parent, host, account, remote_url, account_differs, "
+                       "vendored) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT(key) DO UPDATE SET name = "
+                       "?2, org = ?3, parent = ?4, host = ?5, account = ?6, remote_url = ?7, account_differs = ?8, "
+                       "vendored = ?9");
     bind_text(statement, 1, tarn_node_key(node));
     bind_text(statement, 2, node->name);
     bind_text(statement, 3, owner_key(layout, node->owner));
@@ -416,6 +503,7 @@ static int store_repo_row(tarn_store *store, const tarn_layout *layout, const ta
     bind_text(statement, 6, remote != NULL ? remote->account : NULL);
     bind_text(statement, 7, remote != NULL ? remote->url : NULL);
     bind_text(statement, 8, node->account_differs);
+    bind_number(statement, 9, node->vendored);
     return finish(statement);
 }
 
@@ -459,6 +547,16 @@ static int store_orgs(tarn_store *store, const tarn_layout *layout) {
     return -1;
 }
 
+/** A vendored repo keeps its row, its locations and its remote, and nothing read from it. */
+static int forget_vendored_content(tarn_store *store, const char *repo, tarn_index_summary *summary) {
+    char *statement = sqlite3_mprintf("DELETE FROM branch_read WHERE repo = %Q; DELETE FROM file WHERE repo = %Q",
+                                      repo, repo);
+    int result = tarn_store_execute(store, statement);
+    sqlite3_free(statement);
+    summary->repos_vendored++;
+    return result == 0 ? tarn_store_content_collect(store, repo) : -1;
+}
+
 static int index_layout_repo(tarn_store *store, const tarn_layout *layout, const tarn_layout_node *node,
                              const tarn_index_options *options, tarn_index_summary *summary) {
     const char *repo = tarn_node_key(node);
@@ -469,7 +567,8 @@ static int index_layout_repo(tarn_store *store, const tarn_layout *layout, const
         return -1;
     }
     stored = store_repo_row(store, layout, node) == 0 && store_locations(store, node) == 0 &&
-             read_repo(store, repo, checkout, options, summary) == 0;
+             (node->vendored ? forget_vendored_content(store, repo, summary) : read_repo(store, repo, checkout, options,
+                                                                                     summary)) == 0;
     free(checkout);
     if (stored) {
         return tarn_store_repo_commit(store);
@@ -516,12 +615,9 @@ int tarn_index_root(tarn_store *store, const tarn_layout *layout, const tarn_ind
     if (store_orgs(store, layout) != 0 || tarn_store_set_meta(store, "root", layout->root) != 0) {
         return -1;
     }
-    if (options->only_repo == NULL) {
-        forget_repos_gone(store, layout);
-    }
+    forget_repos_gone(store, layout);
     for (index = 0; index < layout->count; index++) {
         if (layout->nodes[index].kind == LAYOUT_REPO &&
-            (options->only_repo == NULL || strcmp(tarn_node_key(&layout->nodes[index]), options->only_repo) == 0) &&
             index_layout_repo(store, layout, &layout->nodes[index], options, summary) != 0) {
             return -1;
         }
@@ -540,6 +636,17 @@ static char *stored_location(tarn_store *store, const char *repo) {
     return location;
 }
 
+static int is_vendored_repo(tarn_store *store, const char *repo) {
+    sqlite3_stmt *query = prepare(store, "SELECT vendored FROM repo WHERE key = ?");
+    int vendored = 0;
+    bind_text(query, 1, repo);
+    if (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        vendored = sqlite3_column_int(query, 0);
+    }
+    sqlite3_finalize(query);
+    return vendored;
+}
+
 int tarn_index_known_repo(tarn_store *store, const char *root, const char *repo, const tarn_index_options *options,
                           tarn_index_summary *summary) {
     char *location = stored_location(store, repo);
@@ -547,6 +654,11 @@ int tarn_index_known_repo(tarn_store *store, const char *root, const char *repo,
     int result;
     if (location == NULL) {
         return -1;
+    }
+    if (is_vendored_repo(store, repo)) {
+        free(location);
+        summary->repos_vendored++;
+        return 0;
     }
     checkout = path_join(root, location);
     result = tarn_store_repo_begin(store, repo) == 0 ? read_repo(store, repo, checkout, options, summary) : -1;

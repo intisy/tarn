@@ -17,7 +17,9 @@ static void list_known_repos(tarn_store *store, known_repo **repos, size_t *coun
     *repos = NULL;
     *count = 0;
     if (sqlite3_prepare_v2(tarn_store_database(store),
-                           "SELECT repo, min(path) FROM location GROUP BY repo ORDER BY repo", -1, &query,
+                           "SELECT repo, min(path) FROM location JOIN repo ON repo.key = location.repo WHERE NOT "
+                           "repo.vendored GROUP BY repo ORDER BY repo",
+                           -1, &query,
                            NULL) != SQLITE_OK) {
         return;
     }
@@ -74,6 +76,7 @@ static int has_moved(tarn_store *store, const char *root, const known_repo *know
     for (index = 0; !moved && index < choices.count; index++) {
         moved = !commit_matches(store, known->repo, &choices.items[index]);
     }
+    moved = moved || tarn_index_time_changed(store, known->repo, checkout);
     tarn_branch_choices_free(&choices);
     free(checkout);
     return moved;

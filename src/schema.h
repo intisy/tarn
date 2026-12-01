@@ -15,8 +15,11 @@ extern const size_t tarn_fact_kind_count;
 
 /** The tables beside the fact tables whose rows each belong to one repo, by a `repo` column; ends with NULL. */
 extern const char *const tarn_repo_tables[];
-/** The tables whose rows each come from one file of one repo at one role, by `repo`, `role` and a file column. */
-extern const char *const tarn_file_tables[];
+/**
+ * The tables read from a file's content, each row keyed by `repo`, `file` and `blob` rather than by role, so a file
+ * identical at both branches is read and stored once and each role's `file` row points at it.
+ */
+extern const char *const tarn_content_tables[];
 
 /**
  * The whole schema as one script of statements, the fact tables generated from `kinds.def`, as a new string the caller

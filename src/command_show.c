@@ -109,8 +109,8 @@ static void add_read_at(read_context *context, answer_item *item, const char *ke
 }
 
 static void show_repo_header(read_context *context, const char *key) {
-    sqlite3_stmt *query = read_prepare(context, "SELECT org, follows_tarn, dirty, purpose, host, account, remote_url "
-                                                "FROM repo WHERE key = ?");
+    sqlite3_stmt *query = read_prepare(context, "SELECT org, follows_tarn, dirty, purpose, host, account, remote_url, "
+                                                "vendored, empty FROM repo WHERE key = ?");
     answer_item *item = answer_add_item(&context->answer, "repo", 0);
     answer_add_text(item, "key", key, ANSWER_SHOW_VALUE);
     sqlite3_bind_text(query, 1, key, -1, SQLITE_STATIC);
@@ -118,7 +118,11 @@ static void show_repo_header(read_context *context, const char *key) {
         sqlite3_finalize(query);
         return;
     }
-    answer_add_text(item, "org", (const char *)sqlite3_column_text(query, 0), ANSWER_SHOW_NAMED);
+    if (sqlite3_column_text(query, 0) != NULL) {
+        answer_add_text(item, "org", (const char *)sqlite3_column_text(query, 0), ANSWER_SHOW_NAMED);
+    } else {
+        answer_add_shown_number(item, "root_repo", 1, "root repo, in no org");
+    }
     if (sqlite3_column_text(query, 1) != NULL) {
         char *text = joined("follows tarn ", "", (const char *)sqlite3_column_text(query, 1));
         answer_add_shown(item, "follows_tarn", (const char *)sqlite3_column_text(query, 1), text);
@@ -127,6 +131,12 @@ static void show_repo_header(read_context *context, const char *key) {
     add_read_at(context, item, key);
     if (sqlite3_column_int(query, 2)) {
         answer_add_shown_number(item, "dirty", 1, "dirty");
+    }
+    if (sqlite3_column_int(query, 7)) {
+        answer_add_shown_number(item, "vendored", 1, "vendored, never read");
+    }
+    if (sqlite3_column_int(query, 8)) {
+        answer_add_shown_number(item, "empty", 1, "empty");
     }
     item = answer_add_item(&context->answer, "purpose", 1);
     read_add_purpose(item, "text", (const char *)sqlite3_column_text(query, 3));
@@ -144,10 +154,10 @@ static void show_repo_header(read_context *context, const char *key) {
 /** One line per current doc: the name to show next and the doc's first heading. */
 static void show_repo_docs(read_context *context, const char *key) {
     sqlite3_stmt *query = read_prepare(
-        context, "SELECT f.path, (SELECT title FROM section WHERE section.repo = f.repo AND section.role = f.role AND "
-                 "section.file = f.path ORDER BY CAST(line AS INTEGER) LIMIT 1) FROM file f JOIN scope_read s ON "
-                 "s.repo = f.repo AND s.role = f.role WHERE f.repo = ? AND " READ_EFFECTIVE_KIND("f", "s")
-                 " = 'current' ORDER BY f.path");
+        context, "SELECT f.path, (SELECT title FROM section WHERE section.repo = f.repo AND section.file = f.path AND "
+                 "section.blob = f.blob ORDER BY line LIMIT 1) FROM file f JOIN scope_read s ON s.repo = f.repo AND "
+                 "s.role = f.role WHERE f.repo = ? AND " READ_EFFECTIVE_KIND("f", "s") " = 'current' ORDER BY "
+                 "f.path");
     sqlite3_bind_text(query, 1, key, -1, SQLITE_STATIC);
     while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
         answer_item *item = answer_add_item(&context->answer, "doc", 1);
@@ -229,8 +239,8 @@ static void add_body_lines(read_context *context, const char *body, int depth) {
 
 static void show_section(read_context *context, const tarn_target *target) {
     sqlite3_stmt *query = read_prepare(context, "SELECT s.title, s.body, " READ_EFFECTIVE_KIND("s", "r")
-                                                " FROM section s JOIN scope_read r ON r.repo = s.repo AND r.role = "
-                                                "s.role WHERE s.repo = ? AND s.file = ? AND s.line = ?");
+                                                " FROM section s" READ_SCOPED_SECTION
+                                                "WHERE s.repo = ? AND s.file = ? AND s.line = ?");
     sqlite3_bind_text(query, 1, target->key, -1, SQLITE_STATIC);
     sqlite3_bind_text(query, 2, target->path, -1, SQLITE_STATIC);
     sqlite3_bind_int64(query, 3, target->line);
@@ -247,9 +257,8 @@ static void show_section(read_context *context, const tarn_target *target) {
 }
 
 static void show_file(read_context *context, const tarn_target *target) {
-    sqlite3_stmt *query = read_prepare(context, "SELECT s.line, s.title FROM section s JOIN scope_read r ON r.repo = "
-                                                "s.repo AND r.role = s.role WHERE s.repo = ? AND s.file = ? ORDER BY "
-                                                "CAST(s.line AS INTEGER)");
+    sqlite3_stmt *query = read_prepare(context, "SELECT s.line, s.title FROM section s" READ_SCOPED_SECTION
+                                                "WHERE s.repo = ? AND s.file = ? ORDER BY s.line");
     sqlite3_stmt *kind = read_prepare(context, "SELECT " READ_EFFECTIVE_KIND("f", "r")
                                                " FROM file f JOIN scope_read r ON r.repo = f.repo AND r.role = "
                                                "f.role WHERE f.repo = ? AND f.path = ?");
@@ -276,12 +285,11 @@ static void show_file(read_context *context, const tarn_target *target) {
 }
 
 static void show_folder_explanation(read_context *context, const tarn_target *target) {
-    sqlite3_stmt *query = read_prepare(context, "SELECT l.file FROM link l JOIN scope_read r ON r.repo = l.repo AND "
-                                                "r.role = l.role WHERE l.repo = ? AND l.relation = 'explains' AND "
-                                                "l.target = ? ORDER BY l.file");
-    sqlite3_stmt *body = read_prepare(context, "SELECT s.body FROM section s JOIN scope_read r ON r.repo = s.repo AND "
-                                               "r.role = s.role WHERE s.repo = ? AND s.file = ? ORDER BY "
-                                               "CAST(s.line AS INTEGER) LIMIT 1");
+    sqlite3_stmt *query = read_prepare(context, "SELECT l.file FROM link l JOIN scope_file r ON r.repo = l.repo AND "
+                                                "r.file = l.file AND r.blob = l.blob WHERE l.repo = ? AND l.relation = "
+                                                "'explains' AND l.target = ? ORDER BY l.file");
+    sqlite3_stmt *body = read_prepare(context, "SELECT s.body FROM section s" READ_SCOPED_SECTION
+                                               "WHERE s.repo = ? AND s.file = ? ORDER BY s.line LIMIT 1");
     sqlite3_bind_text(query, 1, target->key, -1, SQLITE_STATIC);
     sqlite3_bind_text(query, 2, target->path, -1, SQLITE_STATIC);
     while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
@@ -305,9 +313,10 @@ static void show_folder(read_context *context, const tarn_target *target) {
     sqlite3_stmt *files = read_prepare(context, "SELECT f.path FROM file f JOIN scope_read r ON r.repo = f.repo AND "
                                                 "r.role = f.role WHERE f.repo = ?1 AND substr(f.path, 1, length(?2) + "
                                                 "1) = ?2 || '/' ORDER BY f.path");
-    sqlite3_stmt *linked = read_prepare(context, "SELECT l.repo, l.file, l.line FROM link l JOIN scope_read r ON "
-                                                 "r.repo = l.repo AND r.role = l.role WHERE l.relation = 'links-to' "
-                                                 "AND l.target = ?2 AND l.repo = ?1 ORDER BY l.file, l.line");
+    sqlite3_stmt *linked = read_prepare(context, "SELECT l.repo, l.file, l.line FROM link l JOIN scope_file r ON "
+                                                 "r.repo = l.repo AND r.file = l.file AND r.blob = l.blob WHERE "
+                                                 "l.relation = 'links-to' AND l.target = ?2 AND l.repo = ?1 ORDER BY "
+                                                 "l.file, l.line");
     answer_item *item = answer_add_item(&context->answer, "folder", 0);
     char *name = joined(target->key, "/", target->path);
     answer_add_text(item, "name", name, ANSWER_SHOW_VALUE);

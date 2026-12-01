@@ -314,7 +314,6 @@ static void freshen_scope(read_context *context, const string_list *repos) {
     options.fetch = 0;
     options.branches = mode != NULL && strcmp(mode, "local") == 0 ? TARN_BRANCHES_LOCAL : TARN_BRANCHES_REMOTE;
     options.work_folder = context->cache;
-    options.only_repo = NULL;
     string_list_init(&scope.repos);
     for (index = 0; index < repos->count; index++) {
         string_list_push(&scope.repos, repos->items[index]);
@@ -334,9 +333,9 @@ static int fill_scope_table(read_context *context, const string_list *repos) {
                                            "org_tree INTEGER DEFAULT 0, dirty INTEGER DEFAULT 0)") != 0) {
         return -1;
     }
-    insert = prepare(context, "INSERT INTO scope_read(repo, role, dirty) SELECT ?1, role, (SELECT dirty FROM repo "
-                              "WHERE key = ?1) FROM branch_read WHERE repo = ?1 AND (role = 'default' OR ?2) "
-                              "ORDER BY role = 'development' DESC LIMIT 1");
+    insert = prepare(context, "INSERT INTO scope_read(repo, role, dirty) SELECT key, (SELECT role FROM branch_read "
+                              "WHERE repo = ?1 AND (role = 'default' OR ?2) ORDER BY role = 'development' DESC LIMIT "
+                              "1), dirty FROM repo WHERE key = ?1");
     for (index = 0; insert != NULL && index < repos->count; index++) {
         sqlite3_reset(insert);
         sqlite3_bind_text(insert, 1, repos->items[index], -1, SQLITE_STATIC);
@@ -347,7 +346,10 @@ static int fill_scope_table(read_context *context, const string_list *repos) {
     return tarn_store_execute(context->store,
                               "UPDATE scope_read SET org_tree = EXISTS (SELECT 1 FROM file WHERE file.repo = "
                               "scope_read.repo AND file.role = scope_read.role AND path = 'VERSION' AND first_line "
-                              "GLOB 'tarn [0-9]*' AND first_line NOT GLOB 'tarn *[^0-9]*')");
+                              "GLOB 'tarn [0-9]*' AND first_line NOT GLOB 'tarn *[^0-9]*'); DROP TABLE IF EXISTS "
+                              "temp.scope_file; CREATE TEMP TABLE scope_file AS SELECT f.repo, f.path AS file, f.blob, "
+                              "s.org_tree, s.dirty FROM file f JOIN scope_read s ON s.repo = f.repo AND s.role = "
+                              "f.role; CREATE INDEX temp.scope_file_by_content ON scope_file(repo, file, blob)");
 }
 
 static long long scope_number(read_context *context, const char *sql) {
@@ -553,11 +555,12 @@ sqlite3_stmt *read_tasks_naming(read_context *context, const char *key, int open
     sqlite3_stmt *query;
     read_repo_aliases(context, key, &aliases);
     query = prepare(context,
-                    "SELECT t.identifier, t.state, t.title, t.repo, t.file, t.line FROM task t WHERE t.role = (SELECT "
-                    "role FROM branch_read b WHERE b.repo = t.repo ORDER BY role = 'development' DESC LIMIT 1) AND "
-                    "(' ' || t.names || ' ' LIKE '% ' || ?1 || ' %' OR "
-                    "' ' || t.names || ' ' LIKE '% ' || ?2 || ' %') AND (NOT ?3 OR t.state IN ('open', 'active', "
-                    "'blocked')) ORDER BY t.state IN ('open', 'active', 'blocked') DESC, t.repo, t.file, t.line");
+                    "SELECT t.identifier, t.state, t.title, t.repo, t.file, t.line FROM task t JOIN file f ON "
+                    "f.repo = t.repo AND f.path = t.file AND f.blob = t.blob AND f.role = (SELECT role FROM "
+                    "branch_read b WHERE b.repo = t.repo ORDER BY role = 'development' DESC LIMIT 1) WHERE "
+                    "(instr(' ' || t.names || ' ', ' ' || ?1 || ' ') > 0 OR instr(' ' || t.names || ' ', ' ' || ?2 "
+                    "|| ' ') > 0) AND (NOT ?3 OR t.state IN ('open', 'active', 'blocked')) ORDER BY t.state IN "
+                    "('open', 'active', 'blocked') DESC, t.repo, t.file, t.line");
     sqlite3_bind_text(query, 1, aliases.items[0], -1, SQLITE_TRANSIENT);
     sqlite3_bind_text(query, 2, aliases.items[aliases.count - 1], -1, SQLITE_TRANSIENT);
     sqlite3_bind_int(query, 3, open_only);

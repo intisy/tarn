@@ -43,7 +43,7 @@ target_link_libraries(store_test PRIVATE tarn_objects tarn_sqlite)
 tarn_strict_warnings(store_test)
 foreach(case IN ITEMS places-on-windows places-on-macos places-on-linux-from-xdg places-on-linux-from-home
         overrides-win-on-every-system refuses-without-a-home root-remembered rebuilt-on-older-schema
-        kept-when-schema-matches abandoned-repo-keeps-old-facts)
+        kept-when-schema-matches writes-ahead-of-a-log search-keeps-no-positions abandoned-repo-keeps-old-facts)
     tarn_test_case(store ${case})
 endforeach()
 tarn_test_case(store killed-mid-repo WORK ${CMAKE_CURRENT_BINARY_DIR}/work/store/killed)
@@ -73,7 +73,7 @@ target_link_libraries(layout_test PRIVATE tarn_objects)
 tarn_strict_warnings(layout_test)
 foreach(case IN ITEMS family-is-org sub-org-by-docs-tree sub-org-by-account-name group nested-checkout-skipped
         dot-folder-skipped junction-not-followed root-of-repos no-remote account-differs same-repo-twice
-        superproject-is-org foreign-files-unread root-remembered root-found-walking-up)
+        superproject-is-org foreign-files-unread vendor-folder-vendored root-remembered root-found-walking-up)
     tarn_test_case(layout ${case})
     set_tests_properties(layout/${case} PROPERTIES FIXTURES_REQUIRED roots ENVIRONMENT "TARN_FIXTURE_ROOTS=${TARN_ROOTS};TARN_OUTSIDE_ROOTS=${TARN_OUTSIDE_ROOTS}")
 endforeach()
@@ -83,7 +83,9 @@ add_executable(indexer_test indexer_test.c test_assert.c test_git.c)
 target_link_libraries(indexer_test PRIVATE tarn_objects)
 tarn_strict_warnings(indexer_test)
 foreach(case IN ITEMS branch-choice without-a-remote local-commits-ahead branch-local second-run-reads-no-blob
-        moved-ref-rereads-one-blob dirty-tree-recorded-not-indexed fetch-runs-git-fetch read-command-reindexes-moved-repo)
+        moved-ref-rereads-one-blob dirty-tree-recorded-not-indexed fetch-runs-git-fetch read-command-reindexes-moved-repo
+        vendored-repo-not-indexed identical-blob-stored-once forget-roles-gone file-forget-keeps-shared-content
+        unchanged-repo-starts-no-git unborn-head-is-empty fetch-refreshes-fetch-time remote-url-without-userinfo)
     tarn_test_case(indexer ${case})
     set_tests_properties(indexer/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()
@@ -166,6 +168,25 @@ add_test(NAME answer/stale-remote-ref-and-fetch
     COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/answer/stale-ref
         -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_stale_ref.cmake)
 set_tests_properties(answer/stale-remote-ref-and-fetch PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
+
+add_test(NAME answer/tree-rules
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/answer/tree-rules
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_tree_rules.cmake)
+
+add_executable(rank_test rank_test.c test_assert.c)
+target_link_libraries(rank_test PRIVATE tarn_objects)
+tarn_strict_warnings(rank_test)
+foreach(case IN ITEMS faq-matches-at-sixty-percent faq-needs-sixty-percent faq-needs-two-words
+        faq-reads-a-plural-as-its-singular faq-does-not-pair-use-with-user)
+    tarn_test_case(rank ${case})
+endforeach()
+
+add_executable(answer_test answer_test.c test_assert.c)
+target_link_libraries(answer_test PRIVATE tarn_objects)
+tarn_strict_warnings(answer_test)
+foreach(case IN ITEMS json-replaces-invalid-utf8 json-keeps-valid-utf8)
+    tarn_test_case(answer ${case})
+endforeach()
 
 add_executable(generate_test generate_test.c test_snapshot.c)
 target_link_libraries(generate_test PRIVATE tarn_objects)

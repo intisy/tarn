@@ -29,28 +29,28 @@ static const pattern_relation relations[] = {
     {"remote", "host account url", NULL,
      "SELECT r.key, r.host || '/' || r.account, r.key, NULL, NULL, r.host, r.account, r.remote_url FROM repo r JOIN "
      "scope_read s ON s.repo = r.key WHERE r.account IS NOT NULL"},
-    {"links-to", "role", NULL,
+    {"links-to", "", NULL,
      "SELECT l.repo || '/' || l.file, CASE WHEN l.target LIKE '%://%' THEN l.target ELSE l.repo || '/' || l.target "
-     "END, l.repo, l.file, l.line, l.role FROM link l JOIN scope_read s ON s.repo = l.repo AND s.role = l.role WHERE "
-     "l.relation = 'links-to'"},
-    {"explains", "role", NULL,
+     "END, l.repo, l.file, l.line FROM link l JOIN scope_file s ON s.repo = l.repo AND s.file = l.file AND s.blob = "
+     "l.blob WHERE l.relation = 'links-to'"},
+    {"explains", "", NULL,
      "SELECT l.repo || '/' || l.file, CASE WHEN l.target = '.' THEN l.repo ELSE l.repo || '/' || l.target END, "
-     "l.repo, l.file, l.line, l.role FROM link l JOIN scope_read s ON s.repo = l.repo AND s.role = l.role WHERE "
-     "l.relation = 'explains'"},
+     "l.repo, l.file, l.line FROM link l JOIN scope_file s ON s.repo = l.repo AND s.file = l.file AND s.blob = l.blob "
+     "WHERE l.relation = 'explains'"},
     {"answers", "question", NULL,
      "SELECT l.repo || '/' || l.file, CASE WHEN l.target LIKE '%://%' THEN l.target ELSE l.repo || '/' || l.target "
-     "END, l.repo, l.file, l.line, (SELECT question FROM faq q WHERE q.repo = l.repo AND q.role = l.role AND q.file = "
-     "l.file AND q.line < l.line ORDER BY q.line DESC LIMIT 1) FROM link l JOIN scope_read s ON s.repo = l.repo AND "
-     "s.role = l.role WHERE l.relation = 'answers'"},
+     "END, l.repo, l.file, l.line, (SELECT question FROM faq q WHERE q.repo = l.repo AND q.file = l.file AND q.blob = "
+     "l.blob AND q.line < l.line ORDER BY q.line DESC LIMIT 1) FROM link l JOIN scope_file s ON s.repo = l.repo AND "
+     "s.file = l.file AND s.blob = l.blob WHERE l.relation = 'answers'"},
     {"names", "state title",
      "task_name(identifier, state, title, repo, file, line, name, rest) AS (SELECT t.identifier, t.state, t.title, "
-     "t.repo, t.file, t.line, NULL, t.names || ' ' FROM task t JOIN scope_read s ON s.repo = t.repo AND s.role = "
-     "t.role UNION ALL SELECT identifier, state, title, repo, file, line, substr(rest, 1, instr(rest, ' ') - 1), "
-     "substr(rest, instr(rest, ' ') + 1) FROM task_name WHERE rest <> '')",
+     "t.repo, t.file, t.line, NULL, t.names || ' ' FROM task t JOIN scope_file s ON s.repo = t.repo AND s.file = "
+     "t.file AND s.blob = t.blob UNION ALL SELECT identifier, state, title, repo, file, line, substr(rest, 1, "
+     "instr(rest, ' ') - 1), substr(rest, instr(rest, ' ') + 1) FROM task_name WHERE rest <> '')",
      "SELECT identifier, name, repo, file, line, state, title FROM task_name WHERE name <> ''"},
     {"holds-task-state", "title", NULL,
-     "SELECT t.identifier, t.state, t.repo, t.file, t.line, t.title FROM task t JOIN scope_read s ON s.repo = t.repo "
-     "AND s.role = t.role"},
+     "SELECT t.identifier, t.state, t.repo, t.file, t.line, t.title FROM task t JOIN scope_file s ON s.repo = t.repo "
+     "AND s.file = t.file AND s.blob = t.blob"},
 };
 
 static const size_t relation_count = sizeof relations / sizeof relations[0];
