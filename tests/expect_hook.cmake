@@ -5,6 +5,7 @@ elseif(DEFINED ENV{TEMP})
 else()
     set(base /tmp)
 endif()
+file(REAL_PATH "${base}" base)
 string(RANDOM LENGTH 8 suffix)
 set(working "${base}/tarn-hook-${suffix}")
 file(COPY "${TREE}/" DESTINATION "${working}")
@@ -23,17 +24,49 @@ endforeach()
 if(NOT DEFINED START)
     set(START .)
 endif()
+set(places "${base}/tarn-hook-places-${suffix}")
+function(commit_purpose purpose)
+    file(WRITE "${working}/org/app/docs/README.md" "${purpose}\n")
+    execute_process(COMMAND git -C "${working}/org/app" add -A COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env GIT_AUTHOR_NAME=tarn-test GIT_AUTHOR_EMAIL=tarn-test@example.invalid
+        GIT_COMMITTER_NAME=tarn-test GIT_COMMITTER_EMAIL=tarn-test@example.invalid
+        git -C "${working}/org/app" commit -q -m "${purpose}" COMMAND_ERROR_IS_FATAL ANY)
+endfunction()
+
+# The index knows the repo already, as `tarn index --repo` needs; a commit since then is what the hook must pick up.
+if(INDEXED)
+    execute_process(COMMAND git init -q -b main "${working}/org/app" COMMAND_ERROR_IS_FATAL ANY)
+    commit_purpose("The app before the hook.")
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env "TARN_CACHE=${places}/cache" "TARN_STATE=${places}/state"
+        "${PROGRAM}" index --root "${working}" OUTPUT_QUIET COMMAND_ERROR_IS_FATAL ANY)
+    commit_purpose("The app the hook indexes.")
+    set(START org/app)
+endif()
 if(DEFINED UNLISTED)
     foreach(number RANGE 1 ${UNLISTED})
         file(WRITE "${working}/docs/note-${number}.md" "A note nothing lists.\n")
     endforeach()
 endif()
 string(REPLACE "<working>" "${working}" walk_from "${WALK_FROM}")
-execute_process(COMMAND ${CMAKE_COMMAND} -E env "TARN_CHECK=${CHECKER}"
-        "${BASH}" "${CMAKE_CURRENT_LIST_DIR}/run_hook.sh" "${HOOK}" "${walk_from}" 60
+string(TIMESTAMP started "%s")
+execute_process(COMMAND ${CMAKE_COMMAND} -E env "TARN_PROGRAM=${PROGRAM}" "TARN_CACHE=${places}/cache"
+        "TARN_STATE=${places}/state" "${BASH}" "${CMAKE_CURRENT_LIST_DIR}/run_hook.sh" "${HOOK}" "${walk_from}" 60
     WORKING_DIRECTORY "${working}/${START}" TIMEOUT 120
     RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors)
-file(REMOVE_RECURSE "${working}")
+string(TIMESTAMP finished "%s")
+math(EXPR seconds "${finished} - ${started}")
+if(INDEXED)
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env "TARN_CACHE=${places}/cache" "TARN_STATE=${places}/state"
+            "${PROGRAM}" map --all
+        RESULT_VARIABLE map_result OUTPUT_VARIABLE map_output ERROR_VARIABLE map_errors)
+endif()
+file(REMOVE_RECURSE "${working}" "${places}")
+if(DEFINED MAX_SECONDS AND seconds GREATER MAX_SECONDS)
+    message(FATAL_ERROR "the hook ran ${seconds} seconds, more than ${MAX_SECONDS}\n${output}${errors}")
+endif()
+if(INDEXED AND NOT map_output MATCHES "repo  org/app  The app the hook indexes\\.")
+    message(FATAL_ERROR "the hook left the working repo unindexed: tarn map exited ${map_result}\n${map_output}${map_errors}")
+endif()
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the hook exited ${result}, expected 0\n${output}${errors}")
 endif()

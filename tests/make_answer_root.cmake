@@ -1,0 +1,69 @@
+# Builds the fixture root the read commands answer from, with real git checkouts committed at a fixed time, and indexes
+# it into the cache folder CACHE with the state folder STATE.
+
+set(git_identity GIT_AUTHOR_NAME=tarn-test GIT_AUTHOR_EMAIL=tarn-test@example.invalid
+    GIT_COMMITTER_NAME=tarn-test GIT_COMMITTER_EMAIL=tarn-test@example.invalid
+    GIT_AUTHOR_DATE=2026-11-30T12:00:00+0000 GIT_COMMITTER_DATE=2026-11-30T12:00:00+0000)
+
+function(run_git folder)
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env ${git_identity} git -C "${folder}" ${ARGN}
+        RESULT_VARIABLE result OUTPUT_QUIET ERROR_VARIABLE errors)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "git ${ARGN} in ${folder} failed: ${errors}")
+    endif()
+endfunction()
+
+# make_repo(<folder> <remote url or ""> <path> <content> [<path> <content> ...]) commits the files on `main`.
+function(make_repo folder url)
+    file(MAKE_DIRECTORY "${folder}")
+    run_git("${folder}" init -q -b main)
+    run_git("${folder}" config core.autocrlf false)
+    if(NOT url STREQUAL "")
+        run_git("${folder}" remote add origin "${url}")
+    endif()
+    set(files ${ARGN})
+    list(LENGTH files count)
+    math(EXPR last "${count} - 1")
+    foreach(index RANGE 0 ${last} 2)
+        math(EXPR content_index "${index} + 1")
+        list(GET files ${index} path)
+        list(GET files ${content_index} content)
+        file(WRITE "${folder}/${path}" "${content}")
+    endforeach()
+    run_git("${folder}" add -A)
+    run_git("${folder}" commit -q -m "the fixture")
+endfunction()
+
+file(REMOVE_RECURSE "${ROOT}" "${CACHE}" "${STATE}")
+
+make_repo("${ROOT}/acme/docs" https://github.com/acme/docs.git
+    VERSION "tarn 1\n"
+    README.md "# acme\n\nThe acme org. It builds an engine.\n"
+    guide/timers.md "# Timers\n\nThe engine reads no clock.\n\n## Timeouts\n\nA timeout is a deadline the host checks when it drains the event queue.\n"
+    TASKS.md "# Queue\n\n## Active\n\n### AC-1 Make the engine fast\n- state: open\n- names `acme/engine` and `acme/shared/lib`\n\n## Done\n\n### AC-2 Retire the old engine\n- state: done\n- names `acme/engine`\n"
+    FAQ.md "# FAQ\n\n## 1. How does the engine keep time without a clock?\n\nAnswered in:\n\n- [timers](guide/timers.md)\n- [the engine](https://github.com/acme/engine/blob/main/docs/README.md)\n"
+    records/2026-11-01-review.md "# Review\n\nThe host drains the event queue and checks each deadline.\n")
+
+make_repo("${ROOT}/acme/engine" https://github.com/acme/engine.git
+    docs/VERSION "tarn 1\n"
+    docs/README.md "# engine\n\nThe acme engine, written in C. It runs plugins.\n\nSee [the sources](source/src/README.md).\n"
+    docs/queue.md "# Event queue\n\nThe host drains the event queue on its own thread.\n"
+    docs/source/README.md "The engine root.\n"
+    docs/source/src/README.md "The engine sources, one file per part.\n"
+    notes/scratch.md "# Scratch\n\nAn event noted in passing.\n")
+
+make_repo("${ROOT}/acme/shared/lib" https://github.com/acme/lib.git
+    docs/README.md "Shared helpers for the engine.\n")
+
+make_repo("${ROOT}/acme/beta/tool" https://github.com/beta/tool.git
+    docs/README.md "to write\n")
+
+make_repo("${ROOT}/solo/notes" ""
+    README.md "# notes\n\nLoose notes.\n")
+
+execute_process(COMMAND ${CMAKE_COMMAND} -E env "TARN_CACHE=${CACHE}" "TARN_STATE=${STATE}"
+        "${PROGRAM}" index --root "${ROOT}"
+    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors)
+if(NOT result EQUAL 0 OR NOT output MATCHES "5 repos read, 0 unchanged, 0 failed")
+    message(FATAL_ERROR "tarn index --root ${ROOT} exited ${result}\n${output}${errors}")
+endif()

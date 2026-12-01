@@ -72,8 +72,8 @@ jobs:
         run: |
           set -euo pipefail
           cmake -S standard -B "$RUNNER_TEMP/tarn-build" -DCMAKE_BUILD_TYPE=Release
-          cmake --build "$RUNNER_TEMP/tarn-build" --target tarn-check --parallel
-          echo "TARN_CHECK=$RUNNER_TEMP/tarn-build/tarn-check" >> "$GITHUB_ENV"
+          cmake --build "$RUNNER_TEMP/tarn-build" --target tarn --parallel
+          echo "TARN=$RUNNER_TEMP/tarn-build/tarn" >> "$GITHUB_ENV"
 
       - name: Warn that private repos are unseen
         shell: bash
@@ -137,14 +137,14 @@ jobs:
       - name: Check
         if: ${{ inputs.mode == 'check' }}
         shell: bash
-        run: '"$TARN_CHECK" --snapshot "$TARN_SNAPSHOT" --repository "$GITHUB_REPOSITORY" repository'
+        run: '"$TARN" check --snapshot "$TARN_SNAPSHOT" --repository "$GITHUB_REPOSITORY" repository'
 
       - name: Collect the findings
         if: ${{ inputs.mode == 'warn' }}
         shell: bash
         run: |
           set -euo pipefail
-          "$TARN_CHECK" --warn-only --snapshot "$TARN_SNAPSHOT" --repository "$GITHUB_REPOSITORY" repository \
+          "$TARN" check --warn-only --snapshot "$TARN_SNAPSHOT" --repository "$GITHUB_REPOSITORY" repository \
             > "$RUNNER_TEMP/findings.txt"
           cat "$RUNNER_TEMP/findings.txt"
 
@@ -161,7 +161,7 @@ jobs:
             --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
           if [ -s "$findings" ]; then
             body="$RUNNER_TEMP/body.md"
-            { echo "tarn-check found what a single push cannot see:"; echo; echo '```'; cat "$findings"; echo '```'; } > "$body"
+            { echo "tarn check found what a single push cannot see:"; echo; echo '```'; cat "$findings"; echo '```'; } > "$body"
             if [ -n "$issue" ]; then
               gh issue edit "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$body"
             else

@@ -1,0 +1,5 @@
+/*
+ * The fact kinds, one line each: TARN_KIND(<C name>, "<kind>", "<extractor>", "<column> <column> ...").
+ * Every kind gets the table fact_<C name> with the columns every fact carries (repo, branch, commit_id, file, line,
+ * extractor) and then its own, all text.
+ */

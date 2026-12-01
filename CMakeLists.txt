@@ -14,32 +14,72 @@ function(tarn_strict_warnings target)
     endif()
 endfunction()
 
-add_library(tarn_check_objects OBJECT
+add_library(tarn_sqlite STATIC vendor/sqlite/sqlite3.c)
+target_include_directories(tarn_sqlite SYSTEM PUBLIC vendor/sqlite)
+target_compile_definitions(tarn_sqlite PRIVATE SQLITE_ENABLE_FTS5 SQLITE_THREADSAFE=0 SQLITE_OMIT_LOAD_EXTENSION)
+if(NOT WIN32)
+    target_link_libraries(tarn_sqlite PUBLIC m)
+endif()
+
+add_library(tarn_objects OBJECT
     src/adopt.c
+    src/answer.c
     src/boundary.c
+    src/branches.c
     src/check.c
+    src/command.c
+    src/command_adopt.c
+    src/command_ask.c
+    src/command_check.c
+    src/command_gaps.c
+    src/command_index.c
+    src/command_map.c
+    src/command_open.c
+    src/command_query.c
+    src/command_show.c
+    src/config.c
     src/directory.c
     src/drift.c
+    src/freshen.c
     src/generate.c
+    src/git_batch.c
+    src/git_folder.c
+    src/git_log.c
+    src/git_refs.c
     src/ignore.c
+    src/indexer.c
+    src/layout.c
     src/links.c
+    src/markdown.c
     src/memory.c
     src/org_repos.c
     src/path.c
+    src/pattern.c
+    src/places.c
+    src/process.c
+    src/rank.c
+    src/reading.c
     src/readme.c
+    src/records.c
+    src/remote.c
     src/report.c
     src/source_children.c
     src/rules.c
+    src/schema.c
     src/snapshot.c
+    src/store.c
     src/string_list.c
+    src/target.c
     src/text.c
-    src/walk.c)
-target_include_directories(tarn_check_objects PUBLIC src)
-tarn_strict_warnings(tarn_check_objects)
+    src/walk.c
+    src/written.c)
+target_include_directories(tarn_objects PUBLIC src)
+target_link_libraries(tarn_objects PUBLIC tarn_sqlite)
+tarn_strict_warnings(tarn_objects)
 
-add_executable(tarn-check src/main.c)
-target_link_libraries(tarn-check PRIVATE tarn_check_objects)
-tarn_strict_warnings(tarn-check)
+add_executable(tarn src/main.c)
+target_link_libraries(tarn PRIVATE tarn_objects)
+tarn_strict_warnings(tarn)
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
     enable_testing()

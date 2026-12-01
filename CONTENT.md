@@ -5,8 +5,8 @@ hold the answer, and goes deeper: each level is more detailed than the last, fro
 mirror of the source tree at the bottom. Any question about a project can be answered by descending its docs, without
 opening code until the last step.
 
-The standard defines every kind of file a docs tree may hold, versions those definitions, and ships `tarn-check`, a
-checker that refuses a tree that breaks them and warns about drift no single push can show.
+The standard defines every kind of file a docs tree may hold, versions those definitions, and ships `tarn`, a
+program whose `tarn check` command refuses a tree that breaks them and warns about drift no single push can show.
 
 ## What it is not
 
@@ -20,8 +20,8 @@ new version never breaks a tree that has not moved. Version 1 is the first.
 
 ## Adopting
 
-One command starts a repo or an org docs repo on the standard: `tarn-check adopt repo --standard-ref <commit>` prints
+One command starts a repo or an org docs repo on the standard: `tarn adopt repo --standard-ref <commit>` prints
 the files it would create, and `--write` creates them (the version file, README skeletons marked `to write`, the
 source mirror with its generated child lists, and a thin caller of tarn's docs workflow pinned to that commit). A file
-that already exists is kept, so adopting twice changes nothing. `tarn-check adopt org` does the same for an org docs
+that already exists is kept, so adopting twice changes nothing. `tarn adopt org` does the same for an org docs
 repo and fills its list of repos from a repos snapshot.

@@ -258,7 +258,7 @@ static void report_stale(const generated_file *file, const generated_block *bloc
         severity = SEVERITY_WARNED;
     }
     report_add(file->context->out, severity, file->path, first_line, "generated-block-stale",
-               "the block differs from the text tarn-check generates, and --write rewrites it");
+               "the block differs from the text tarn generates, and --write rewrites it");
 }
 
 /** Leaves the lines the block holds afterwards in final_lines, and sets rewrite when they replace the old ones. */
