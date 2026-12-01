@@ -528,7 +528,9 @@ foreach(case IN ITEMS workflow-uses-with-ref-and-inputs workflow-env-keys cmake-
         cmake-file-writes-exact-and-computed package-json-git-dependencies vendored-files-not-extracted
         crlf-bom-and-non-ascii-extract-as-plain unread-constructs-counted identifiers-skip-comments-and-strings
         identifiers-only-from-languages-read-by-their-rules identifiers-posted-once-per-file vendored-code-never-posted
-        changed-file-forgets-its-old-facts workflow-block-scalar-body-not-read workflow-bom-before-the-first-key)
+        changed-file-forgets-its-old-facts workflow-block-scalar-body-not-read workflow-bom-before-the-first-key
+        cmake-variable-set-once-resolves cmake-function-hands-back-a-variable cmake-parameter-read-at-each-call
+        cmake-unsure-variable-stays-computed identifiers-inside-generator-expressions workflow-secrets-and-with-names)
     tarn_test_case(extract ${case})
     set_tests_properties(extract/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()
