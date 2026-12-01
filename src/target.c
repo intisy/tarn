@@ -70,15 +70,13 @@ static char *anchor_of(const char *title) {
     return anchor;
 }
 
-static int find_section(read_context *context, const char *repo, const char *role, tarn_target *target,
-                        const char *selector) {
-    sqlite3_stmt *query = read_prepare(context, "SELECT line, title FROM section WHERE repo = ? AND role = ? AND "
-                                                "file = ? ORDER BY CAST(line AS INTEGER)");
+static int find_section(read_context *context, const char *repo, tarn_target *target, const char *selector) {
+    sqlite3_stmt *query = read_prepare(context, "SELECT s.line, s.title FROM section s" READ_SCOPED_SECTION
+                                                "WHERE s.repo = ? AND s.file = ? ORDER BY s.line");
     long long wanted_line = selector[0] == ':' ? strtoll(selector + 1, NULL, 10) : 0;
     int found = 0;
     sqlite3_bind_text(query, 1, repo, -1, SQLITE_STATIC);
-    sqlite3_bind_text(query, 2, role, -1, SQLITE_STATIC);
-    sqlite3_bind_text(query, 3, target->path, -1, SQLITE_STATIC);
+    sqlite3_bind_text(query, 2, target->path, -1, SQLITE_STATIC);
     while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
         long long line = sqlite3_column_int64(query, 0);
         const char *title = (const char *)sqlite3_column_text(query, 1);
@@ -104,14 +102,15 @@ static int find_section(read_context *context, const char *repo, const char *rol
     return found;
 }
 
-static int is_folder(read_context *context, const char *repo, const char *role, const char *path) {
-    sqlite3_stmt *query = read_prepare(context, "SELECT 1 FROM file WHERE repo = ?1 AND role = ?2 AND substr(path, 1, "
-                                                "length(?3) + 1) = ?3 || '/' UNION ALL SELECT 1 FROM link WHERE repo = "
-                                                "?1 AND role = ?2 AND relation = 'explains' AND target = ?3 LIMIT 1");
+static int is_folder(read_context *context, const char *repo, const char *path) {
+    sqlite3_stmt *query = read_prepare(context, "SELECT 1 FROM scope_file WHERE repo = ?1 AND substr(file, 1, "
+                                                "length(?2) + 1) = ?2 || '/' UNION ALL SELECT 1 FROM link l JOIN "
+                                                "scope_file r ON r.repo = l.repo AND r.file = l.file AND r.blob = "
+                                                "l.blob WHERE l.repo = ?1 AND l.relation = 'explains' AND l.target = "
+                                                "?2 LIMIT 1");
     int folder;
     sqlite3_bind_text(query, 1, repo, -1, SQLITE_STATIC);
-    sqlite3_bind_text(query, 2, role, -1, SQLITE_STATIC);
-    sqlite3_bind_text(query, 3, path, -1, SQLITE_STATIC);
+    sqlite3_bind_text(query, 2, path, -1, SQLITE_STATIC);
     folder = query != NULL && sqlite3_step(query) == SQLITE_ROW;
     sqlite3_finalize(query);
     return folder;
@@ -134,11 +133,11 @@ static int resolve_in_repo(read_context *context, const char *path, const char *
     sqlite3_finalize(query);
     if (target->kind == TARGET_FILE && selector[0] != '\0') {
         target->kind = TARGET_SECTION;
-        if (!find_section(context, target->key, role, target, selector)) {
+        if (!find_section(context, target->key, target, selector)) {
             fprintf(stderr, "tarn: %s/%s has no section %s\n", target->key, path, selector);
             result = EXIT_REFUSED;
         }
-    } else if (target->kind != TARGET_FILE && is_folder(context, target->key, role, path)) {
+    } else if (target->kind != TARGET_FILE && is_folder(context, target->key, path)) {
         target->kind = TARGET_FOLDER;
     } else if (target->kind != TARGET_FILE) {
         fprintf(stderr, "tarn: %s holds no indexed file or folder %s\n", target->key, path);
@@ -165,13 +164,6 @@ int tarn_target_resolve(read_context *context, const char *name, tarn_target *ta
         target->kind = TARGET_REPO;
         if (strlen(repo) < length && strncmp(base, repo, strlen(repo)) == 0) {
             result = resolve_in_repo(context, base + strlen(repo) + 1, selector, target);
-        } else {
-            char *role = tarn_target_role(context, repo);
-            if (role == NULL) {
-                fprintf(stderr, "tarn: %s is not in scope or was never read\n", repo);
-                result = EXIT_REFUSED;
-            }
-            free(role);
         }
     } else if ((target->key = read_find_key(context, "org", base, &candidates)) != NULL) {
         target->kind = TARGET_ORG;

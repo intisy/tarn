@@ -17,29 +17,41 @@ const size_t tarn_fact_kind_count = sizeof tarn_fact_kinds / sizeof tarn_fact_ki
 const char *const tarn_repo_tables[] = {"repo", "location", "branch_read", "file", "section",
                                         "link", "task",     "decision",    "faq",  NULL};
 
-const char *const tarn_file_tables[] = {"file", "section", "link", "task", "decision", "faq", NULL};
+const char *const tarn_content_tables[] = {"section", "link", "task", "decision", "faq", NULL};
 
 static const char fixed_tables[] =
     "CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);\n"
     "CREATE TABLE org(key TEXT PRIMARY KEY, name TEXT, kind TEXT, reason TEXT, parent TEXT);\n"
     "CREATE TABLE repo(key TEXT PRIMARY KEY, name TEXT, org TEXT, parent TEXT, root_commit TEXT, host TEXT,\n"
     "  account TEXT, remote_url TEXT, account_differs INTEGER DEFAULT 0, dirty INTEGER DEFAULT 0, follows_tarn TEXT,\n"
-    "  purpose TEXT, indexed_at INTEGER);\n"
+    "  purpose TEXT, indexed_at INTEGER, vendored INTEGER DEFAULT 0, empty INTEGER DEFAULT 0, index_time INTEGER);\n"
     "CREATE TABLE location(repo TEXT, path TEXT, PRIMARY KEY(repo, path));\n"
     "CREATE TABLE branch_read(repo TEXT, role TEXT, branch TEXT, ref TEXT, commit_id TEXT, source TEXT,\n"
     "  ahead INTEGER DEFAULT 0, fetched_at INTEGER, PRIMARY KEY(repo, role));\n"
     "CREATE TABLE file(repo TEXT, role TEXT, path TEXT, blob TEXT, tarn_kind TEXT, first_line TEXT, purpose TEXT,\n"
     "  PRIMARY KEY(repo, role, path));\n"
-    "CREATE VIRTUAL TABLE section USING fts5(title, body, repo UNINDEXED, role UNINDEXED, file UNINDEXED,\n"
-    "  line UNINDEXED, tarn_kind UNINDEXED, tokenize = 'porter unicode61');\n"
-    "CREATE TABLE link(repo TEXT, role TEXT, file TEXT, line INTEGER, target TEXT, relation TEXT);\n"
-    "CREATE TABLE task(repo TEXT, role TEXT, file TEXT, line INTEGER, identifier TEXT, title TEXT, state TEXT,\n"
-    "  names TEXT);\n"
-    "CREATE TABLE decision(repo TEXT, role TEXT, file TEXT, line INTEGER, identifier TEXT, title TEXT);\n"
-    "CREATE TABLE faq(repo TEXT, role TEXT, file TEXT, line INTEGER, question TEXT, targets TEXT);\n"
-    "CREATE TABLE gap(asked_at INTEGER, question TEXT, scope TEXT);\n"
+    "CREATE INDEX file_by_content ON file(repo, path, blob);\n"
+    "CREATE TABLE section(id INTEGER PRIMARY KEY, repo TEXT, file TEXT, blob TEXT, line INTEGER, title TEXT,\n"
+    "  body TEXT, tarn_kind TEXT);\n"
+    "CREATE INDEX section_by_content ON section(repo, file, blob);\n"
+    "CREATE VIRTUAL TABLE section_search USING fts5(title, body, content = 'section', content_rowid = 'id',\n"
+    "  detail = 'column', tokenize = 'porter unicode61');\n"
+    "CREATE TRIGGER section_added AFTER INSERT ON section BEGIN\n"
+    "  INSERT INTO section_search(rowid, title, body) VALUES (new.id, new.title, new.body); END;\n"
+    "CREATE TRIGGER section_removed AFTER DELETE ON section BEGIN\n"
+    "  INSERT INTO section_search(section_search, rowid, title, body) VALUES ('delete', old.id, old.title, old.body);\n"
+    "  END;\n"
+    "CREATE TABLE link(repo TEXT, file TEXT, blob TEXT, line INTEGER, target TEXT, relation TEXT);\n"
+    "CREATE INDEX link_by_content ON link(repo, file, blob);\n"
     "CREATE INDEX link_by_target ON link(target);\n"
-    "CREATE INDEX file_by_blob ON file(blob);\n";
+    "CREATE TABLE task(repo TEXT, file TEXT, blob TEXT, line INTEGER, identifier TEXT, title TEXT, state TEXT,\n"
+    "  names TEXT);\n"
+    "CREATE INDEX task_by_content ON task(repo, file, blob);\n"
+    "CREATE TABLE decision(repo TEXT, file TEXT, blob TEXT, line INTEGER, identifier TEXT, title TEXT);\n"
+    "CREATE INDEX decision_by_content ON decision(repo, file, blob);\n"
+    "CREATE TABLE faq(repo TEXT, file TEXT, blob TEXT, line INTEGER, question TEXT, targets TEXT);\n"
+    "CREATE INDEX faq_by_content ON faq(repo, file, blob);\n"
+    "CREATE TABLE gap(asked_at INTEGER, question TEXT, scope TEXT);\n";
 
 static const char common_fact_columns[] = "repo TEXT, branch TEXT, commit_id TEXT, file TEXT, line INTEGER, extractor TEXT";
 

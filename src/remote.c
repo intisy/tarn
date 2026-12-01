@@ -55,13 +55,29 @@ static char *url_value(const char *line) {
     return trimmed_copy(text, strlen(text));
 }
 
+/** A URL without the `user[:password]@` of `scheme://user@host/`, which can carry a token and is never stored. */
+static char *without_userinfo(const char *url) {
+    const char *scheme_end = strstr(url, "://");
+    const char *start = scheme_end != NULL ? scheme_end + 3 : NULL;
+    const char *slash = start != NULL ? strchr(start, '/') : NULL;
+    const char *at = start != NULL ? strchr(start, '@') : NULL;
+    char *kept;
+    if (at == NULL || (slash != NULL && at > slash)) {
+        return memory_copy_string(url);
+    }
+    kept = memory_allocate(strlen(url) + 1);
+    memcpy(kept, url, (size_t)(start - url));
+    strcpy(kept + (start - url), at + 1);
+    return kept;
+}
+
 static void remotes_push(tarn_remotes *remotes, const char *name, const char *url) {
     tarn_remote *added;
     remotes->items = memory_resize(remotes->items, (remotes->count + 1) * sizeof *remotes->items);
     added = &remotes->items[remotes->count++];
     added->name = memory_copy_string(name);
-    added->url = memory_copy_string(url);
-    tarn_remote_split_url(url, added);
+    added->url = without_userinfo(url);
+    tarn_remote_split_url(added->url, added);
 }
 
 static void read_config(const char *config_path, tarn_remotes *remotes) {

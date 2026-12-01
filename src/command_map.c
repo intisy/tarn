@@ -143,18 +143,30 @@ static void add_repo_markers(read_context *context, answer_item *item, sqlite3_s
     add_counted_marker(item, "open_tasks", open_task_count(context, key), "open task", "open tasks");
 }
 
+/** A vendored repo shows only its remote, since nothing of it is read; any other its purpose and markers. */
+static void add_repo_fields(read_context *context, answer_item *item, sqlite3_stmt *row, const char *key) {
+    if (sqlite3_column_int(row, 6)) {
+        answer_add_shown_number(item, "vendored", 1, "vendored");
+        answer_add_text(item, "remote_url", (const char *)sqlite3_column_text(row, 4), ANSWER_SHOW_VALUE);
+        return;
+    }
+    read_add_purpose(item, "purpose", (const char *)sqlite3_column_text(row, 0));
+    add_repo_markers(context, item, row, key);
+    if (sqlite3_column_int(row, 7)) {
+        answer_add_shown_number(item, "empty", 1, "empty");
+    }
+}
+
 static void add_repo_item(read_context *context, const map_node *node, int depth) {
     sqlite3_stmt *row = read_prepare(context,
                                      "SELECT r.purpose, r.follows_tarn, r.dirty, r.account_differs, r.remote_url, "
-                                     "b.ahead FROM repo r JOIN scope_read s ON s.repo = r.key LEFT JOIN branch_read b "
-                                     "ON b.repo = r.key AND b.role = s.role WHERE r.key = ?");
+                                     "b.ahead, r.vendored, r.empty FROM repo r JOIN scope_read s ON s.repo = r.key "
+                                     "LEFT JOIN branch_read b ON b.repo = r.key AND b.role = s.role WHERE r.key = ?");
     answer_item *item = answer_add_item(&context->answer, "repo", depth);
     answer_add_text(item, "key", node->key, ANSWER_SHOW_VALUE);
     sqlite3_bind_text(row, 1, node->key, -1, SQLITE_STATIC);
     if (row != NULL && sqlite3_step(row) == SQLITE_ROW) {
-        const char *purpose = (const char *)sqlite3_column_text(row, 0);
-        read_add_purpose(item, "purpose", purpose);
-        add_repo_markers(context, item, row, node->key);
+        add_repo_fields(context, item, row, node->key);
     }
     sqlite3_finalize(row);
 }

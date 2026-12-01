@@ -1,4 +1,5 @@
 #include "config.h"
+#include "memory.h"
 #include "path.h"
 #include "places.h"
 #include "store.h"
@@ -159,6 +160,46 @@ static void kept_when_schema_matches(const char *work_folder) {
     free(path);
 }
 
+static char *first_text(tarn_store *store, const char *sql) {
+    sqlite3_stmt *query = NULL;
+    char *text = NULL;
+    if (sqlite3_prepare_v2(tarn_store_database(store), sql, -1, &query, NULL) == SQLITE_OK &&
+        sqlite3_step(query) == SQLITE_ROW && sqlite3_column_text(query, 0) != NULL) {
+        text = memory_copy_string((const char *)sqlite3_column_text(query, 0));
+    }
+    sqlite3_finalize(query);
+    return text;
+}
+
+static void writes_ahead_of_a_log(const char *work_folder) {
+    char *path = store_path(work_folder);
+    tarn_store *store = NULL;
+    char *mode;
+    char *synchronous;
+    EXPECT_TRUE(tarn_store_open(path, &store) == 0);
+    mode = first_text(store, "PRAGMA journal_mode");
+    synchronous = first_text(store, "PRAGMA synchronous");
+    EXPECT_TEXT(mode, "wal");
+    EXPECT_TEXT(synchronous, "1");
+    free(mode);
+    free(synchronous);
+    tarn_store_close(store);
+    free(path);
+}
+
+/** Nothing asks for a phrase or NEAR, so the full-text index keeps columns but not positions. */
+static void search_keeps_no_positions(const char *work_folder) {
+    char *path = store_path(work_folder);
+    tarn_store *store = NULL;
+    char *definition;
+    EXPECT_TRUE(tarn_store_open(path, &store) == 0);
+    definition = first_text(store, "SELECT sql FROM sqlite_master WHERE name = 'section_search'");
+    EXPECT_TRUE(definition != NULL && strstr(definition, "detail = 'column'") != NULL);
+    free(definition);
+    tarn_store_close(store);
+    free(path);
+}
+
 static void write_old_facts(tarn_store *store) {
     EXPECT_TRUE(tarn_store_repo_begin(store, "weivel/core") == 0);
     insert_repo(store, "weivel/core", "old");
@@ -218,6 +259,8 @@ static const test_case cases[] = {
     {"root-remembered", root_remembered},
     {"rebuilt-on-older-schema", rebuilt_on_older_schema},
     {"kept-when-schema-matches", kept_when_schema_matches},
+    {"writes-ahead-of-a-log", writes_ahead_of_a_log},
+    {"search-keeps-no-positions", search_keeps_no_positions},
     {"abandoned-repo-keeps-old-facts", abandoned_repo_keeps_old_facts},
     {"killed-mid-repo", killed_mid_repo},
     {"after-kill-old-facts-remain", after_kill_old_facts_remain},

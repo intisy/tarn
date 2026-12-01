@@ -13,5 +13,10 @@ typedef struct {
 /** Reads `<checkout>/.git`, a folder or a `gitdir:` file; returns 0, or -1 when the checkout has no readable one. */
 int git_folders_find(const char *checkout, git_folders *folders);
 void git_folders_free(git_folders *folders);
+/**
+ * When the checkout's index file was last written, in seconds, or 0 when it has none. Staging, committing and a
+ * status that refreshes the index all write it, which is the cheap signal that the working tree may have changed.
+ */
+long long git_index_time(const char *checkout);
 
 #endif

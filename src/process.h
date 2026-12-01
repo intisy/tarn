@@ -19,5 +19,7 @@ typedef struct {
  */
 int process_run(const char *const *arguments, const char *input_path, process_output *out);
 void process_output_free(process_output *out);
+/** How many programs this process has asked process_run to start, so a test can tell that none was. */
+long process_run_count(void);
 
 #endif

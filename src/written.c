@@ -64,7 +64,7 @@ static void insert_section(tarn_store *store, const tarn_written_source *source,
                            const char *kind) {
     sqlite3_stmt *statement = NULL;
     if (sqlite3_prepare_v2(tarn_store_database(store),
-                           "INSERT INTO section(title, body, repo, role, file, line, tarn_kind) "
+                           "INSERT INTO section(title, body, repo, blob, file, line, tarn_kind) "
                            "VALUES (?, ?, ?, ?, ?, ?, ?)",
                            -1, &statement, NULL) != SQLITE_OK) {
         return;
@@ -72,7 +72,7 @@ static void insert_section(tarn_store *store, const tarn_written_source *source,
     sqlite3_bind_text(statement, 1, section->title, -1, SQLITE_STATIC);
     sqlite3_bind_text(statement, 2, section->body, -1, SQLITE_STATIC);
     sqlite3_bind_text(statement, 3, source->repo, -1, SQLITE_STATIC);
-    sqlite3_bind_text(statement, 4, source->role, -1, SQLITE_STATIC);
+    sqlite3_bind_text(statement, 4, source->blob, -1, SQLITE_STATIC);
     sqlite3_bind_text(statement, 5, source->path, -1, SQLITE_STATIC);
     sqlite3_bind_int64(statement, 6, (long long)section->line);
     sqlite3_bind_text(statement, 7, kind, -1, SQLITE_STATIC);
@@ -84,12 +84,12 @@ void tarn_written_insert_link(tarn_store *store, const tarn_written_source *sour
                               const char *relation) {
     sqlite3_stmt *statement = NULL;
     if (sqlite3_prepare_v2(tarn_store_database(store),
-                           "INSERT INTO link(repo, role, file, line, target, relation) VALUES (?, ?, ?, ?, ?, ?)", -1,
+                           "INSERT INTO link(repo, blob, file, line, target, relation) VALUES (?, ?, ?, ?, ?, ?)", -1,
                            &statement, NULL) != SQLITE_OK) {
         return;
     }
     sqlite3_bind_text(statement, 1, source->repo, -1, SQLITE_STATIC);
-    sqlite3_bind_text(statement, 2, source->role, -1, SQLITE_STATIC);
+    sqlite3_bind_text(statement, 2, source->blob, -1, SQLITE_STATIC);
     sqlite3_bind_text(statement, 3, source->path, -1, SQLITE_STATIC);
     sqlite3_bind_int64(statement, 4, (long long)line);
     sqlite3_bind_text(statement, 5, target, -1, SQLITE_STATIC);

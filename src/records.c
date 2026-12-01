@@ -47,7 +47,7 @@ static void collect_backticked(const char *text, string_list *names) {
     }
 }
 
-static char *joined_names(const string_list *names) {
+static char *joined_with(const string_list *names, char separator) {
     size_t total = 1;
     size_t index;
     char *joined;
@@ -58,7 +58,9 @@ static char *joined_names(const string_list *names) {
     joined[0] = '\0';
     for (index = 0; index < names->count; index++) {
         if (index > 0) {
-            strcat(joined, " ");
+            size_t length = strlen(joined);
+            joined[length] = separator;
+            joined[length + 1] = '\0';
         }
         strcat(joined, names->items[index]);
     }
@@ -80,13 +82,13 @@ static void insert_task(tarn_store *store, const tarn_written_source *source, co
     char *joined;
     string_list_init(&names);
     collect_backticked(task->text_with_names, &names);
-    joined = joined_names(&names);
+    joined = joined_with(&names, ' ');
     if (sqlite3_prepare_v2(tarn_store_database(store),
-                           "INSERT INTO task(repo, role, file, line, identifier, title, state, names) "
+                           "INSERT INTO task(repo, blob, file, line, identifier, title, state, names) "
                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                            -1, &statement, NULL) == SQLITE_OK) {
         sqlite3_bind_text(statement, 1, source->repo, -1, SQLITE_STATIC);
-        sqlite3_bind_text(statement, 2, source->role, -1, SQLITE_STATIC);
+        sqlite3_bind_text(statement, 2, source->blob, -1, SQLITE_STATIC);
         sqlite3_bind_text(statement, 3, source->path, -1, SQLITE_STATIC);
         sqlite3_bind_int64(statement, 4, (long long)task->line);
         sqlite3_bind_text(statement, 5, task->identifier, (int)task->identifier_length, SQLITE_STATIC);
@@ -206,12 +208,12 @@ static void insert_decision(tarn_store *store, const tarn_written_source *source
                             const char *title) {
     sqlite3_stmt *statement = NULL;
     if (sqlite3_prepare_v2(tarn_store_database(store),
-                           "INSERT INTO decision(repo, role, file, line, identifier, title) VALUES (?, ?, ?, ?, ?, ?)",
+                           "INSERT INTO decision(repo, blob, file, line, identifier, title) VALUES (?, ?, ?, ?, ?, ?)",
                            -1, &statement, NULL) != SQLITE_OK) {
         return;
     }
     sqlite3_bind_text(statement, 1, source->repo, -1, SQLITE_STATIC);
-    sqlite3_bind_text(statement, 2, source->role, -1, SQLITE_STATIC);
+    sqlite3_bind_text(statement, 2, source->blob, -1, SQLITE_STATIC);
     sqlite3_bind_text(statement, 3, source->path, -1, SQLITE_STATIC);
     sqlite3_bind_int64(statement, 4, (long long)line);
     sqlite3_bind_text(statement, 5, identifier, -1, SQLITE_STATIC);
@@ -260,12 +262,12 @@ static void insert_faq(tarn_store *store, const tarn_written_source *source, con
                        const char *targets) {
     sqlite3_stmt *statement = NULL;
     if (sqlite3_prepare_v2(tarn_store_database(store),
-                           "INSERT INTO faq(repo, role, file, line, question, targets) VALUES (?, ?, ?, ?, ?, ?)", -1,
+                           "INSERT INTO faq(repo, blob, file, line, question, targets) VALUES (?, ?, ?, ?, ?, ?)", -1,
                            &statement, NULL) != SQLITE_OK) {
         return;
     }
     sqlite3_bind_text(statement, 1, source->repo, -1, SQLITE_STATIC);
-    sqlite3_bind_text(statement, 2, source->role, -1, SQLITE_STATIC);
+    sqlite3_bind_text(statement, 2, source->blob, -1, SQLITE_STATIC);
     sqlite3_bind_text(statement, 3, source->path, -1, SQLITE_STATIC);
     sqlite3_bind_int64(statement, 4, (long long)section->line);
     sqlite3_bind_text(statement, 5, without_entry_number(section->title), -1, SQLITE_STATIC);
@@ -293,7 +295,7 @@ void tarn_records_index_faq(tarn_store *store, const tarn_written_source *source
                 tarn_written_insert_link(store, source, entry->line, entry->target, "answers");
             }
         }
-        joined = joined_names(&targets);
+        joined = joined_with(&targets, '\n');
         insert_faq(store, source, section, joined);
         free(joined);
         string_list_free(&targets);

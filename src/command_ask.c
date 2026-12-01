@@ -13,8 +13,7 @@ static const char usage[] = "usage: tarn ask \"<words>\" [--json] [--records] [-
                             "--repo <repo>] [--branch development|default]\n";
 
 #define DEFAULT_LIMIT 10
-#define FAQ_SHARE 0.6
-#define FAQ_MINIMUM_TERMS 2
+#define MOST_SHARED_NAME 3
 
 /** A shape the words can be read as: the words that select it, any of each group, and the fact kind it reads. */
 typedef struct {
@@ -95,20 +94,26 @@ static int has_any(const string_list *words, const char *const *group) {
     return 0;
 }
 
-/** A name counts as named when a word of the question equals it, ignoring case; names under 3 letters never do. */
+/**
+ * A key counts as named when a word of the question is the key itself, or is its last part, ignoring case, when that
+ * part has 3 letters or more and at most MOST_SHARED_NAME entities share it: `docs` names no repo on a tree where every
+ * org has one.
+ */
 static void find_named(read_context *context, const char *sql, const string_list *words, string_list *found) {
     sqlite3_stmt *query = read_prepare(context, sql);
     string_list_init(found);
     while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
         const char *key = (const char *)sqlite3_column_text(query, 0);
         const char *name = (const char *)sqlite3_column_text(query, 1);
+        int shared = sqlite3_column_int(query, 2) > MOST_SHARED_NAME;
         char lowered[256];
         size_t index;
         for (index = 0; name[index] != '\0' && index + 1 < sizeof lowered; index++) {
             lowered[index] = (char)tolower((unsigned char)name[index]);
         }
         lowered[index] = '\0';
-        if (strlen(lowered) >= 3 && (string_list_contains(words, lowered) || string_list_contains(words, key)) &&
+        if (((strlen(lowered) >= 3 && !shared && string_list_contains(words, lowered)) ||
+             string_list_contains(words, key)) &&
             !string_list_contains(found, key)) {
             string_list_push(found, key);
         }
@@ -121,10 +126,14 @@ static void read_question(read_context *context, const char *question, ask_readi
     memset(reading, 0, sizeof *reading);
     split_words(question, &reading->words);
     tarn_rank_terms(question, &reading->terms);
-    find_named(context, "SELECT r.key, r.name FROM repo r JOIN scope_read s ON s.repo = r.key ORDER BY r.key",
+    find_named(context,
+               "SELECT r.key, r.name, (SELECT count(*) FROM repo o WHERE lower(o.name) = lower(r.name)) FROM repo r "
+               "JOIN scope_read s ON s.repo = r.key ORDER BY r.key",
                &reading->words, &reading->repos);
-    find_named(context, "SELECT key, name FROM org WHERE kind IN ('org', 'sub-org') ORDER BY key", &reading->words,
-               &reading->orgs);
+    find_named(context,
+               "SELECT key, name, (SELECT count(*) FROM org o WHERE lower(o.name) = lower(org.name)) FROM org WHERE "
+               "kind IN ('org', 'sub-org') ORDER BY key",
+               &reading->words, &reading->orgs);
     for (index = 0; reading->shape == NULL && index < sizeof shapes / sizeof shapes[0]; index++) {
         if (has_any(&reading->words, shapes[index].first) && has_any(&reading->words, shapes[index].second) &&
             (shapes[index].fact_kind != NULL || reading->repos.count > 0)) {
@@ -251,32 +260,6 @@ static int answer_shape(read_context *context, const ask_reading *reading) {
     return 0;
 }
 
-/** The share of an FAQ question's words that the asked words hold, counting a plural as its singular. */
-static int faq_matches(const string_list *asked, const char *question) {
-    string_list terms;
-    size_t index;
-    size_t held = 0;
-    tarn_rank_terms(question, &terms);
-    for (index = 0; index < terms.count; index++) {
-        const char *term = terms.items[index];
-        size_t length = strlen(term);
-        size_t word;
-        for (word = 0; word < asked->count; word++) {
-            const char *candidate = asked->items[word];
-            size_t candidate_length = strlen(candidate);
-            size_t shorter = length < candidate_length ? length : candidate_length;
-            size_t longer = length > candidate_length ? length : candidate_length;
-            if (strncmp(term, candidate, shorter) == 0 && longer - shorter <= 1) {
-                held++;
-                break;
-            }
-        }
-    }
-    index = terms.count;
-    string_list_free(&terms);
-    return held >= FAQ_MINIMUM_TERMS && (double)held >= FAQ_SHARE * (double)index;
-}
-
 typedef struct {
     char *repo;
     char *file;
@@ -323,10 +306,9 @@ static int resolve_target(read_context *context, const char *faq_repo, const cha
 
 /** The first section of the doc a target names, or of its folder's README. */
 static int add_target_section(read_context *context, const doc_key *key, size_t *rank, string_list *listed) {
-    sqlite3_stmt *query = read_prepare(context, "SELECT s.file, s.line, s.title, s.tarn_kind FROM section s JOIN "
-                                                "scope_read r ON r.repo = s.repo AND r.role = s.role WHERE s.repo = ?1 "
-                                                "AND (s.file = ?2 OR s.file = ?2 || '/README.md') ORDER BY s.file = ?2 "
-                                                "DESC, CAST(s.line AS INTEGER) LIMIT 1");
+    sqlite3_stmt *query = read_prepare(context, "SELECT s.file, s.line, s.title, s.tarn_kind FROM section s"
+                                                READ_SCOPED_SECTION "WHERE s.repo = ?1 AND (s.file = ?2 OR s.file = "
+                                                "?2 || '/README.md') ORDER BY s.file = ?2 DESC, s.line LIMIT 1");
     int added = 0;
     sqlite3_bind_text(query, 1, key->repo, -1, SQLITE_STATIC);
     sqlite3_bind_text(query, 2, key->file, -1, SQLITE_STATIC);
@@ -357,7 +339,7 @@ static void follow_faq_targets(read_context *context, sqlite3_stmt *entry, size_
     const char *targets = (const char *)sqlite3_column_text(entry, 4);
     const char *at = targets != NULL ? targets : "";
     while (*at != '\0') {
-        size_t length = strcspn(at, " ");
+        size_t length = strcspn(at, "\n");
         char *target = memory_copy_bytes(at, length);
         doc_key key;
         if (resolve_target(context, repo, target, &key)) {
@@ -367,7 +349,7 @@ static void follow_faq_targets(read_context *context, sqlite3_stmt *entry, size_
         free(key.file);
         free(target);
         at += length;
-        while (*at == ' ') {
+        while (*at == '\n') {
             at++;
         }
     }
@@ -376,13 +358,13 @@ static void follow_faq_targets(read_context *context, sqlite3_stmt *entry, size_
 /** FAQ entries are never answers: each that matches is shown with the sections its links lead to. */
 static int answer_faq(read_context *context, const ask_reading *reading, size_t *rank, string_list *listed) {
     sqlite3_stmt *query = read_prepare(context, "SELECT q.repo, q.file, q.line, q.question, q.targets FROM faq q JOIN "
-                                                "scope_read r ON r.repo = q.repo AND r.role = q.role ORDER BY q.repo, "
-                                                "q.file, q.line");
+                                                "scope_file r ON r.repo = q.repo AND r.file = q.file AND r.blob = "
+                                                "q.blob ORDER BY q.repo, q.file, q.line");
     int found = 0;
     while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
         answer_item *item;
         char *where;
-        if (!faq_matches(&reading->words, (const char *)sqlite3_column_text(query, 3))) {
+        if (!tarn_rank_faq_matches(&reading->words, (const char *)sqlite3_column_text(query, 3))) {
             continue;
         }
         item = answer_add_item(&context->answer, "faq", 0);

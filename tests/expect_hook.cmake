@@ -25,14 +25,21 @@ if(NOT DEFINED START)
     set(START .)
 endif()
 set(places "${base}/tarn-hook-places-${suffix}")
-if(INDEXED)
-    execute_process(COMMAND git init -q -b main "${working}/org/app" COMMAND_ERROR_IS_FATAL ANY)
-    file(WRITE "${working}/org/app/docs/README.md" "The app the hook indexes.\n")
+function(commit_purpose purpose)
+    file(WRITE "${working}/org/app/docs/README.md" "${purpose}\n")
     execute_process(COMMAND git -C "${working}/org/app" add -A COMMAND_ERROR_IS_FATAL ANY)
     execute_process(COMMAND ${CMAKE_COMMAND} -E env GIT_AUTHOR_NAME=tarn-test GIT_AUTHOR_EMAIL=tarn-test@example.invalid
         GIT_COMMITTER_NAME=tarn-test GIT_COMMITTER_EMAIL=tarn-test@example.invalid
-        git -C "${working}/org/app" commit -q -m "the fixture" COMMAND_ERROR_IS_FATAL ANY)
-    file(WRITE "${places}/state/config" "root ${working}\n")
+        git -C "${working}/org/app" commit -q -m "${purpose}" COMMAND_ERROR_IS_FATAL ANY)
+endfunction()
+
+# The index knows the repo already, as `tarn index --repo` needs; a commit since then is what the hook must pick up.
+if(INDEXED)
+    execute_process(COMMAND git init -q -b main "${working}/org/app" COMMAND_ERROR_IS_FATAL ANY)
+    commit_purpose("The app before the hook.")
+    execute_process(COMMAND ${CMAKE_COMMAND} -E env "TARN_CACHE=${places}/cache" "TARN_STATE=${places}/state"
+        "${PROGRAM}" index --root "${working}" OUTPUT_QUIET COMMAND_ERROR_IS_FATAL ANY)
+    commit_purpose("The app the hook indexes.")
     set(START org/app)
 endif()
 if(DEFINED UNLISTED)

@@ -26,7 +26,9 @@ typedef struct {
 
 /**
  * An open read: the index, the root it was built from, and the scope, which is the temporary table `scope_read(repo,
- * role, org_tree, dirty)` naming each repo in scope with the role it is read at, `org_tree` set for an org docs tree.
+ * role, org_tree, dirty)` naming each repo in scope with the role it is read at (NULL for a vendored or empty repo),
+ * `org_tree` set for an org docs tree, and `scope_file(repo, file, blob, org_tree, dirty)`, the files those roles
+ * hold, which content rows are joined through.
  */
 typedef struct {
     tarn_store *store;
@@ -71,13 +73,16 @@ sqlite3_stmt *read_tasks_naming(read_context *context, const char *key, int open
 /** Prepares a statement on the index, NULL when SQLite refuses it. */
 sqlite3_stmt *read_prepare(read_context *context, const char *sql);
 /**
- * The tarn kind a reader sees for a row of `section` or `file`, aliased table, joined to `scope_read`, aliased scope:
+ * The tarn kind a reader sees for a row of `section` or `file`, aliased table, joined to `scope_read` or `scope_file`,
+ * aliased scope:
  * an org docs tree's own files are current, and every file of a repo under an `archive` folder is archived.
  */
 #define READ_EFFECTIVE_KIND(table, scope)                                                                              \
     "CASE WHEN '/' || " table ".repo || '/' GLOB '*/archive/*' OR '/' || " table ".repo || '/' GLOB '*/archived/*' "   \
     "THEN 'archived' WHEN " table ".tarn_kind = 'other' AND " scope ".org_tree THEN 'current' ELSE " table             \
     ".tarn_kind END"
+/** Joins the content rows of a `section` aliased s to the files in scope, which scope_file aliased r holds. */
+#define READ_SCOPED_SECTION " JOIN scope_file r ON r.repo = s.repo AND r.file = s.file AND r.blob = s.blob "
 /** Adds a repo's purpose sentence, or, when it has none, `purpose_missing` shown as `(no purpose sentence)`. */
 void read_add_purpose(answer_item *item, const char *name, const char *purpose);
 /** Whether a repo in scope has uncommitted changes. */

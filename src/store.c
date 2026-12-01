@@ -101,17 +101,27 @@ static int open_database(const char *path, tarn_store *store) {
         return -1;
     }
     sqlite3_busy_timeout(store->database, 5000);
-    return 0;
+    return sqlite3_exec(store->database, "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL", NULL, NULL,
+                        NULL) == SQLITE_OK
+               ? 0
+               : -1;
+}
+
+static int remove_beside(const char *path, const char *suffix) {
+    char *beside = memory_allocate(strlen(path) + strlen(suffix) + 1);
+    int removed;
+    strcpy(beside, path);
+    strcat(beside, suffix);
+    removed = directory_remove_file(beside);
+    free(beside);
+    return removed;
 }
 
 static int delete_store_files(const char *path) {
-    char *journal = memory_allocate(strlen(path) + sizeof "-journal");
-    int removed;
-    strcpy(journal, path);
-    strcat(journal, "-journal");
-    removed = directory_remove_file(path) == 0 && directory_remove_file(journal) == 0;
-    free(journal);
-    return removed ? 0 : -1;
+    return directory_remove_file(path) == 0 && remove_beside(path, "-journal") == 0 &&
+                   remove_beside(path, "-wal") == 0 && remove_beside(path, "-shm") == 0
+               ? 0
+               : -1;
 }
 
 /** Opens the file, deleting it first when it holds tables of another schema; 1 when ready, 0 to fail. */
@@ -182,12 +192,14 @@ static int delete_repo_rows(tarn_store *store, const char *table, const char *re
     return deleted;
 }
 
-int tarn_store_file_forget(tarn_store *store, const char *repo, const char *role, const char *file) {
+int tarn_store_content_collect(tarn_store *store, const char *repo) {
     size_t index;
-    for (index = 0; tarn_file_tables[index] != NULL; index++) {
-        const char *table = tarn_file_tables[index];
-        char *statement = sqlite3_mprintf("DELETE FROM \"%w\" WHERE repo = %Q AND role = %Q AND %s = %Q", table, repo,
-                                          role, strcmp(table, "file") == 0 ? "path" : "file", file);
+    for (index = 0; tarn_content_tables[index] != NULL; index++) {
+        char *statement = sqlite3_mprintf("DELETE FROM \"%w\" WHERE repo = %Q AND NOT EXISTS (SELECT 1 FROM file WHERE "
+                                          "file.repo = \"%w\".repo AND file.path = \"%w\".file AND file.blob = "
+                                          "\"%w\".blob)",
+                                          tarn_content_tables[index], repo, tarn_content_tables[index],
+                                          tarn_content_tables[index], tarn_content_tables[index]);
         int deleted = tarn_store_execute(store, statement);
         sqlite3_free(statement);
         if (deleted != 0) {
@@ -195,6 +207,70 @@ int tarn_store_file_forget(tarn_store *store, const char *repo, const char *role
         }
     }
     return 0;
+}
+
+/** Deletes the content rows of one file at one blob, which the caller has found no role still points at. */
+static int forget_content(tarn_store *store, const char *repo, const char *file, const char *blob) {
+    size_t index;
+    for (index = 0; tarn_content_tables[index] != NULL; index++) {
+        char *statement = sqlite3_mprintf("DELETE FROM \"%w\" WHERE repo = %Q AND file = %Q AND blob = %Q",
+                                          tarn_content_tables[index], repo, file, blob);
+        int deleted = tarn_store_execute(store, statement);
+        sqlite3_free(statement);
+        if (deleted != 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static char *stored_blob(tarn_store *store, const char *repo, const char *role, const char *file) {
+    sqlite3_stmt *query = NULL;
+    char *blob = NULL;
+    if (sqlite3_prepare_v2(store->database, "SELECT blob FROM file WHERE repo = ? AND role = ? AND path = ?", -1,
+                           &query, NULL) != SQLITE_OK) {
+        return NULL;
+    }
+    sqlite3_bind_text(query, 1, repo, -1, SQLITE_STATIC);
+    sqlite3_bind_text(query, 2, role, -1, SQLITE_STATIC);
+    sqlite3_bind_text(query, 3, file, -1, SQLITE_STATIC);
+    if (sqlite3_step(query) == SQLITE_ROW && sqlite3_column_text(query, 0) != NULL) {
+        blob = memory_copy_string((const char *)sqlite3_column_text(query, 0));
+    }
+    sqlite3_finalize(query);
+    return blob;
+}
+
+int tarn_store_content_shared(tarn_store *store, const char *repo, const char *file, const char *blob) {
+    sqlite3_stmt *query = NULL;
+    int shared;
+    if (sqlite3_prepare_v2(store->database, "SELECT 1 FROM file WHERE repo = ? AND path = ? AND blob = ? LIMIT 1", -1,
+                           &query, NULL) != SQLITE_OK) {
+        return 0;
+    }
+    sqlite3_bind_text(query, 1, repo, -1, SQLITE_STATIC);
+    sqlite3_bind_text(query, 2, file, -1, SQLITE_STATIC);
+    sqlite3_bind_text(query, 3, blob, -1, SQLITE_STATIC);
+    shared = sqlite3_step(query) == SQLITE_ROW;
+    sqlite3_finalize(query);
+    return shared;
+}
+
+int tarn_store_file_forget(tarn_store *store, const char *repo, const char *role, const char *file) {
+    char *blob = stored_blob(store, repo, role, file);
+    char *statement;
+    int result;
+    if (blob == NULL) {
+        return 0;
+    }
+    statement = sqlite3_mprintf("DELETE FROM file WHERE repo = %Q AND role = %Q AND path = %Q", repo, role, file);
+    result = tarn_store_execute(store, statement);
+    sqlite3_free(statement);
+    if (result == 0 && !tarn_store_content_shared(store, repo, file, blob)) {
+        result = forget_content(store, repo, file, blob);
+    }
+    free(blob);
+    return result;
 }
 
 int tarn_store_repo_forget(tarn_store *store, const char *repo) {

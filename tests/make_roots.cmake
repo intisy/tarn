@@ -100,6 +100,11 @@ set(root "${DESTINATION}/root-of-repos")
 make_checkout("${root}/a" https://github.com/intisy/a.git)
 make_checkout("${root}/b" https://github.com/weivel/b.git)
 
+set(root "${DESTINATION}/vendor-folder-vendored")
+make_checkout("${root}/intisy/tools/tarn" https://github.com/intisy/tarn.git)
+make_checkout("${root}/intisy/tools/workflows" https://github.com/intisy/workflows.git)
+make_checkout("${root}/intisy/vendor/OmniRoute" https://github.com/diegosouzapw/OmniRoute.git)
+
 set(root "${DESTINATION}/no-remote")
 make_checkout("${root}/compose/local" "")
 make_checkout("${root}/compose/shared" https://github.com/intisy-compose/shared.git)
