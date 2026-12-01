@@ -231,14 +231,115 @@ static void blame_doc(const check_context *context, const char *doc, candidates 
     process_output_free(&output);
 }
 
-static size_t mark_gone(check_index *index, const char *head, candidates *found) {
+
+/** Pattern characters per `git grep`, which keeps its command line under the 32767 characters Windows allows. */
+#define GREP_PATTERN_BUDGET 16000
+
+static void push_grep_matches(const process_output *output, string_list *present) {
+    size_t at = 0;
+    while (at < output->length) {
+        const char *line = output->data + at;
+        size_t length = strcspn(line, "\r\n");
+        if (length > 0) {
+            char *name = memory_copy_bytes(line, length);
+            if (!string_list_contains(present, name)) {
+                string_list_push(present, name);
+            }
+            free(name);
+        }
+        at += length + 1;
+    }
+}
+
+/**
+ * `(a|b|c)` of the names from names->items[first] on, as many as fit the budget; *next is the first name left out.
+ * @implNote One extended alternation, never one `-e` per name: git 2.54 took half an hour over the vendored sqlite with
+ * two dozen fixed strings, and a second with their alternation. An identifier holds no regex metacharacter.
+ */
+static char *alternation_of(const string_list *names, size_t first, size_t *next) {
+    char *pattern = memory_copy_string("(");
+    size_t length = 1;
+    size_t index = first;
+    while (index < names->count && (index == first || length + strlen(names->items[index]) < GREP_PATTERN_BUDGET)) {
+        size_t added = strlen(names->items[index]);
+        pattern = memory_resize(pattern, length + added + 3);
+        if (index > first) {
+            pattern[length++] = '|';
+        }
+        memcpy(pattern + length, names->items[index], added);
+        length += added;
+        index++;
+    }
+    pattern[length++] = ')';
+    pattern[length] = '\0';
+    *next = index;
+    return pattern;
+}
+
+/** Adds to present each name of pattern that a tracked file outside the docs tree holds at commit as a whole word. */
+static void grep_tracked_files(const check_context *context, const char *commit, const char *pattern,
+                               string_list *present) {
+    char *exclusion = memory_allocate(strlen(context->descent_root) + 12);
+    const char *arguments[] = {"git", "-C", context->repo_root, "grep", "-I", "-o", "-h", "-w", "-E", "-e",
+                               pattern, commit, "--", ".", exclusion, NULL};
+    process_output output;
+    sprintf(exclusion, ":(exclude)%s", context->descent_root);
+    if (process_run(arguments, NULL, &output) == 0) {
+        push_grep_matches(&output, present);
+    }
+    process_output_free(&output);
+    free(exclusion);
+}
+
+/**
+ * Clears gone from each identifier a tracked file outside the docs tree still holds at head as a word, and returns how
+ * many it cleared.
+ * @implNote The identifier extractor reads only code, so a name living on in a definition, data or build file, such as
+ * a fact kind in `kinds.def`, is absent from the index and would read as gone. An org tree's docs tree is the whole
+ * repo, so there is nothing outside it to read.
+ */
+static size_t clear_names_still_tracked(const check_context *context, const char *head, candidates *found) {
+    string_list names;
+    string_list present;
+    size_t cleared = 0;
+    size_t index;
+    if (context->descent_root[0] == '\0') {
+        return 0;
+    }
+    string_list_init(&names);
+    string_list_init(&present);
+    for (index = 0; index < found->count; index++) {
+        const candidate *item = &found->items[index];
+        if (item->gone && item->kind == CANDIDATE_IDENTIFIER && !string_list_contains(&names, item->name)) {
+            string_list_push(&names, item->name);
+        }
+    }
+    index = 0;
+    while (index < names.count) {
+        char *pattern = alternation_of(&names, index, &index);
+        grep_tracked_files(context, head, pattern, &present);
+        free(pattern);
+    }
+    for (index = 0; index < found->count; index++) {
+        candidate *item = &found->items[index];
+        if (item->gone && item->kind == CANDIDATE_IDENTIFIER && string_list_contains(&present, item->name)) {
+            item->gone = 0;
+            cleared++;
+        }
+    }
+    string_list_free(&present);
+    string_list_free(&names);
+    return cleared;
+}
+
+static size_t mark_gone(const check_context *context, check_index *index, const char *head, candidates *found) {
     size_t gone = 0;
     size_t item;
     for (item = 0; item < found->count; item++) {
         found->items[item].gone = !is_held(index, head, &found->items[item]);
         gone += (size_t)found->items[item].gone;
     }
-    return gone;
+    return gone > 0 ? gone - clear_names_still_tracked(context, head, found) : 0;
 }
 
 static void blame_gone(const check_context *context, candidates *found) {
@@ -295,7 +396,7 @@ static void check_candidates(const check_context *context, const char *temporary
     }
     identifiers_of(found, 0, NULL, &names);
     if (check_index_read_tree(index, head) == 0 && check_index_read_names(index, head, &names) == 0 &&
-        mark_gone(index, head, found) > 0) {
+        mark_gone(context, index, head, found) > 0) {
         blame_gone(context, found);
         judge_at_blamed_commits(context, index, found);
     }

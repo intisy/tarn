@@ -206,6 +206,18 @@ static void ordinary_words_in_backticks_not_flagged(const char *work_folder) {
     free(repo);
 }
 
+static void name_still_in_an_unextracted_file_not_flagged(const char *work_folder) {
+    char *repo = make_repo(work_folder, "kinds", "The kinds repo. It answers `pins`.\n", "src/upgrade.c",
+                           "int pins(void) { return 0; }\n");
+    write_file(repo, "src/kinds.def", "KIND(pins, \"what a repo pins\")\n");
+    run_git(repo, "add", "-A", NULL, NULL);
+    run_git(repo, "commit", "-q", "-m", "define the kind");
+    run_git(repo, "rm", "-q", "src/upgrade.c", NULL);
+    run_git(repo, "commit", "-q", "-m", "delete the upgrade");
+    expect_findings(work_folder, repo, "");
+    free(repo);
+}
+
 static void name_gone_path_refused(const char *work_folder) {
     char *repo = make_repo(work_folder, "paths", "The paths repo. Its loop is `src/old.c`.\n", "src/old.c",
                            "int loop(void) { return 0; }\n");
@@ -271,6 +283,7 @@ int main(int argument_count, char **arguments) {
         {"index-folder-is-private", index_folder_is_private},
         {"ordinary-words-in-backticks-not-flagged", ordinary_words_in_backticks_not_flagged},
         {"name-gone-path-refused", name_gone_path_refused},
+        {"name-still-in-an-unextracted-file-not-flagged", name_still_in_an_unextracted_file_not_flagged},
         {"line-written-after-the-name-went-not-flagged", line_written_after_the_name_went_not_flagged},
         {"uncommitted-line-not-flagged", uncommitted_line_not_flagged},
         {"shallow-clone-skips-name-gone", shallow_clone_skips_name_gone},
