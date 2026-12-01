@@ -60,13 +60,18 @@ kept where its folder puts it and marked `account differs`, and `show` on any fo
 A fact kind is a named relation with typed columns, emitted by an extractor while a repo is read. The kinds built:
 
 - `calls-workflow` (`workflow`, `ref`, `inputs`) and `reads-env` (`variable`): from the `.yml` and `.yaml` files
-  directly in `.github/workflows/`.
+  directly in `.github/workflows/`. A `reads-env` variable is an `env:` key, or the name of a secret or variable a
+  `${{ secrets.X }}` or `${{ vars.X }}` passes under `env:`, `with:` or a reusable call's `secrets:`.
 - `pins` (`target`, `pinned`, `path`, `note`, `resolution`): from CMake (`FetchContent_Declare` with its `GIT_TAG`,
   `add_subdirectory` of a sibling checkout, whose commit lives in a file tarn does not read and is said so), from
-  `package.json` git dependencies and from `.gitmodules` with the commit each submodule records.
+  `package.json` git dependencies and from `.gitmodules` with the commit each submodule records. A CMake variable the
+  file determines is replaced first: one `set` once (a `CACHE` default included) where the use cannot miss it, one a
+  function or macro the file defines hands back, and a parameter of the function the use sits in, read at each call
+  in the file. A folder still built by a variable is `computed`.
 - `writes-file` and `reads-file` (`target`, `resolution`, `place`, `builder`, `via`): from CMake, by the sink table
   below.
-- `references` (`identifier`): every identifier of every code file in the languages below, posted once per file.
+- `references` (`identifier`): every identifier of every code file in the languages below, posted once per file, and
+  in CMake each name inside a generator expression (`$<TARGET_OBJECTS:name>`), quoted or not.
 
 Adding a kind is one extractor file under `src/extractors/` and one line of `src/kinds.def`, and no other change: the
 build collects the extractors by a glob and generates the tables, the registry, the pattern vocabulary and the JSON

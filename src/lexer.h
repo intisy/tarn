@@ -61,4 +61,18 @@ lexer_token lexer_next(tarn_lexer *lexer);
 /** Whether a token is the given text exactly. */
 int lexer_token_is(const lexer_token *token, const char *text);
 
+/** Where a scan of one token's generator expressions stands: the next byte, and how many `$<` are open. */
+typedef struct {
+    size_t position;
+    size_t depth;
+} lexer_generator_scan;
+
+/**
+ * The next identifier inside a CMake generator expression of a word or string token, `$<TARGET_OBJECTS:name>` and
+ * nested ones alike, from a scan that starts zeroed; returns 1 with identifier filled, or 0 when none is left.
+ * @implNote A generator expression is code wherever it stands, even in a quoted argument, yet the CMake syntax reads
+ * the whole argument as one word, so without this its names would never be posted.
+ */
+int lexer_next_generator_identifier(const lexer_token *token, lexer_generator_scan *scan, lexer_token *identifier);
+
 #endif
