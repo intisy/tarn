@@ -416,15 +416,6 @@ tarn_expect_adopt_refusal(adopt-repo-refuses-a-case-differing-folder
 tarn_expect_adopt_refusal(adopt-repo-refuses-an-unwritable-folder
     adopt repo --standard-ref ${TARN_STANDARD_REF} --write ${TARN_ADOPT_TREES}/adopt-refuses-unwritable)
 
-add_test(NAME cli/upgrade
-    COMMAND ${CMAKE_COMMAND}
-        -DPROGRAM=$<TARGET_FILE:tarn>
-        -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/upgrade-trees
-        -DPREPARE=${CMAKE_CURRENT_SOURCE_DIR}/prepare_trees.cmake
-        -DSNAPSHOTS=${TARN_SNAPSHOTS}
-        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/cli/upgrade
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_upgrade.cmake)
-
 if(CMAKE_HOST_WIN32)
     find_program(TARN_GIT git)
     set(TARN_GIT_BASH_HINTS "C:/Program Files/Git/bin" "C:/Program Files/Git/usr/bin")

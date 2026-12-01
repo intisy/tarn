@@ -158,8 +158,8 @@ static const fixture_case fixture_cases[] = {
     {"version-unknown", 1,
      "refused docs/VERSION:1 version-unknown declares tarn 3, and this checker knows version 2 only\n"},
     {"version-old", 1,
-     "refused docs/VERSION:1 version-old declares tarn 1, which this checker no longer reads; tarn upgrade --write "
-     "moves the tree to tarn 2\n"},
+     "refused docs/VERSION:1 version-old declares tarn 1, which this checker no longer reads; its caller pins the "
+     "last tarn commit of that version until the tree moves to tarn 2\n"},
     {"boundary-public-names-private", 1,
      NAMES_SECRET("3") NAMES_SECRET("4") NAMES_SECRET("5") NAMES_SECRET("7") NAMES_SECRET("8")
          NAMES_SECRET("9") NAMES_SECRET("10") NAMES_SECRET("11") NAMES_SECRET("12") NAMES_SECRET("15")
