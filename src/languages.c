@@ -21,6 +21,15 @@ static const language_suffix suffixes[] = {
     {".gradle", "Groovy"}, {".m", "MATLAB or Objective-C"},
 };
 
+size_t tarn_language_suffix_count(void) {
+    return sizeof suffixes / sizeof suffixes[0];
+}
+
+const char *tarn_language_suffix(size_t index, const char **language) {
+    *language = suffixes[index].language;
+    return suffixes[index].suffix;
+}
+
 const char *tarn_language_of(const char *path) {
     const char *name = path_base_name(path);
     size_t index;

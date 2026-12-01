@@ -11,5 +11,7 @@ repo  acme/engine  org acme  follows tarn 1  main at <commit> (local branch)
   facts  pins  2
   facts  writes-file  3
   facts  reads-file  1
-  facts  references  11
+  facts  references  12
   task  AC-1  open  Make the engine fast  acme/docs/TASKS.md:5
+  change  <commit>  <date>  tarn-test  stop the engine
+  change  <commit>  <date>  tarn-test  the fixture

@@ -28,7 +28,10 @@ tarn finds the tree from the disk, the remotes and the hosts; it reads no file w
    `tarn <n>`) or its name equals, ignoring case, the host account of a repo inside it; any other is a group of its
    nearest enclosing org or sub-org.
 6. What is not on disk comes from the hosts: `tarn hosts` lists every account the local remotes name, and a listed repo
-   with no checkout is shown as `not on disk` under the org whose checkouts use that account.
+   with no checkout is shown as `not on disk` under the org whose checkouts use that account. An account the host
+   refuses, while listing it or while reading a listed repo's files, is reported with the reason (`rate-limited` for a
+   429, or a 403 whose headers say the limit is spent) and keeps its previous listing; a rate limit is never read as
+   an absent file.
 7. A link (a junction or a symbolic link) is never followed, so a repo is never reached twice; a repo is one repo by
    its root commit and its remote, however many checkouts it has.
 8. A repo with a grouping folder named `vendor` anywhere on its path is vendored, someone else's code: listed with its
@@ -125,9 +128,21 @@ Every other language is not read, and these are named in every answer about refe
 
 ## Asking
 
-1. Shapes, the named forms `tarn ask` reads words as: `files written`, `files read`, `who-calls <workflow>`,
-   `who-calls <symbol>`, `uses <name>`, `pins`, `tasks`, and `what-is <name>`. A shape whose fact kind is not built
-   says so.
+1. Shapes, the named forms `tarn ask` reads words as, each also selected by typing its name as the first word:
+   `files written`, `files read`, `who-writes <path|place>`, `who-calls <workflow>`, `who-calls <symbol>`,
+   `uses <name>`, `pins <repo>`, `pinned-by <repo>`, `explains <repo|folder|file>`,
+   `changed <repo|folder|file> [since <day|commit>]`, `tasks <repo>` and `what-is <name>`.
+   - `who-writes` is `files written` about one target, and names CMake as the one language it covers.
+   - `pinned-by` lists every pin naming the repo by `<account>/<name>`, or, for a pin of a sibling folder, which names
+     no account, by the folder's name, which any repo of that name would match and the answer says; a computed pin
+     names no repo and is counted.
+   - `explains` lists the sections whose links lead to the entity: its source doc, and each section holding a link to
+     it, from its own repo's docs or from another repo's by its GitHub URL.
+   - `changed` lists the newest commits (ten, or `--limit`) that changed the entity at the commit the scope reads it
+     at, from git in its checkout, offline; `since` takes a day (`YYYY-MM-DD`) or a commit. `show` lists the last
+     three changes of a repo, folder or file.
+   - `spawns`, `listens` and `path` are not built: they need the C, TypeScript and shell extractors, which were measured
+     not to pay (see the sink table).
 2. `tarn query '<subject> <kind>[*] <object> [<column>=<value> ...]'`: `?` stands for anything, a `*` inside a name is
    a glob, any other text matches a name equal to it or ending in `/<text>`, `*` after the kind follows a chain of any
    length, and a filter matches one column. A malformed pattern is refused with exit 2 and the column at fault.
