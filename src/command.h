@@ -25,6 +25,7 @@ int command_load_snapshot(const char *path, repos_snapshot *snapshot);
 
 int command_check_run(int argument_count, char **arguments);
 int command_adopt_run(int argument_count, char **arguments);
+int command_upgrade_run(int argument_count, char **arguments);
 int command_index_run(int argument_count, char **arguments);
 int command_map_run(int argument_count, char **arguments);
 int command_show_run(int argument_count, char **arguments);

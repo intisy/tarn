@@ -37,6 +37,7 @@ add_library(tarn_objects OBJECT
     src/boundary.c
     src/branches.c
     src/check.c
+    src/check_index.c
     src/command.c
     src/command_adopt.c
     src/command_ask.c
@@ -48,6 +49,7 @@ add_library(tarn_objects OBJECT
     src/command_open.c
     src/command_query.c
     src/command_show.c
+    src/command_upgrade.c
     src/config.c
     src/curl_run.c
     src/directory.c
@@ -80,6 +82,9 @@ add_library(tarn_objects OBJECT
     src/remote.c
     src/report.c
     src/source_children.c
+    src/rule_duplicated.c
+    src/rule_name_gone.c
+    src/rule_purpose.c
     src/rules.c
     src/schema.c
     src/snapshot.c
@@ -87,6 +92,7 @@ add_library(tarn_objects OBJECT
     src/string_list.c
     src/target.c
     src/text.c
+    src/upgrade.c
     src/walk.c
     src/written.c)
 target_include_directories(tarn_objects PUBLIC src ${TARN_GENERATED_FOLDER})

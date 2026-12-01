@@ -1,8 +1,8 @@
-intisy/public public follows
-intisy/secret private follows
-intisy/old public not
-intisy/tarn public follows
-intisy/docs public follows
-intisy/hidden private not
+intisy/public public follows - a public one
+intisy/secret private follows - a private one
+intisy/old public not - the old one
+intisy/tarn public follows - the standard
+intisy/docs public follows - the public docs
+intisy/hidden private not - a private one
 intisy/records private follows
 other/thing public follows

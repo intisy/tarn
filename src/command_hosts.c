@@ -1,5 +1,6 @@
 #include "answer.h"
 #include "command.h"
+#include "directory.h"
 #include "hosts.h"
 #include "memory.h"
 #include "path.h"
@@ -12,14 +13,16 @@
 #include <string.h>
 #include <time.h>
 
-static const char usage[] = "usage: tarn hosts [--account <account>] [--json]\n"
+static const char usage[] = "usage: tarn hosts [--account <account>] [--json] [--snapshot <file>]\n"
                             "Lists every GitHub account the local remotes name; TARN_TOKEN or GH_TOKEN adds private "
-                            "repos and the purposes of repos not on disk.\n";
+                            "repos and the purposes of repos not on disk. --snapshot writes the listed repos as the "
+                            "repos snapshot tarn check reads.\n";
 
 static const char host_name[] = "github.com";
 
 typedef struct {
     const char *account;
+    const char *snapshot_path;
     int json;
 } hosts_command;
 
@@ -28,6 +31,8 @@ typedef struct {
     const char *token;
     int json;
     int printed;
+    /** The accounts whose listing the host refused in this run, which no snapshot may be written without. */
+    string_list refused;
 } hosts_run;
 
 static int parse_hosts_command(int argument_count, char **arguments, hosts_command *parsed) {
@@ -38,6 +43,8 @@ static int parse_hosts_command(int argument_count, char **arguments, hosts_comma
             parsed->json = 1;
         } else if (strcmp(arguments[index], "--account") == 0 && command_has_value(index, argument_count)) {
             parsed->account = arguments[++index];
+        } else if (strcmp(arguments[index], "--snapshot") == 0 && command_has_value(index, argument_count)) {
+            parsed->snapshot_path = arguments[++index];
         } else {
             return 0;
         }
@@ -90,9 +97,9 @@ static int is_on_disk(tarn_store *store, const char *account, const char *name) 
     return found;
 }
 
-/** The version a repo not on disk follows, from its `docs/VERSION` read through the host, or NULL. */
-static char *remote_version(const hosts_run *run, const char *account, const char *name) {
-    char *content = hosts_github_file(account, name, "docs/VERSION", run->token);
+/** The version a version file read through the host declares, from a first line `tarn <n>`, or NULL. */
+static char *remote_version(const hosts_run *run, const char *account, const char *name, const char *path) {
+    char *content = hosts_github_file(account, name, path, run->token);
     char *version = NULL;
     if (content != NULL && strncmp(content, "tarn ", 5) == 0) {
         version = memory_copy_bytes(content + 5, strcspn(content + 5, "\r\n"));
@@ -102,8 +109,8 @@ static char *remote_version(const hosts_run *run, const char *account, const cha
     return version;
 }
 
-static char *remote_purpose(const hosts_run *run, const char *account, const char *name) {
-    char *content = hosts_github_file(account, name, "docs/README.md", run->token);
+static char *remote_purpose(const hosts_run *run, const char *account, const char *name, const char *path) {
+    char *content = hosts_github_file(account, name, path, run->token);
     char *purpose = content != NULL ? tarn_written_purpose(content, strlen(content)) : NULL;
     if (purpose != NULL) {
         hosts_strip_controls(purpose);
@@ -112,13 +119,27 @@ static char *remote_purpose(const hosts_run *run, const char *account, const cha
     return purpose;
 }
 
+/**
+ * The version a repo not on disk follows and its purpose sentence: a repo tree's from `docs/VERSION` and
+ * `docs/README.md`, an org tree's from a root `VERSION` reading `tarn <n>` and the root `README.md`.
+ */
+static void remote_tree(const hosts_run *run, const char *account, const char *name, char **version, char **purpose) {
+    int org_tree;
+    *version = remote_version(run, account, name, "docs/VERSION");
+    org_tree = *version == NULL && (*version = remote_version(run, account, name, "VERSION")) != NULL;
+    *purpose = remote_purpose(run, account, name, org_tree ? "README.md" : "docs/README.md");
+}
+
 static int store_repo(const hosts_run *run, const char *account, const host_repo *repo, int on_disk) {
     sqlite3_stmt *statement = prepare(run->store, "INSERT OR REPLACE INTO host_repo(host, account, name, private, "
                                                   "archived, default_branch, follows_tarn, purpose) VALUES (?, ?, ?, ?, "
                                                   "?, ?, ?, ?)");
-    char *version = !on_disk && run->token != NULL ? remote_version(run, account, repo->name) : NULL;
-    char *purpose = !on_disk && run->token != NULL ? remote_purpose(run, account, repo->name) : NULL;
+    char *version = NULL;
+    char *purpose = NULL;
     int done;
+    if (!on_disk && run->token != NULL) {
+        remote_tree(run, account, repo->name, &version, &purpose);
+    }
     if (statement == NULL) {
         free(version);
         free(purpose);
@@ -217,6 +238,7 @@ static int list_account(hosts_run *run, const char *account) {
                      listing.refused_status);
         }
         record_listing(run->store, account, "refused");
+        string_list_push(&run->refused, account);
         hosts_listing_free(&listing);
         print_account(run, account, status, &listing, 0);
     } else {
@@ -256,6 +278,94 @@ static int list_accounts(hosts_run *run, const string_list *accounts) {
     return result == 0 ? 0 : EXIT_REFUSED;
 }
 
+static const char snapshot_query[] =
+    "SELECT h.account || '/' || h.name, h.private, h.archived, coalesce((SELECT r.follows_tarn FROM repo r WHERE "
+    "r.host = h.host AND lower(r.account) = lower(h.account) AND lower(r.remote_name) = lower(h.name) AND NOT "
+    "r.vendored LIMIT 1), h.follows_tarn), coalesce((SELECT r.purpose FROM repo r WHERE r.host = h.host AND "
+    "lower(r.account) = lower(h.account) AND lower(r.remote_name) = lower(h.name) AND NOT r.vendored LIMIT 1), "
+    "h.purpose) FROM host_repo h WHERE h.host = ? AND h.account = ? ORDER BY h.name";
+
+static void append_text(char **text, size_t *length, const char *added) {
+    size_t count = strlen(added);
+    *text = memory_resize(*text, *length + count + 1);
+    memcpy(*text + *length, added, count + 1);
+    *length += count;
+}
+
+/** The purpose as a snapshot carries it: one line without control characters or padding, or NULL when empty. */
+static char *snapshot_purpose(const char *purpose) {
+    char *cleaned;
+    size_t start = 0;
+    size_t end;
+    if (purpose == NULL) {
+        return NULL;
+    }
+    cleaned = memory_copy_string(purpose);
+    hosts_strip_controls(cleaned);
+    end = strlen(cleaned);
+    while (start < end && cleaned[start] == ' ') {
+        start++;
+    }
+    while (end > start && cleaned[end - 1] == ' ') {
+        end--;
+    }
+    if (start == end) {
+        free(cleaned);
+        return NULL;
+    }
+    memmove(cleaned, cleaned + start, end - start);
+    cleaned[end - start] = '\0';
+    return cleaned;
+}
+
+/** One snapshot line per repo the account lists, in the order of their names. */
+static void append_account_lines(tarn_store *store, const char *account, char **text, size_t *length) {
+    sqlite3_stmt *query = prepare(store, snapshot_query);
+    if (query == NULL) {
+        return;
+    }
+    sqlite3_bind_text(query, 1, host_name, -1, SQLITE_STATIC);
+    sqlite3_bind_text(query, 2, account, -1, SQLITE_STATIC);
+    while (sqlite3_step(query) == SQLITE_ROW) {
+        char *purpose = snapshot_purpose((const char *)sqlite3_column_text(query, 4));
+        const char *state = sqlite3_column_int(query, 2) ? "archived"
+                            : sqlite3_column_type(query, 3) != SQLITE_NULL ? "follows"
+                                                                            : "not";
+        append_text(text, length, (const char *)sqlite3_column_text(query, 0));
+        append_text(text, length, sqlite3_column_int(query, 1) ? " private " : " public ");
+        append_text(text, length, state);
+        if (purpose != NULL) {
+            append_text(text, length, " - ");
+            append_text(text, length, purpose);
+        }
+        append_text(text, length, "\n");
+        free(purpose);
+    }
+    sqlite3_finalize(query);
+}
+
+/** Writes the accounts listed in this run as the repos snapshot; a refused listing would leave repos out, so none. */
+static int write_snapshot(const hosts_run *run, const string_list *accounts, const char *path) {
+    char *text = memory_copy_string("");
+    size_t length = 0;
+    size_t index;
+    int written;
+    if (run->refused.count > 0) {
+        fprintf(stderr, "tarn: the host refused the listing of %s, so no snapshot is written\n", run->refused.items[0]);
+        free(text);
+        return EXIT_REFUSED;
+    }
+    for (index = 0; index < accounts->count; index++) {
+        append_account_lines(run->store, accounts->items[index], &text, &length);
+    }
+    written = directory_replace_file(path, text, length) == 0;
+    if (!written) {
+        fprintf(stderr, "tarn: the snapshot %s cannot be written\n", path);
+    }
+    free(text);
+    return written ? 0 : EXIT_REFUSED;
+}
+
 int command_hosts_run(int argument_count, char **arguments) {
     hosts_command parsed;
     tarn_environment environment = tarn_environment_of_process();
@@ -276,15 +386,20 @@ int command_hosts_run(int argument_count, char **arguments) {
     memset(&run, 0, sizeof run);
     run.token = find_token();
     run.json = parsed.json;
+    string_list_init(&run.refused);
     if (tarn_store_open(store_path, &run.store) != 0) {
         fprintf(stderr, "tarn: the index %s cannot be opened\n", store_path);
         result = EXIT_REFUSED;
     } else {
         local_accounts(run.store, parsed.account, &accounts);
         result = list_accounts(&run, &accounts);
+        if (result == 0 && parsed.snapshot_path != NULL) {
+            result = write_snapshot(&run, &accounts, parsed.snapshot_path);
+        }
         string_list_free(&accounts);
         tarn_store_close(run.store);
     }
+    string_list_free(&run.refused);
     free(store_path);
     tarn_place_paths_free(&places);
     return result;

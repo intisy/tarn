@@ -362,6 +362,7 @@ static int run_process(const char *const *arguments, const char *input_path, con
 
 #else
 
+#include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <spawn.h>
@@ -526,4 +527,27 @@ int process_run_with_input(const char *const *arguments, const char *input, size
 
 long process_run_count(void) {
     return processes_run;
+}
+
+long process_own_id(void) {
+#ifdef _WIN32
+    return (long)GetCurrentProcessId();
+#else
+    return (long)getpid();
+#endif
+}
+
+int process_is_alive(long process_id) {
+#ifdef _WIN32
+    HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)process_id);
+    int alive;
+    if (process == NULL) {
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    }
+    alive = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
+    CloseHandle(process);
+    return alive;
+#else
+    return process_id > 0 && (kill((pid_t)process_id, 0) == 0 || errno == EPERM);
+#endif
 }

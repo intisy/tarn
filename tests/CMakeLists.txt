@@ -102,6 +102,23 @@ foreach(case IN ITEMS descent-doc-sections-are-current records-and-archives-are-
     set_tests_properties(written/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()
 
+add_executable(rules_test rules_test.c test_assert.c test_git.c)
+target_link_libraries(rules_test PRIVATE tarn_objects)
+tarn_strict_warnings(rules_test)
+foreach(case IN ITEMS name-gone-refused-in-its-repo name-gone-only-referenced-refused
+        name-gone-defined-in-a-c-file-refused unmakeable-index-skips-with-a-reason dead-process-folders-swept
+        index-folder-is-private
+        ordinary-words-in-backticks-not-flagged name-gone-path-refused line-written-after-the-name-went-not-flagged
+        uncommitted-line-not-flagged shallow-clone-skips-name-gone quick-starts-no-process)
+    tarn_test_case(rules ${case})
+    set_tests_properties(rules/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
+endforeach()
+
+add_test(NAME cli/check-never-opens-the-cache-place
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/cli/cache-place
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_check_cache_place.cmake)
+set_tests_properties(cli/check-never-opens-the-cache-place PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
+
 set(TARN_ANSWER_ROOT ${CMAKE_CURRENT_BINARY_DIR}/answer-root)
 set(TARN_ANSWER_CACHE ${CMAKE_CURRENT_BINARY_DIR}/answer-index/cache)
 set(TARN_ANSWER_STATE ${CMAKE_CURRENT_BINARY_DIR}/answer-index/state)
@@ -164,6 +181,7 @@ tarn_expect_answer(query-unknown-subject 0 . query "? names acme/engine" --all)
 tarn_expect_answer(query-chain 0 . query "acme contains* ?" --all)
 tarn_expect_answer(query-column-filter 0 . query "? names engine state=open" --all)
 tarn_expect_answer(query-glob 0 . query "acme/engine/* links-to ?" --all)
+tarn_expect_answer(query-references-names-what-is-not-extracted 0 . query "? references engine_run" --all)
 tarn_expect_answer(query-refuses-an-unknown-kind 2 . query "acme contans ?" STDERR)
 tarn_expect_answer(query-refuses-a-filter-without-a-value 2 . query "? names engine state" STDERR)
 tarn_expect_answer(query-refuses-a-missing-object 2 . query "? names" STDERR)
@@ -250,6 +268,8 @@ tarn_expect_exit(refuses-a-snapshot-with-a-missing-word 2 check
     --snapshot ${TARN_SNAPSHOTS}/missing-word.snapshot --repository intisy/tarn ${TARN_TREES}/anchor-link)
 tarn_expect_exit(refuses-a-snapshot-with-an-extra-word 2 check
     --snapshot ${TARN_SNAPSHOTS}/extra-word.snapshot --repository intisy/tarn ${TARN_TREES}/anchor-link)
+tarn_expect_exit(refuses-a-snapshot-with-an-empty-purpose 2 check
+    --snapshot ${TARN_SNAPSHOTS}/empty-purpose.snapshot --repository intisy/tarn ${TARN_TREES}/anchor-link)
 tarn_expect_exit(refuses-a-snapshot-listing-a-repo-twice 2 check
     --snapshot ${TARN_SNAPSHOTS}/duplicate.snapshot --repository intisy/tarn ${TARN_TREES}/anchor-link)
 tarn_expect_exit(refuses-a-missing-snapshot 2 check
@@ -395,6 +415,15 @@ tarn_expect_adopt_refusal(adopt-repo-refuses-a-case-differing-folder
     adopt repo --standard-ref ${TARN_STANDARD_REF} ${TARN_ADOPT_TREES}/adopt-refuses-case-differing-folder)
 tarn_expect_adopt_refusal(adopt-repo-refuses-an-unwritable-folder
     adopt repo --standard-ref ${TARN_STANDARD_REF} --write ${TARN_ADOPT_TREES}/adopt-refuses-unwritable)
+
+add_test(NAME cli/upgrade
+    COMMAND ${CMAKE_COMMAND}
+        -DPROGRAM=$<TARGET_FILE:tarn>
+        -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/upgrade-trees
+        -DPREPARE=${CMAKE_CURRENT_SOURCE_DIR}/prepare_trees.cmake
+        -DSNAPSHOTS=${TARN_SNAPSHOTS}
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/cli/upgrade
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_upgrade.cmake)
 
 if(CMAKE_HOST_WIN32)
     find_program(TARN_GIT git)
