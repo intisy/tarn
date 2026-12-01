@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VERSION_LINE "tarn 1\n"
+#define VERSION_LINE "tarn 2\n"
 
 /** A repo whose docs tree is only `docs/VERSION` and `docs/README.md`, committed on `main`. */
 static char *make_repo(const char *work_folder, const char *name, const char *readme, const char *code_path,

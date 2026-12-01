@@ -14,10 +14,6 @@
 
 static const char source_root[] = "docs/source";
 
-static const char *folder_display(const char *folder) {
-    return folder[0] == '\0' ? "the repo root" : folder;
-}
-
 static int list_relative(const check_context *context, const char *relative, directory_listing *listing) {
     char *on_disk = path_on_disk(context->repo_root, relative);
     int result = directory_list(on_disk, listing);
@@ -218,24 +214,8 @@ static void walk_folder(check_context *context, const char *folder) {
     directory_listing_free(&listing);
 }
 
-static void check_content_file(const check_context *context) {
-    text_document document;
-    if (path_lookup_exact(context->repo_root, "CONTENT.md") != PATH_FILE) {
-        return;
-    }
-    if (load_document(context, "CONTENT.md", &document) != 0) {
-        return;
-    }
-    links_check(context, "CONTENT.md", &document, NULL);
-    boundary_check(context, "CONTENT.md", &document);
-    text_document_free(&document);
-}
-
 void walk_descent_tree(check_context *context) {
     walk_folder(context, context->descent_root);
-    if (context->kind == TREE_REPO) {
-        check_content_file(context);
-    }
 }
 
 static void collect_docs(const check_context *context, const char *folder, string_list *paths) {
@@ -261,17 +241,4 @@ static void collect_docs(const check_context *context, const char *folder, strin
 void walk_descent_docs(const check_context *context, string_list *paths) {
     string_list_init(paths);
     collect_docs(context, context->descent_root, paths);
-}
-
-void walk_check_mirror_complete(check_context *context) {
-    size_t index;
-    for (index = 0; index < context->code_folders.count; index++) {
-        const char *folder = context->code_folders.items[index];
-        char *doc_folder = path_join(source_root, folder);
-        if (path_lookup_exact(context->repo_root, doc_folder) != PATH_DIRECTORY) {
-            report_add(context->out, SEVERITY_REFUSED, doc_folder, 0, "source-folder-undocumented",
-                       "%s holds code and has no doc folder", folder_display(folder));
-        }
-        free(doc_folder);
-    }
 }

@@ -79,11 +79,6 @@ size_t drift_warn_org_members(const check_context *context, const char *path, si
     return warned + warn_gone_repos(context, path, first_line, current);
 }
 
-void drift_warn_older_version(report *out, const char *path, long declared, int newest) {
-    report_add(out, SEVERITY_WARNED, path, 1, "older-version",
-               "declares tarn %ld, and the newest is tarn %d, so the tree is pinned until it moves", declared, newest);
-}
-
 /** Tells whether folder holds no character a glob pathspec would read as a pattern. */
 static int is_glob_safe(const char *folder) {
     return strpbrk(folder, IS_WINDOWS ? "*?[" : "*?[\\") == NULL;

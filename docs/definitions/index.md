@@ -1,0 +1,125 @@
+# Index
+
+The index `tarn` builds of every org, sub-org and repo under a root: how it finds them, what it holds, where it lives,
+and how a question is put to it. It is generated, never written by hand and never committed, so this file defines no
+kind of file a tree may hold; it says what the commands that read the index can and cannot answer.
+
+- **For:** answering a structural question nobody wrote a doc for (which repos call a workflow, which files a build
+  writes, who uses a name) exactly, offline and without AI, and leading a how-or-why question to the section that
+  explains it.
+- **Reader:** a person or an agent running `tarn index`, `map`, `show`, `open`, `ask`, `query`, `gaps` and `hosts`,
+  and whoever grades their answers.
+- **Kind:** current.
+
+## The folder convention
+
+tarn finds the tree from the disk, the remotes and the hosts; it reads no file whose format another project defines.
+
+1. The root is the folder given by `--root`, which tarn remembers in its config file for every later command; without
+   one, the nearest ancestor of the working folder, outside every checkout, with a grouping child that holds checkouts.
+2. A repo is a folder holding `.git` (a folder, or a worktree's file). Its contents are not walked for further repos:
+   a checkout inside a checkout (`siblings/`, a data folder, a vendored clone) is a nested checkout, never a repo.
+3. A grouping folder is any other folder on the way from the root to a repo. A folder whose name starts with `.` is
+   skipped.
+4. Every direct grouping child of the root is an org, whatever its repos' accounts are.
+5. Below an org, a grouping folder is a sub-org when it holds an org docs tree (a repo whose root `VERSION` reads
+   `tarn <n>`) or its name equals, ignoring case, the host account of a repo inside it; any other is a group of its
+   nearest enclosing org or sub-org.
+6. What is not on disk comes from the hosts: `tarn hosts` lists every account the local remotes name, and a listed repo
+   with no checkout is shown as `not on disk` under the org whose checkouts use that account.
+7. A link (a junction or a symbolic link) is never followed, so a repo is never reached twice; a repo is one repo by
+   its root commit and its remote, however many checkouts it has.
+8. A repo under a grouping folder named `vendor` is someone else's code: listed with its remote and never read.
+
+A tree that does not follow the convention degrades rather than failing: a root whose children are repos is one org
+named after the root, a repo with no remote is placed by its folder, a repo whose account differs from its folder's is
+kept where its folder puts it and marked `account differs`, and `show` on any folder says which rule placed it.
+
+## What it holds, and where
+
+1. One SQLite file, `index.sqlite`, in tarn's cache place: `%LOCALAPPDATA%\tarn\cache` on Windows,
+   `~/Library/Caches/tarn` on macOS, `$XDG_CACHE_HOME/tarn`, else `~/.cache/tarn`, on Linux, with `TARN_CACHE`
+   overriding. The remembered root is one line in `config` in the machine-state place by the same rule, with
+   `TARN_STATE` overriding. Deleting the index loses nothing; a store of another schema is deleted and built again.
+2. Each repo is read at its development branch and its default branch from the remote refs of the last fetch, else
+   from the local branch of that name, else `HEAD`; never from the working tree, which is only marked dirty. A read
+   command reads the refs of the repos in scope first and indexes again those that moved, so an answer is never older
+   than the local refs, and its first line states the scope, the branch and the fetch times. `tarn index --fetch`
+   fetches first.
+3. A repo is written in one transaction, so an interrupted index leaves every repo fully old or fully new, and of a
+   repo whose refs moved only the files whose blob changed are read again.
+4. Every fact carries its repo, branch, commit, file, line and the extractor that read it.
+5. `tarn check` never opens this index. It builds its own of the one repo it checks, in a new folder under the
+   system's temporary folder, and deletes it afterwards (see `category.md`).
+
+## Fact kinds
+
+A fact kind is a named relation with typed columns, emitted by an extractor while a repo is read. The kinds built:
+
+- `calls-workflow` (`workflow`, `ref`, `inputs`) and `reads-env` (`variable`): from the `.yml` and `.yaml` files
+  directly in `.github/workflows/`.
+- `pins` (`target`, `pinned`, `path`, `note`, `resolution`): from CMake (`FetchContent_Declare` with its `GIT_TAG`,
+  `add_subdirectory` of a sibling checkout, whose commit lives in a file tarn does not read and is said so), from
+  `package.json` git dependencies and from `.gitmodules` with the commit each submodule records.
+- `writes-file` and `reads-file` (`target`, `resolution`, `place`, `builder`, `via`): from CMake, by the sink table
+  below.
+- `references` (`identifier`): every identifier of every code file in the languages below, posted once per file.
+
+Adding a kind is one extractor file under `src/extractors/` and one line of `src/kinds.def`, and no other change: the
+build collects the extractors by a glob and generates the tables, the registry, the pattern vocabulary and the JSON
+names from that list.
+
+## The sink table
+
+`files written` and `files read` are answered from these constructs, and from no others:
+
+| Language | Writes | Reads |
+|---|---|---|
+| CMake (`CMakeLists.txt`, `.cmake`) | `file(WRITE ...)`, `file(APPEND ...)`, the output of `configure_file` | `file(READ ...)`, `file(STRINGS ...)`, the input of `configure_file` |
+
+A path written as literals is reported exact; any other is reported `computed` at its file and line with its
+expression, never guessed and never dropped. C, TypeScript and shell are not extracted: the semantic extractors and
+path following were measured not to pay (35 of 100 write sites resolved, below the half the plan asked), so a C,
+TypeScript or shell write is in no answer, and the answer says CMake only.
+
+## Languages
+
+The identifier index reads these files, whose comments and strings the lexer reads by the language's own rules, so a
+word in a comment or string is never posted as a name:
+
+- C and C++: `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp`, `.hh`;
+- Java, Kotlin, Groovy, Scala, Swift and Dart: `.java`, `.kt`, `.kts`, `.groovy`, `.gradle`, `.scala`, `.swift`, `.dart`;
+- TypeScript and JavaScript: `.ts`, `.mts`, `.cts`, `.tsx`, `.js`, `.mjs`, `.cjs`, `.jsx`;
+- shell: `.sh`, `.bash`, `.zsh`;
+- CMake: `.cmake` and `CMakeLists.txt`.
+
+Every other language is not read, and these are named in every answer about references:
+
+- not extracted (Python): `.py`, whose strings and comments shell rules misread;
+- not extracted (PowerShell): `.ps1`, the same;
+- not extracted (Rust): `.rs`, whose raw strings and lifetimes C rules misread;
+- not extracted (Go): `.go`, whose raw strings in backticks C rules end at the first line end;
+- not extracted (C#): `.cs`, whose verbatim strings the same;
+- not extracted (Zig): `.zig`, whose line strings the same;
+- not extracted (MATLAB and Objective-C): `.m`, which the two share, so no one syntax reads it.
+
+## Asking
+
+1. Shapes, the named forms `tarn ask` reads words as: `files written`, `files read`, `who-calls <workflow>`,
+   `who-calls <symbol>`, `uses <name>`, `pins`, `tasks`, and `what-is <name>`. A shape whose fact kind is not built
+   says so.
+2. `tarn query '<subject> <kind>[*] <object> [<column>=<value> ...]'`: `?` stands for anything, a `*` inside a name is
+   a glob, any other text matches a name equal to it or ending in `/<text>`, `*` after the kind follows a chain of any
+   length, and a filter matches one column. A malformed pattern is refused with exit 2 and the column at fault.
+3. `tarn ask "<words>"` finds the entities the words name, runs a shape when the words fit one, always adds the ranked
+   sections (a current descent doc above a record, a record above an archived file, a section that explains a named
+   entity above one that does not), and prints how it read the question. A matching FAQ entry is never an answer: its
+   targets are. A question with no fact and no good section goes to the local gap log that `tarn gaps` lists.
+4. Every command takes `--json`, which is the contract a GUI or an agent reads, and `--all`, `--org`, `--repo` and
+   `--branch development|default`.
+
+## What never enters it
+
+An inferred edge, prose turned into a fact, a file under a `vendor/` folder, a file whose format another project
+defines (`repo.json`, `workspace.json`, `docs-config.yml`, `CONTENT.md`), and a secret: a host token is handed to
+`curl` on standard input and stored nowhere.

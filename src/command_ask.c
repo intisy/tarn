@@ -3,6 +3,7 @@
 #include "pattern.h"
 #include "rank.h"
 #include "reading.h"
+#include "references.h"
 
 #include <ctype.h>
 #include <stdlib.h>
@@ -414,8 +415,8 @@ static int answer_references(read_context *context, const char *question, const 
         file_count++;
     }
     item = answer_add_item(&context->answer, "shape", 0);
-    note = sqlite3_mprintf("%lld %s name %s or a name holding it as a part", file_count,
-                           file_count == 1 ? "file" : "files", symbol);
+    note = sqlite3_mprintf("%lld %s name %s or a name holding it as a part; not extracted: %s", file_count,
+                           file_count == 1 ? "file" : "files", symbol, TARN_REFERENCES_NOT_EXTRACTED);
     answer_add_text(item, "name", reading->shape->name, ANSWER_SHOW_VALUE);
     answer_add_text(item, "note", note, ANSWER_SHOW_VALUE);
     sqlite3_free(note);

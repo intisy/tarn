@@ -1,0 +1,117 @@
+# `tarn upgrade` on copies of the `tests/upgrade-trees/` cases: the plan without `--write` changes nothing, `--write`
+# applies the version line, the callers' pin, the removal of skeleton-only source READMEs and the regenerated blocks,
+# a second run plans nothing, and the upgraded tree passes `tarn check`. An org tree needs a snapshot, and a tree
+# without a version file or newer than tarn knows is refused. PROGRAM is tarn, SOURCE the cases, PREPARE the copying
+# script, SNAPSHOTS the snapshots folder and WORK the case's own folder.
+
+set(old_ref 1111111111111111111111111111111111111111)
+set(new_ref 0123456789abcdef0123456789abcdef01234567)
+set(failures "")
+
+function(run_tarn expected)
+    execute_process(COMMAND "${PROGRAM}" ${ARGN} RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors)
+    if(NOT result EQUAL expected)
+        set(failures "${failures}tarn ${ARGN} exited ${result}, expected ${expected}\n${output}${errors}\n" PARENT_SCOPE)
+    endif()
+    set(tarn_output "${output}" PARENT_SCOPE)
+endfunction()
+
+function(expect_output expected what)
+    if(NOT tarn_output STREQUAL expected)
+        set(failures "${failures}${what}: printed\n${tarn_output}expected\n${expected}" PARENT_SCOPE)
+    endif()
+endfunction()
+
+function(tree_digest folder out)
+    file(GLOB_RECURSE files LIST_DIRECTORIES true RELATIVE "${folder}" "${folder}/*")
+    list(SORT files)
+    set(digest "")
+    foreach(file IN LISTS files)
+        if(IS_DIRECTORY "${folder}/${file}")
+            string(APPEND digest "${file}/\n")
+        else()
+            file(SHA256 "${folder}/${file}" hash)
+            string(APPEND digest "${file} ${hash}\n")
+        endif()
+    endforeach()
+    set(${out} "${digest}" PARENT_SCOPE)
+endfunction()
+
+function(expect_same_file actual expected)
+    file(READ "${actual}" actual_text)
+    file(READ "${expected}" expected_text)
+    if(NOT actual_text STREQUAL expected_text)
+        set(failures "${failures}${actual} reads\n${actual_text}expected\n${expected_text}" PARENT_SCOPE)
+    endif()
+endfunction()
+
+file(REMOVE_RECURSE "${WORK}")
+execute_process(COMMAND ${CMAKE_COMMAND} -DSOURCE=${SOURCE} -DDESTINATION=${WORK} -P ${PREPARE}
+    RESULT_VARIABLE prepared)
+if(NOT prepared EQUAL 0)
+    message(FATAL_ERROR "the upgrade cases could not be copied")
+endif()
+
+set(repo "${WORK}/upgrade-repo")
+file(WRITE "${repo}/.github/workflows/docs.yml"
+    "jobs:\n  check:\n    uses: intisy/tarn/.github/workflows/check-docs.yml@${old_ref}\n    with:\n"
+    "      standard-ref: ${old_ref}\n      mode: check\n")
+tree_digest("${repo}" before)
+run_tarn(0 upgrade --standard-ref ${new_ref} "${repo}")
+set(repo_plan "version docs/VERSION tarn 2\npin .github/workflows/docs.yml ${new_ref}\nremove docs/source/lib/README.md\nregenerate docs/source/README.md\n")
+expect_output("${repo_plan}" "the repo plan")
+tree_digest("${repo}" after)
+if(NOT before STREQUAL after)
+    string(APPEND failures "the plan without --write changed the tree\n")
+endif()
+run_tarn(0 upgrade --standard-ref ${new_ref} --write "${repo}")
+expect_output("${repo_plan}" "the repo upgrade")
+expect_same_file("${repo}/docs/VERSION" "${repo}/.expected/docs/VERSION")
+expect_same_file("${repo}/docs/source/README.md" "${repo}/.expected/docs/source/README.md")
+if(EXISTS "${repo}/docs/source/lib")
+    string(APPEND failures "the skeleton-only source doc folder was left\n")
+endif()
+file(READ "${repo}/.github/workflows/docs.yml" caller)
+if(caller MATCHES "${old_ref}" OR NOT caller MATCHES "check-docs\\.yml@${new_ref}\n" OR
+        NOT caller MATCHES "standard-ref: ${new_ref}\n")
+    string(APPEND failures "the caller was not pinned to the new commit\n${caller}")
+endif()
+tree_digest("${repo}" upgraded)
+run_tarn(0 upgrade --standard-ref ${new_ref} --write "${repo}")
+expect_output("nothing to change\n" "a second upgrade")
+tree_digest("${repo}" twice)
+if(NOT upgraded STREQUAL twice)
+    string(APPEND failures "a second upgrade changed the tree\n")
+endif()
+run_tarn(0 check --quick "${repo}")
+
+set(gone "${WORK}/upgrade-mirror-gone")
+run_tarn(0 upgrade --standard-ref ${new_ref} --write "${gone}")
+expect_output("version docs/VERSION tarn 2\nremove docs/source/README.md\nremove docs/source/src/README.md\nedit docs/README.md\n"
+    "the mirror of skeletons")
+expect_same_file("${gone}/docs/README.md" "${gone}/.expected/docs/README.md")
+if(EXISTS "${gone}/docs/source")
+    string(APPEND failures "the source mirror of skeletons was left\n")
+endif()
+run_tarn(0 check --quick "${gone}")
+
+set(org "${WORK}/upgrade-org")
+run_tarn(2 upgrade --standard-ref ${new_ref} "${org}")
+run_tarn(0 upgrade --standard-ref ${new_ref} --snapshot "${SNAPSHOTS}/intisy.snapshot" --repository intisy/docs
+    --write "${org}")
+expect_output("version VERSION tarn 2\nregenerate README.md\n" "the org upgrade")
+expect_same_file("${org}/README.md" "${org}/.expected/README.md")
+run_tarn(0 check --quick --snapshot "${SNAPSHOTS}/intisy.snapshot" --repository intisy/docs "${org}")
+
+file(MAKE_DIRECTORY "${WORK}/no-version/docs")
+file(WRITE "${WORK}/no-version/docs/README.md" "A tree without a version file.\n")
+run_tarn(1 upgrade --standard-ref ${new_ref} "${WORK}/no-version")
+file(MAKE_DIRECTORY "${WORK}/newer/docs")
+file(WRITE "${WORK}/newer/docs/VERSION" "tarn 3\n")
+run_tarn(1 upgrade --standard-ref ${new_ref} "${WORK}/newer")
+run_tarn(2 upgrade "${repo}")
+run_tarn(2 upgrade --standard-ref 0123abc "${repo}")
+
+if(NOT failures STREQUAL "")
+    message(FATAL_ERROR "${failures}")
+endif()

@@ -6,6 +6,7 @@
 static const command commands[] = {
     {"check", command_check_run, "check a docs tree against the definitions"},
     {"adopt", command_adopt_run, "plan or write the files that start a repo or an org on the standard"},
+    {"upgrade", command_upgrade_run, "plan or write the move of a docs tree to the version this tarn reads"},
     {"index", command_index_run, "index every org, sub-org and repo under the root into the cache place"},
     {"map", command_map_run, "every org, sub-org, group and repo in scope, one line each"},
     {"show", command_show_run, "one org, repo, folder, file or section, with names to show next"},

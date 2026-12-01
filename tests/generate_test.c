@@ -154,10 +154,11 @@ static int write_and_check(const char *root, check_options *options, const write
 }
 
 static int run_case(const char *trees, const char *snapshots, const write_case *expected) {
-    check_options options = {NULL, NULL, 0, 0, 0, NULL};
+    check_options options;
     repos_snapshot snapshot = {NULL, 0};
     char *root = test_path_join(trees, expected->name);
     int passed = root != NULL;
+    memset(&options, 0, sizeof options);
     if (passed && expected->snapshot != NULL) {
         passed = test_snapshot_load(snapshots, expected->snapshot, &snapshot);
         options.snapshot = &snapshot;

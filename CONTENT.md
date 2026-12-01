@@ -16,12 +16,13 @@ adopts it, and it does not rewrite records such as plans, specs and decisions.
 ## Versions
 
 Every docs tree declares the version it follows in one small file, and the checker judges it against that version, so a
-new version never breaks a tree that has not moved. Version 1 is the first.
+tree is never misread by rules written for another version. Version 2 is the current one, and `tarn upgrade`
+moves a version 1 tree to it.
 
 ## Adopting
 
 One command starts a repo or an org docs repo on the standard: `tarn adopt repo --standard-ref <commit>` prints
-the files it would create, and `--write` creates them (the version file, README skeletons marked `to write`, the
-source mirror with its generated child lists, and a thin caller of tarn's docs workflow pinned to that commit). A file
+the files it would create, and `--write` creates them (the version file, README skeletons marked `to write`, and a
+thin caller of tarn's docs workflow pinned to that commit). A file
 that already exists is kept, so adopting twice changes nothing. `tarn adopt org` does the same for an org docs
 repo and fills its list of repos from a repos snapshot.

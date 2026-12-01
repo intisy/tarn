@@ -52,18 +52,9 @@ static const adopt_case adopt_cases[] = {
      ADOPT_REPO,
      "create docs/VERSION\n"
      "create docs/README.md\n"
-     "create docs/source/README.md\n"
-     "create docs/source/src/README.md\n"
-     "create docs/source/src/net/README.md\n"
      "create .github/workflows/docs.yml\n",
-     {"docs/VERSION", "docs/README.md", "docs/source/README.md", "docs/source/src/README.md",
-      "docs/source/src/net/README.md", NULL},
-     TO_WRITE("docs/source/README.md", "4") TO_WRITE("docs/source/README.md", "5")
-         TO_WRITE("docs/source/src/README.md", "4") TO_WRITE("docs/source/src/README.md", "5")
-             TO_WRITE("docs/source/src/net/README.md", "4") TO_WRITE("docs/source/src/net/README.md", "5")
-                 TO_WRITE("docs/README.md", "1") TO_WRITE("docs/source/README.md", "1")
-                     TO_WRITE("docs/source/src/README.md", "1") TO_WRITE("docs/source/src/net/README.md", "1")
-                         PURPOSE_MISSING("docs/README.md") SNAPSHOT_ABSENT,
+     {"docs/VERSION", "docs/README.md", NULL, NULL, NULL, NULL},
+     TO_WRITE("docs/README.md", "1") PURPOSE_MISSING("docs/README.md") SNAPSHOT_ABSENT,
      NULL,
      NULL,
      ADOPT_DONE,
@@ -85,13 +76,9 @@ static const adopt_case adopt_cases[] = {
      ADOPT_REPO,
      "create docs/VERSION\n"
      "keep docs/README.md\n"
-     "create docs/source/README.md\n"
-     "create docs/source/src/README.md\n"
      "create .github/workflows/docs.yml\n",
      {"docs/readme.md", NULL, NULL, NULL, NULL, NULL},
-     TO_WRITE("docs/source/README.md", "4") TO_WRITE("docs/source/src/README.md", "4")
-         "refused docs:0 missing-readme folder has no README.md\n" TO_WRITE("docs/source/README.md", "1")
-             TO_WRITE("docs/source/src/README.md", "1") SNAPSHOT_ABSENT,
+     "refused docs:0 missing-readme folder has no README.md\n" SNAPSHOT_ABSENT,
      NULL,
      NULL,
      ADOPT_DONE,
@@ -114,15 +101,12 @@ static const adopt_case adopt_cases[] = {
      "create docs/README.md\n"
      "create docs/guides/README.md\n"
      "create docs/guides/deep/README.md\n"
-     "create docs/source/README.md\n"
-     "create docs/source/src/README.md\n"
      "create .github/workflows/docs.yml\n",
      {"docs/README.md", "docs/guides/README.md", "docs/guides/deep/README.md", NULL, NULL, NULL},
-     TO_WRITE("docs/source/README.md", "4") TO_WRITE("docs/source/src/README.md", "4") TO_WRITE("docs/README.md", "1")
-         TO_WRITE("docs/README.md", "3") TO_WRITE("docs/guides/README.md", "1") TO_WRITE("docs/guides/README.md", "3")
-             TO_WRITE("docs/guides/README.md", "4") TO_WRITE("docs/guides/deep/README.md", "1")
-                 TO_WRITE("docs/guides/deep/README.md", "3") TO_WRITE("docs/source/README.md", "1")
-                     TO_WRITE("docs/source/src/README.md", "1") PURPOSE_MISSING("docs/README.md") SNAPSHOT_ABSENT,
+     TO_WRITE("docs/README.md", "1") TO_WRITE("docs/README.md", "3") TO_WRITE("docs/guides/README.md", "1")
+         TO_WRITE("docs/guides/README.md", "3") TO_WRITE("docs/guides/README.md", "4")
+             TO_WRITE("docs/guides/deep/README.md", "1") TO_WRITE("docs/guides/deep/README.md", "3")
+                 PURPOSE_MISSING("docs/README.md") SNAPSHOT_ABSENT,
      NULL,
      NULL,
      ADOPT_DONE,
@@ -173,8 +157,6 @@ static const adopt_case adopt_cases[] = {
      ADOPT_REPO,
      "create docs/VERSION\n"
      "create docs/README.md\n"
-     "create docs/source/README.md\n"
-     "create docs/source/src/README.md\n"
      "create .github/workflows/docs.yml\n",
      {NULL, NULL, NULL, NULL, NULL, NULL},
      NULL,
@@ -420,10 +402,11 @@ static int caller_matches(const char *root) {
 }
 
 static int check_matches(const char *root, const adopt_options *adoption, const char *expected) {
-    check_options options = {NULL, NULL, 0, 0, 0, NULL};
+    check_options options;
     report out;
     char *actual;
     int passed;
+    memset(&options, 0, sizeof options);
     options.snapshot = adoption->snapshot;
     options.repository = adoption->repository;
     report_init(&out);
