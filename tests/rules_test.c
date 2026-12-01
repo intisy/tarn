@@ -259,6 +259,33 @@ static void shallow_clone_skips_name_gone(const char *work_folder) {
     free(repo);
 }
 
+static void fenced_code_not_flagged(const char *work_folder) {
+    char *repo = make_repo(work_folder, "fenced", "The fenced repo.\n\n```c\nint value = `fenced_start`;\n```\n",
+                           "include/fenced.h", "int fenced_start(void);\n");
+    commit_file(repo, "include/fenced.h", "int fenced_begin(void);\n", "rename the start");
+    expect_findings(work_folder, repo, "");
+    free(repo);
+}
+
+static void each_line_judged_at_its_own_commit(const char *work_folder) {
+    char *repo = make_repo(work_folder, "two", "The two repo. Call `two_start` first.\n", "include/two.h",
+                           "int two_start(void);\n");
+    commit_file(repo, "include/two.h", "int two_begin(void);\n", "rename the start");
+    commit_file(repo, "docs/README.md", "The two repo. Call `two_start` first.\nIt also runs `two_begin`.\n",
+                "name the new start");
+    expect_findings(work_folder, repo, "refused docs/README.md:1 name-gone\n");
+    free(repo);
+}
+
+static void name_only_vendored_not_flagged(const char *work_folder) {
+    char *repo = make_repo(work_folder, "vendored", "The vendored repo. It bundles `bundled_start`.\n",
+                           "vendor/lib/bundled.h", "int bundled_start(void);\n");
+    run_git(repo, "rm", "-q", "vendor/lib/bundled.h", NULL);
+    run_git(repo, "commit", "-q", "-m", "drop the bundle");
+    expect_findings(work_folder, repo, "");
+    free(repo);
+}
+
 static void quick_starts_no_process(const char *work_folder) {
     char *repo = make_repo(work_folder, "quick", "The quick repo. Call `quick_start` first.\n", "include/quick.h",
                            "int quick_start(void);\n");
@@ -288,6 +315,9 @@ int main(int argument_count, char **arguments) {
         {"uncommitted-line-not-flagged", uncommitted_line_not_flagged},
         {"shallow-clone-skips-name-gone", shallow_clone_skips_name_gone},
         {"quick-starts-no-process", quick_starts_no_process},
+        {"fenced-code-not-flagged", fenced_code_not_flagged},
+        {"each-line-judged-at-its-own-commit", each_line_judged_at_its_own_commit},
+        {"name-only-vendored-not-flagged", name_only_vendored_not_flagged},
     };
     return test_run_named(cases, sizeof cases / sizeof cases[0], argument_count, arguments);
 }

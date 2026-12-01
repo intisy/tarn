@@ -20,15 +20,19 @@ Checking).
 For a question about a project, ask `tarn` before opening any file:
 
 1. Run `tarn ask --json "<the question in its own words>"`. Its `scope` says which orgs and repos answered, at which
-   branch, and how old the last fetch is; carry that with every fact you use. Items of kind `task`, `purpose` and
-   `match` are facts: use them as given, with where they were read (`at`). Items of kind `section` are ranked docs;
-   read them in rank order and stop at the first that answers. A `shape` item saying a fact kind is not built means
-   there are no facts of that kind yet: say so rather than guess.
+   branch, and how old the last fetch is; carry that with every fact you use. `read as` says which shape the words
+   were read as. A `shape` item counts what its shape found and says what it does not read (the languages the
+   identifier index leaves out, or that file writes and reads come from CMake only); the `fact` items under it (or
+   `file` items, for `uses`), and items of kind `task` and `purpose`, are facts: use them as given, with where they
+   were read (`at`). A `faq` item is an FAQ entry the question matches, with the sections it links to under it.
+   Items of kind `section` are ranked docs; read them in rank order and stop at the first that answers. A `shape`
+   item saying a fact kind is not built, or a `gap` item, means there are no such facts: say so rather than guess.
 2. Descend with `tarn show <name>`: every line ends in a name to show next (an org, a repo, a folder, a file, or
    `<file>:<line>` for a section), and `tarn open <name>` prints the path to read.
-3. For exact structure use `tarn query '<subject> <kind>[*] <object> [<column>=<value> ...]'`; a pattern naming an
-   unknown kind is refused with the list of kinds.
-4. Open code only when the docs and facts stop, starting at any `computed at <file>:<line>` tarn names.
+3. For exact structure use `tarn query '<subject> <kind>[*] <object> [<column>=<value> ...]'`, whose answers are
+   `match` items; a pattern naming an unknown kind is refused with the list of kinds.
+4. Open code only when the docs and facts stop, starting at any fact with `resolution` `computed`: its object is the
+   expression as written (`${CMAKE_BINARY_DIR}/version.h`), and its `at` is the `<file>:<line>` that computes it.
 5. When code answered what the docs did not say, propose the doc change in the repo that owns the answer, and add the
    question to the project's FAQ where the global FAQ rule says to.
 

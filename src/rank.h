@@ -30,7 +30,10 @@ typedef struct {
     size_t limit;
 } rank_options;
 
-/** The words of a question that carry meaning, lower case, without the common words; the caller frees the list. */
+/**
+ * The words of a question that carry meaning, cut and folded as the index cuts and folds its text, without the common
+ * words; the caller frees the list.
+ */
 void tarn_rank_terms(const char *question, string_list *terms);
 /**
  * Ranks the docs in scope for terms by their best section: BM25 over title and body, times the weight of the doc's tarn

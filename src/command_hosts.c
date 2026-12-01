@@ -1,5 +1,6 @@
 #include "answer.h"
 #include "command.h"
+#include "curl_run.h"
 #include "directory.h"
 #include "hosts.h"
 #include "memory.h"
@@ -378,13 +379,17 @@ int command_hosts_run(int argument_count, char **arguments) {
         fputs(usage, stderr);
         return EXIT_BAD_USAGE;
     }
+    memset(&run, 0, sizeof run);
+    run.token = find_token();
+    if (!curl_run_token_is_valid(run.token)) {
+        fputs("tarn: the token in TARN_TOKEN or GH_TOKEN holds a line break, which no token does\n", stderr);
+        return EXIT_REFUSED;
+    }
     if (tarn_places(&environment, &places) != 0) {
         fputs("tarn: the cache and state places cannot be found; set TARN_CACHE and TARN_STATE\n", stderr);
         return EXIT_REFUSED;
     }
     store_path = path_join(places.cache, TARN_STORE_FILE);
-    memset(&run, 0, sizeof run);
-    run.token = find_token();
     run.json = parsed.json;
     string_list_init(&run.refused);
     if (tarn_store_open(store_path, &run.store) != 0) {
