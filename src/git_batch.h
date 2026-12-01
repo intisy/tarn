@@ -8,7 +8,7 @@
 
 typedef struct {
     char *path;
-    /** The key the file's content is stored under: its blob id, or for `.gitmodules` a digest of it and the gitlinks. */
+    /** The key the file's content is stored under: its blob id, or a digest of it and the part of the tree read with it. */
     char blob[GIT_COMMIT_LENGTH + 1];
     /** The id git reads the content by: the blob, or for a submodule the commit it records. */
     char object[GIT_COMMIT_LENGTH + 1];

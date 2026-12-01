@@ -126,33 +126,97 @@ static unsigned long long digest_text(unsigned long long hash, const char *text)
     return hash;
 }
 
-/**
- * The submodules' pins come from `.gitmodules` and the gitlinks together, so its content is keyed by both: a moved
- * gitlink re-reads it although its blob did not change.
- */
-static void key_gitmodules(git_tree *tree) {
-    git_tree_entry *gitmodules = NULL;
-    unsigned long long hashes[3] = {1469598103934665603ULL, 1099511628211ULL, 14695981039346656037ULL};
-    size_t index;
+/** Three FNV-1a runs from different offsets, together as wide as a blob id, so a key reads like one. */
+typedef struct {
+    unsigned long long parts[3];
+} tree_digest;
+
+static void digest_start(tree_digest *digest) {
+    digest->parts[0] = 1469598103934665603ULL;
+    digest->parts[1] = 1099511628211ULL + 1;
+    digest->parts[2] = 14695981039346656037ULL + 2;
+}
+
+static void digest_add(tree_digest *digest, const char *text) {
     size_t part;
-    for (index = 0; index < tree->count; index++) {
-        if (strcmp(tree->items[index].path, ".gitmodules") == 0) {
-            gitmodules = &tree->items[index];
-        }
-    }
-    if (gitmodules == NULL) {
-        return;
-    }
     for (part = 0; part < 3; part++) {
-        hashes[part] = digest_text(hashes[part] + part, gitmodules->object);
-        for (index = 0; index < tree->count; index++) {
-            if (tree->items[index].gitlink) {
-                hashes[part] = digest_text(digest_text(hashes[part], tree->items[index].path), tree->items[index].object);
+        digest->parts[part] = digest_text(digest_text(digest->parts[part], text), "\n");
+    }
+}
+
+static void digest_write(const tree_digest *digest, char *out, size_t size) {
+    snprintf(out, size, "%016llx%016llx%08llx", digest->parts[0], digest->parts[1], digest->parts[2] & 0xffffffffULL);
+}
+
+/** Every folder the tree holds a file under, each once: entries of one folder are adjacent in git's order. */
+static void digest_folders(const git_tree *tree, char *out, size_t size) {
+    tree_digest digest;
+    size_t index;
+    digest_start(&digest);
+    for (index = 0; index < tree->count; index++) {
+        const char *path = tree->items[index].path;
+        const char *previous = index > 0 ? tree->items[index - 1].path : "";
+        const char *slash;
+        for (slash = strchr(path, '/'); slash != NULL; slash = strchr(slash + 1, '/')) {
+            size_t length = (size_t)(slash - path);
+            if (strncmp(previous, path, length) != 0 || previous[length] != '/') {
+                char *folder = memory_copy_bytes(path, length);
+                digest_add(&digest, folder);
+                free(folder);
             }
         }
     }
-    snprintf(gitmodules->blob, sizeof gitmodules->blob, "%016llx%016llx%08llx", hashes[0], hashes[1],
-             hashes[2] & 0xffffffffULL);
+    digest_write(&digest, out, size);
+}
+
+static void digest_gitlinks(const git_tree *tree, char *out, size_t size) {
+    tree_digest digest;
+    size_t index;
+    digest_start(&digest);
+    for (index = 0; index < tree->count; index++) {
+        if (tree->items[index].gitlink) {
+            digest_add(&digest, tree->items[index].path);
+            digest_add(&digest, tree->items[index].object);
+        }
+    }
+    digest_write(&digest, out, size);
+}
+
+static unsigned tree_reads_of(const char *path) {
+    unsigned reads = 0;
+    size_t index;
+    for (index = 0; index < tarn_extractor_count; index++) {
+        if (tarn_extractors[index]->claims(path)) {
+            reads |= tarn_extractors[index]->tree_reads;
+        }
+    }
+    return reads;
+}
+
+/**
+ * Keys each file an extractor reading the tree claims by its blob and the part of the tree it declares, so the same
+ * blob read beside another tree, on another branch or after a commit that moved only folders or gitlinks, is read
+ * again rather than given facts that hold for a tree it is not in.
+ */
+static void key_tree_readers(git_tree *tree) {
+    char folders[GIT_COMMIT_LENGTH + 1];
+    char gitlinks[GIT_COMMIT_LENGTH + 1];
+    size_t index;
+    digest_folders(tree, folders, sizeof folders);
+    digest_gitlinks(tree, gitlinks, sizeof gitlinks);
+    for (index = 0; index < tree->count; index++) {
+        git_tree_entry *entry = &tree->items[index];
+        unsigned reads = entry->gitlink ? 0 : tree_reads_of(entry->path);
+        tree_digest digest;
+        if (reads == 0) {
+            continue;
+        }
+        digest_start(&digest);
+        digest_add(&digest, entry->object);
+        digest_add(&digest, (reads & TARN_READS_FOLDERS) ? folders : "");
+        digest_add(&digest, (reads & TARN_READS_GITLINKS) ? gitlinks : "");
+        digest_write(&digest, entry->blob, sizeof entry->blob);
+    }
 }
 
 static int compare_stored(const void *left, const void *right) {
@@ -252,13 +316,13 @@ static void run_extractors(repo_read *read, const git_tree_entry *entry, const c
     source.content = content;
     source.length = length;
     source.tree = read->tree;
-    source.tracks_folder = tree_tracks_folder;
-    source.gitlink = tree_gitlink;
     for (index = 0; index < tarn_extractor_count; index++) {
         const tarn_extractor *extractor = tarn_extractors[index];
         if (!extractor->claims(entry->path)) {
             continue;
         }
+        source.tracks_folder = (extractor->tree_reads & TARN_READS_FOLDERS) ? tree_tracks_folder : NULL;
+        source.gitlink = (extractor->tree_reads & TARN_READS_GITLINKS) ? tree_gitlink : NULL;
         tarn_emit_begin(read->emit, read->repo, entry->path, entry->blob, extractor->name);
         extractor->extract(&source, read->emit);
         read->summary->unread[index] += tarn_emit_unread_count(read->emit);
@@ -440,7 +504,7 @@ static int read_role(repo_read *read) {
     if (git_tree_read(read->checkout, read->choice->commit, &tree) != 0) {
         return -1;
     }
-    key_gitmodules(&tree);
+    key_tree_readers(&tree);
     read->tree = &tree;
     result = read_changed_files(read, &tree);
     read->tree = NULL;

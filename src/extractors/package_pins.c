@@ -130,4 +130,4 @@ static int extract(const tarn_source *source, tarn_emit *emit) {
     return 0;
 }
 
-const tarn_extractor tarn_extractor_package_pins = {"package_pins", claims, extract};
+const tarn_extractor tarn_extractor_package_pins = {"package_pins", claims, extract, TARN_READS_FILE_ONLY};
