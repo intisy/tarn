@@ -35,6 +35,9 @@ typedef struct {
 #define ORG_LINE_FORM(line)                                                                                          \
     "refused README.md:" line " generated-line-form an org-repos line reads - [<owner>/<name>]"                    \
     "(https://github.com/<owner>/<name>) - <text>\n"
+#define PURPOSE_MISSING(path) \
+    "warned " path ":1 purpose-missing the opening paragraph has no purpose sentence, which org-repos blocks and " \
+    "tarn map show for this tree\n"
 #define ORG_MISPLACED(path)                                                                                          \
     "refused " path ":3 generated-kind-misplaced org-repos belongs in the root README of an org docs tree\n"
 
@@ -65,6 +68,7 @@ static const snapshot_case snapshot_cases[] = {
     {"org-records-private", "intisy.snapshot", "intisy/records"},
     {"boundary-archived", "archived.snapshot", "intisy/docs"},
     {"org-repos-archived", "archived.snapshot", "intisy/docs"},
+    {"org-repos-hand-text", "intisy.snapshot", "intisy/docs"},
 };
 
 static const fixture_case fixture_cases[] = {
@@ -85,7 +89,15 @@ static const fixture_case fixture_cases[] = {
     {"readme-to-write", 0,
      "warned docs/README.md:1 prose-to-write the text to write is a placeholder for a person to replace\n"
      "warned docs/README.md:3 prose-to-write the text to write is a placeholder for a person to replace\n"
-     SNAPSHOT_ABSENT},
+     PURPOSE_MISSING("docs/README.md") SNAPSHOT_ABSENT},
+    {"purpose-missing-org", 0,
+     "warned README.md:1 prose-to-write the text to write is a placeholder for a person to replace\n"
+     PURPOSE_MISSING("README.md") SNAPSHOT_ABSENT},
+    {"section-duplicated", 0,
+     "warned docs/timers.md:5 section-duplicated repeats 97% of the section at docs/clocks.md:5\n" SNAPSHOT_ABSENT},
+    {"org-repos-hand-text", 0,
+     "warned README.md:3 generated-block-stale the block differs from the text tarn generates, and --write "
+     "rewrites it\n"},
     {"kind-not-allowed", 1,
      "refused docs/CLAUDE.md:0 kind-not-allowed CLAUDE.md is a record, and a repo docs tree holds no records\n"
      "refused docs/TASKS.md:0 kind-not-allowed TASKS.md is a record, and a repo docs tree holds no records\n"
@@ -142,8 +154,7 @@ static const fixture_case fixture_cases[] = {
     {"generated-misplaced", 1,
      "refused docs/README.md:3 generated-kind-misplaced source-children belongs in the README of a folder under "
      "docs/source\n" SNAPSHOT_ABSENT},
-    {"generated-org-repos", 0,
-     "warned README.md:4 prose-to-write the text to write is a placeholder for a person to replace\n" SNAPSHOT_ABSENT},
+    {"generated-org-repos", 0, SNAPSHOT_ABSENT},
     {"generated-duplicate", 1,
      "refused README.md:6 generated-block-duplicate a second org-repos block in one file duplicates the first, "
      "which started at line 4\n" SNAPSHOT_ABSENT},
@@ -253,7 +264,7 @@ static int check_case(const char *root, const check_options *options, const fixt
 
 static int run_case(const char *trees, const char *snapshots, const fixture_case *expected) {
     const snapshot_case *with_snapshot = find_snapshot_case(expected->name);
-    check_options options = {NULL, NULL, 0, 0, 0};
+    check_options options = {NULL, NULL, 0, 0, 0, NULL};
     repos_snapshot snapshot = {NULL, 0};
     char *root = test_path_join(trees, expected->name);
     int failed;

@@ -1,9 +1,11 @@
 #include "check.h"
 #include "command.h"
+#include "places.h"
 #include "report.h"
 #include "snapshot.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char usage[] =
@@ -45,12 +47,20 @@ static int parse_check_command(int argument_count, char **arguments, check_comma
     return (parsed->snapshot_path == NULL) == (parsed->options.repository == NULL);
 }
 
-static int run_check(const check_command *parsed) {
+/**
+ * Checks with the check's own index in the system's temporary folder, so neither a local run nor CI ever opens the
+ * cache place, and a check never depends on a developer's index (spec 5.7).
+ */
+static int run_check(check_command *parsed) {
+    tarn_environment environment = tarn_environment_of_process();
+    char *temporary_folder = tarn_temporary_folder(&environment);
     report out;
     int result;
     int exit_code;
     report_init(&out);
+    parsed->options.temporary_folder = temporary_folder;
     result = check_tree(parsed->repo_root, &parsed->options, &out);
+    free(temporary_folder);
     if (result == CHECK_NOT_A_FOLDER) {
         fprintf(stderr, "tarn: %s is not a folder\n%s", parsed->repo_root, usage);
     } else if (result == CHECK_REPOSITORY_UNKNOWN) {

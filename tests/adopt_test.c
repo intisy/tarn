@@ -41,6 +41,9 @@ typedef struct {
 #define SNAPSHOT_ABSENT                                                                                              \
     "warned .:0 snapshot-absent no repos snapshot was given, so public-names-private and link-into-nonstandard "   \
     "were skipped and org-repos blocks were left as they are\n"
+#define PURPOSE_MISSING(path) \
+    "warned " path ":1 purpose-missing the opening paragraph has no purpose sentence, which org-repos blocks and " \
+    "tarn map show for this tree\n"
 #define TO_WRITE(path, line)                                                                                         \
     "warned " path ":" line " prose-to-write the text to write is a placeholder for a person to replace\n"
 
@@ -60,7 +63,7 @@ static const adopt_case adopt_cases[] = {
              TO_WRITE("docs/source/src/net/README.md", "4") TO_WRITE("docs/source/src/net/README.md", "5")
                  TO_WRITE("docs/README.md", "1") TO_WRITE("docs/source/README.md", "1")
                      TO_WRITE("docs/source/src/README.md", "1") TO_WRITE("docs/source/src/net/README.md", "1")
-                         SNAPSHOT_ABSENT,
+                         PURPOSE_MISSING("docs/README.md") SNAPSHOT_ABSENT,
      NULL,
      NULL,
      ADOPT_DONE,
@@ -100,8 +103,7 @@ static const adopt_case adopt_cases[] = {
      "create .github/workflows/docs.yml\n"
      "does-not-follow intisy/old\n",
      {"VERSION", "README.md", NULL, NULL, NULL, NULL},
-     TO_WRITE("README.md", "6") TO_WRITE("README.md", "7") TO_WRITE("README.md", "8") TO_WRITE("README.md", "1")
-         TO_WRITE("README.md", "3"),
+     TO_WRITE("README.md", "1") TO_WRITE("README.md", "3") PURPOSE_MISSING("README.md"),
      "intisy.snapshot",
      "intisy/docs",
      ADOPT_DONE,
@@ -120,7 +122,7 @@ static const adopt_case adopt_cases[] = {
          TO_WRITE("docs/README.md", "3") TO_WRITE("docs/guides/README.md", "1") TO_WRITE("docs/guides/README.md", "3")
              TO_WRITE("docs/guides/README.md", "4") TO_WRITE("docs/guides/deep/README.md", "1")
                  TO_WRITE("docs/guides/deep/README.md", "3") TO_WRITE("docs/source/README.md", "1")
-                     TO_WRITE("docs/source/src/README.md", "1") SNAPSHOT_ABSENT,
+                     TO_WRITE("docs/source/src/README.md", "1") PURPOSE_MISSING("docs/README.md") SNAPSHOT_ABSENT,
      NULL,
      NULL,
      ADOPT_DONE,
@@ -134,10 +136,8 @@ static const adopt_case adopt_cases[] = {
      "does-not-follow intisy/hidden\n"
      "does-not-follow intisy/old\n",
      {"VERSION", "README.md", "guides/README.md", NULL, NULL, NULL},
-     TO_WRITE("README.md", "8") TO_WRITE("README.md", "9") TO_WRITE("README.md", "10") TO_WRITE("README.md", "11")
-         TO_WRITE("README.md", "12") TO_WRITE("README.md", "13") TO_WRITE("README.md", "1") TO_WRITE("README.md", "3")
-             TO_WRITE("README.md", "4") TO_WRITE("README.md", "5") TO_WRITE("guides/README.md", "1")
-                 TO_WRITE("guides/README.md", "3"),
+     TO_WRITE("README.md", "1") TO_WRITE("README.md", "3") TO_WRITE("README.md", "4") TO_WRITE("README.md", "5")
+         TO_WRITE("guides/README.md", "1") TO_WRITE("guides/README.md", "3") PURPOSE_MISSING("README.md"),
      "intisy.snapshot",
      "intisy/records",
      ADOPT_DONE,
@@ -420,7 +420,7 @@ static int caller_matches(const char *root) {
 }
 
 static int check_matches(const char *root, const adopt_options *adoption, const char *expected) {
-    check_options options = {NULL, NULL, 0, 0, 0};
+    check_options options = {NULL, NULL, 0, 0, 0, NULL};
     report out;
     char *actual;
     int passed;

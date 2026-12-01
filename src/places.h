@@ -24,5 +24,10 @@ tarn_environment tarn_environment_of_process(void);
  */
 int tarn_places(const tarn_environment *environment, tarn_place_paths *paths);
 void tarn_place_paths_free(tarn_place_paths *paths);
+/**
+ * The system's temporary folder, which a CI runner points at its own: TEMP, else TMP, on Windows; TMPDIR, else /tmp,
+ * elsewhere. NULL when Windows gives neither.
+ */
+char *tarn_temporary_folder(const tarn_environment *environment);
 
 #endif

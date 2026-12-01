@@ -33,6 +33,8 @@ int directory_make_all(const char *path);
 int directory_replace_file(const char *path, const char *content, size_t length);
 /** Removes a file; returns 0 when it is gone afterwards, whether or not it existed. */
 int directory_remove_file(const char *path);
+/** Removes an empty folder; returns 0 when it was removed. */
+int directory_remove_folder(const char *path);
 int directory_is_file(const char *path);
 /** The working directory as a new string the caller frees, or NULL when it cannot be read. */
 char *directory_working(void);

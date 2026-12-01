@@ -5,6 +5,9 @@
 #include "drift.h"
 #include "generate.h"
 #include "path.h"
+#include "rule_duplicated.h"
+#include "rule_name_gone.h"
+#include "rule_purpose.h"
 #include "walk.h"
 
 #include <stdlib.h>
@@ -194,6 +197,11 @@ static void run_checks(check_context *context, const check_options *options) {
         if (!options->quick) {
             drift_check_source_docs(context);
         }
+    }
+    rule_purpose_check(context);
+    rule_duplicated_check(context);
+    if (!options->quick) {
+        rule_name_gone_check(context, options->temporary_folder);
     }
     if (context->snapshot == NULL) {
         warn_snapshot_absent(context->out);

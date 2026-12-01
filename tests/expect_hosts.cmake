@@ -1,6 +1,7 @@
 # `tarn hosts` against a stub curl first on PATH: pagination, a 403 on one account reported while the others are
 # stored, public repos only without a token, the token kept out of the argument list and the store, a missing curl
-# refused by name, and a listed repo with no checkout shown by `map` as not on disk. What a host answers is not
+# refused by name, a listed repo with no checkout shown by `map` as not on disk, and the repos snapshot `--snapshot`
+# writes, never for an account the host refused. What a host answers is not
 # trusted: an account is percent-encoded into its URL, a name GitHub never gives a repo is refused and counted, an
 # answer over the size limit is refused, and a control character in a purpose never reaches the terminal. WORK is the
 # case's own folder, STUB the folder holding the stub curl.
@@ -165,6 +166,29 @@ endforeach()
 
 run_tarn(0 map --all)
 expect_in("${tarn_output}" "repo  acme/lonely  The lonely repo, archived\\.  not on disk  archived on the host" "a fetched purpose")
+
+answer("https://api.github.com/repos/acme/r1/contents/docs/VERSION" 200 "tarn 2\n")
+answer("https://api.github.com/repos/acme/r1/contents/docs/README.md" 200 "The first repo, which follows tarn.\n")
+answer("https://api.github.com/repos/acme/r2/contents/VERSION" 200 "tarn 1\n")
+answer("https://api.github.com/repos/acme/r2/contents/README.md" 200 "# R2\n\nThe org's docs tree.\n")
+set(ENV{TARN_TOKEN} "${token}")
+run_tarn(0 hosts --account acme --snapshot "${WORK}/acme.snapshot")
+run_tarn(1 hosts --account gamma --snapshot "${WORK}/gamma.snapshot")
+unset(ENV{TARN_TOKEN})
+expect_in("${tarn_output}" "gamma" "a refused account named when no snapshot can be written")
+if(EXISTS "${WORK}/gamma.snapshot")
+    string(APPEND failures "a snapshot was written for a refused account\n")
+endif()
+file(STRINGS "${WORK}/acme.snapshot" snapshot_lines)
+list(LENGTH snapshot_lines snapshot_count)
+if(NOT snapshot_count EQUAL 101)
+    string(APPEND failures "the snapshot holds ${snapshot_count} lines, expected 101\n")
+endif()
+file(READ "${WORK}/acme.snapshot" snapshot)
+expect_in("${snapshot}" "^acme/docs public not\n" "a repo on disk that does not follow, first by name")
+expect_in("${snapshot}" "\nacme/lonely public archived - The lonely repo, archived\\.\n" "an archived repo with its purpose")
+expect_in("${snapshot}" "\nacme/r1 public follows - The first repo, which follows tarn\\.\n" "a repo tree that follows")
+expect_in("${snapshot}" "\nacme/r2 public follows - The org's docs tree\\.\n" "an org tree that follows")
 
 set(ENV{TARN_TOKEN} "${token}")
 run_tarn(0 hosts --account delta)

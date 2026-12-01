@@ -527,3 +527,11 @@ int process_run_with_input(const char *const *arguments, const char *input, size
 long process_run_count(void) {
     return processes_run;
 }
+
+long process_own_id(void) {
+#ifdef _WIN32
+    return (long)GetCurrentProcessId();
+#else
+    return (long)getpid();
+#endif
+}

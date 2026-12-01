@@ -37,6 +37,7 @@ add_library(tarn_objects OBJECT
     src/boundary.c
     src/branches.c
     src/check.c
+    src/check_index.c
     src/command.c
     src/command_adopt.c
     src/command_ask.c
@@ -80,6 +81,9 @@ add_library(tarn_objects OBJECT
     src/remote.c
     src/report.c
     src/source_children.c
+    src/rule_duplicated.c
+    src/rule_name_gone.c
+    src/rule_purpose.c
     src/rules.c
     src/schema.c
     src/snapshot.c
