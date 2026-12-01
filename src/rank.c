@@ -1,8 +1,8 @@
 #include "rank.h"
 
 #include "memory.h"
+#include "sqlite3.h"
 
-#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -46,26 +46,55 @@ static int is_common(const char *word) {
     return 0;
 }
 
-void tarn_rank_terms(const char *question, string_list *terms) {
-    const unsigned char *at = (const unsigned char *)question;
-    string_list_init(terms);
-    while (*at != '\0') {
-        char word[64];
-        size_t length = 0;
-        while (*at != '\0' && !isalnum(*at) && *at < 0x80) {
-            at++;
-        }
-        while (*at != '\0' && (isalnum(*at) || *at >= 0x80)) {
-            if (length + 1 < sizeof word) {
-                word[length++] = (char)tolower(*at);
-            }
-            at++;
-        }
+#define LONGEST_TERM 63
+
+static int keep_term(void *context, int flags, const char *token, int length, int start, int end) {
+    string_list *terms = context;
+    char word[LONGEST_TERM + 1];
+    (void)flags;
+    (void)start;
+    (void)end;
+    if (length > 2 && length <= LONGEST_TERM) {
+        memcpy(word, token, (size_t)length);
         word[length] = '\0';
-        if (length > 2 && !is_common(word) && !string_list_contains(terms, word)) {
+        if (!is_common(word) && !string_list_contains(terms, word)) {
             string_list_push(terms, word);
         }
     }
+    return SQLITE_OK;
+}
+
+static fts5_api *fts5_of(sqlite3 *database) {
+    fts5_api *api = NULL;
+    sqlite3_stmt *statement = NULL;
+    if (sqlite3_prepare_v2(database, "SELECT fts5(?1)", -1, &statement, NULL) == SQLITE_OK) {
+        sqlite3_bind_pointer(statement, 1, (void *)&api, "fts5_api_ptr", NULL);
+        sqlite3_step(statement);
+    }
+    sqlite3_finalize(statement);
+    return api;
+}
+
+/**
+ * @implNote The words are cut by the index's own `unicode61` tokenizer, never by a byte test: a word holding a character
+ * it reads as a separator, such as U+2019 in `host’s` or an en dash, would reach the index as a phrase, which a
+ * `detail = 'column'` table refuses, and the whole search would answer nothing.
+ */
+void tarn_rank_terms(const char *question, string_list *terms) {
+    sqlite3 *database = NULL;
+    fts5_api *api;
+    void *user_data = NULL;
+    fts5_tokenizer tokenizer;
+    Fts5Tokenizer *made = NULL;
+    string_list_init(terms);
+    if (sqlite3_open_v2(":memory:", &database, SQLITE_OPEN_READWRITE, NULL) == SQLITE_OK &&
+        (api = fts5_of(database)) != NULL &&
+        api->xFindTokenizer(api, "unicode61", &user_data, &tokenizer) == SQLITE_OK &&
+        tokenizer.xCreate(user_data, NULL, 0, &made) == SQLITE_OK) {
+        tokenizer.xTokenize(made, terms, FTS5_TOKENIZE_QUERY, question, (int)strlen(question), keep_term);
+        tokenizer.xDelete(made);
+    }
+    sqlite3_close(database);
 }
 
 /** The terms as an FTS5 query matching any of them, each quoted so no word reads as an operator. */

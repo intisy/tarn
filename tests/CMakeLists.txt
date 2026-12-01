@@ -173,6 +173,8 @@ tarn_expect_answer(show-section 0 . show "acme/docs/guide/timers.md#timeouts")
 tarn_expect_answer(show-unknown-name 1 . show nothing-here STDERR)
 tarn_expect_answer(open-section 0 . open acme/docs/guide/timers.md:6)
 tarn_expect_answer(ask-prints-its-reading 0 . ask "how does the host drain the event queue" --all)
+tarn_expect_answer(ask-splits-words-at-punctuation-beyond-ascii 0 . ask "how does the host’s event queue drain–in order" --all
+    FRESH)
 tarn_expect_answer(ask-follows-an-faq-entry 0 . ask "how does the engine keep time without a clock" --all)
 tarn_expect_answer(ask-tasks-naming-a-repo 0 . ask "which tasks name the engine" --all)
 tarn_expect_answer(ask-files-written-reads-cmake 0 . ask "which files are we writing to" --all)
