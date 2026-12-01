@@ -1,6 +1,7 @@
 # The rules a real tree needs beyond the answer fixture: a repo under a `vendor` folder is listed with its remote and
 # never read, a name four repos share names none of them, a task naming `a/xzy` does not name `a/x_y`, and
-# `tarn index --repo` reads the repo's place from the index without walking the root. WORK is the case's own folder.
+# `tarn index --repo` reads the repo's place from the index without walking the root, and places a new clone under
+# the root by the folder convention of its org alone. WORK is the case's own folder.
 
 set(git_identity GIT_AUTHOR_NAME=tarn-test GIT_AUTHOR_EMAIL=tarn-test@example.invalid
     GIT_COMMITTER_NAME=tarn-test GIT_COMMITTER_EMAIL=tarn-test@example.invalid)
@@ -75,9 +76,19 @@ run_tarn(0 index --repo "${root}/a/app")
 string(TIMESTAMP finished "%s")
 math(EXPR seconds "${finished} - ${started}")
 message(STATUS "tarn index --repo of an unchanged repo took ${seconds} s")
-run_tarn(2 index --repo "${root}/a/new")
+make_repo("${root}/b/other" https://github.com/b/other.git README.md "Other.\n")
+make_repo("${root}/a/fresh/inner" https://github.com/a/inner.git docs/README.md "Inner.\n")
+make_repo("${WORK}/outside" https://github.com/a/outside.git README.md "Outside.\n")
+run_tarn(0 index --repo "${root}/a/new")
+run_tarn(0 index --repo "${root}/a/fresh/inner/docs")
+run_tarn(2 index --repo "${WORK}/outside")
 run_tarn(0 map --all)
-expect_lacks("a/new" "index --repo walked the root")
+expect_matches("repo  a/new  " "index --repo placed a new clone under the root")
+expect_matches("group  a/fresh  by group\n +repo  a/fresh/inner  " "index --repo placed a new clone by the convention")
+expect_lacks("b/other" "index --repo walked the root")
+expect_lacks("outside" "index --repo placed a folder outside the root")
+run_tarn(0 show a/new)
+expect_matches("doc  a/new/README\\.md" "index --repo read the new clone")
 if(NOT failures STREQUAL "")
     message(FATAL_ERROR "${failures}")
 endif()

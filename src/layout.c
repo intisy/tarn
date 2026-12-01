@@ -222,12 +222,13 @@ static void read_root_checkout(layout_builder *builder, const char *name) {
     }
 }
 
-static void read_root(layout_builder *builder, const directory_listing *listing) {
+/** Reads every org under the root, or only the one named only when it is not NULL. */
+static void read_root(layout_builder *builder, const directory_listing *listing, const char *only) {
     size_t index;
     for (index = 0; index < listing->count; index++) {
         const directory_entry *entry = &listing->entries[index];
         char *child_on_disk;
-        if (!is_walkable_folder(entry)) {
+        if (!is_walkable_folder(entry) || (only != NULL && strcmp(entry->name, only) != 0)) {
             continue;
         }
         child_on_disk = on_disk(builder, entry->name);
@@ -416,7 +417,7 @@ static void compact(tarn_layout *layout) {
     free(new_index);
 }
 
-int tarn_layout_read(const char *root, tarn_layout *layout) {
+static int read_layout(const char *root, const char *only, tarn_layout *layout) {
     layout_builder builder;
     directory_listing listing;
     layout->root = memory_copy_string(root);
@@ -428,13 +429,21 @@ int tarn_layout_read(const char *root, tarn_layout *layout) {
     }
     builder.layout = layout;
     builder.capacity = 0;
-    read_root(&builder, &listing);
+    read_root(&builder, &listing, only);
     directory_listing_free(&listing);
     merge_same_repos(&builder);
     compact(layout);
     assign_owners(layout);
     mark_account_differs(layout);
     return 0;
+}
+
+int tarn_layout_read(const char *root, tarn_layout *layout) {
+    return read_layout(root, NULL, layout);
+}
+
+int tarn_layout_read_org(const char *root, const char *org, tarn_layout *layout) {
+    return read_layout(root, org, layout);
 }
 
 void tarn_layout_free(tarn_layout *layout) {

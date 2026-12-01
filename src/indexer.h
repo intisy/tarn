@@ -41,6 +41,13 @@ int tarn_index_root(tarn_store *store, const tarn_layout *layout, const tarn_ind
 int tarn_index_known_repo(tarn_store *store, const char *root, const char *repo, const tarn_index_options *options,
                           tarn_index_summary *summary);
 
+/**
+ * Indexes the one repo of a layout read for its org alone: the org's folders are stored beside every other org's, and
+ * no repo outside the layout is forgotten.
+ */
+int tarn_index_placed_repo(tarn_store *store, const tarn_layout *layout, size_t repo,
+                           const tarn_index_options *options, tarn_index_summary *summary);
+
 /** Whether a checkout's index file was written since the store last asked git about its working tree. */
 int tarn_index_time_changed(tarn_store *store, const char *repo, const char *checkout);
 
