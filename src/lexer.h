@@ -5,8 +5,8 @@
 
 /**
  * The syntaxes the lexical extractors read: C and its kin (also JSON); the same with triple-quoted strings, as Java,
- * Kotlin, Groovy, Scala, Swift and Dart write them; JavaScript and TypeScript, whose template literals are strings;
- * the same with JSX, whose text is a string too; shell, whose heredoc is text; and CMake.
+ * Kotlin and Scala write them; JavaScript and TypeScript, whose template literals are strings; the same with JSX,
+ * whose text is a string too; shell, whose heredoc is text; and CMake.
  */
 typedef enum { LEXER_C, LEXER_TRIPLE_QUOTED, LEXER_SCRIPT, LEXER_JSX, LEXER_SHELL, LEXER_CMAKE } lexer_syntax;
 

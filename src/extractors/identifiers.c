@@ -18,9 +18,11 @@ typedef struct {
  * Only languages whose comments and strings one of the lexer's syntaxes reads by the language's own rules, so no text
  * is ever posted as a name.
  * @implNote Left out on purpose, and named by every answer about references as TARN_REFERENCES_NOT_EXTRACTED: Python
- * and PowerShell, whose strings and comments shell rules misread; Rust (raw strings, lifetimes), Go (raw strings in
- * backticks), C# (verbatim strings) and Zig (line strings), whose multi-line strings C rules end at the first line end;
- * and `.m`, which MATLAB shares with Objective-C.
+ * and PowerShell, whose strings and comments shell rules misread; Lua, whose comments and long strings no syntax reads;
+ * Rust (raw strings, lifetimes), Go (raw strings in backticks), C# (verbatim strings) and Zig (line strings), whose
+ * multi-line strings C rules end at the first line end; Swift (`#"..."#`), Dart (`r'...'`) and Groovy with its Gradle
+ * scripts (`/.../`), whose raw and slashy strings triple-quote rules read as code; and `.m`, which MATLAB shares with
+ * Objective-C.
  */
 static const code_extension extensions[] = {
     {".c", LEXER_C},
@@ -33,11 +35,7 @@ static const code_extension extensions[] = {
     {".java", LEXER_TRIPLE_QUOTED},
     {".kt", LEXER_TRIPLE_QUOTED},
     {".kts", LEXER_TRIPLE_QUOTED},
-    {".groovy", LEXER_TRIPLE_QUOTED},
-    {".gradle", LEXER_TRIPLE_QUOTED},
     {".scala", LEXER_TRIPLE_QUOTED},
-    {".swift", LEXER_TRIPLE_QUOTED},
-    {".dart", LEXER_TRIPLE_QUOTED},
     {".ts", LEXER_SCRIPT},
     {".mts", LEXER_SCRIPT},
     {".cts", LEXER_SCRIPT},

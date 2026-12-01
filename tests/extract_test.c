@@ -525,7 +525,11 @@ static void identifiers_only_from_languages_read_by_their_rules(const char *work
         "tools/notes.sh", "cat <<'EOF'\nthe processes are listed here\nEOF\nlist_them \"$1\"\n",
         "src/Text.java", "class Text {\n  String body = \"\"\"\n    the processes run\n    \"\"\";\n}\n",
         "tools/run.py", "def run_processes():\n    return processes\n",
-        "tools/run.ps1", "function Start-Processes { $processes }\n", NULL};
+        "tools/run.ps1", "function Start-Processes { $processes }\n",
+        "app/Main.swift", "let note = #\"the \"processes\" run\"#\n",
+        "app/main.dart", "var note = r'the processes run';\n",
+        "src/Paths.groovy", "def note = /the processes run/\n",
+        "build.gradle", "def note = /the processes run/\n", NULL};
     extract_fixture made;
     open_fixture(work_folder, &made);
     add_repo(&made, "org/app", files, NULL);
@@ -546,6 +550,10 @@ static void identifiers_only_from_languages_read_by_their_rules(const char *work
                               "file = 'src/Text.java' ORDER BY identifier)",
                   "String Text body class");
     expect_answer(made.store, "SELECT count(*) FROM fact_references WHERE file LIKE 'tools/run.%'", "0");
+    expect_answer(made.store,
+                  "SELECT count(*) FROM fact_references WHERE file IN ('app/Main.swift', 'app/main.dart', "
+                  "'src/Paths.groovy', 'build.gradle')",
+                  "0");
     free_fixture(&made);
 }
 
