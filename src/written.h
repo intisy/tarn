@@ -16,13 +16,16 @@ typedef struct {
 
 #define TARN_KIND_CURRENT "current"
 #define TARN_KIND_RECORD "record"
+#define TARN_KIND_SUPERSEDED "superseded"
 #define TARN_KIND_ARCHIVED "archived"
 #define TARN_KIND_OTHER "other"
 
 /**
  * The tarn kind of a Markdown file by its path, which ranks it: under an `archive` or `archived` folder it is archived,
- * a records file or one under `plans/`, `specs/` or `records/` a record, one under `docs/` or at the repo root current,
- * and anything else other.
+ * `TASKS.md`, `DECISIONS.md`, `HANDOFF.md`, `FAQ.md` or one under `plans/`, `specs/` or `records/` a record, one under
+ * `docs/` or at the repo root current, and anything else other. `RULES.md` and `CLAUDE.md` sit in an org tree's records
+ * half but are current: a rule that stops applying is deleted. A record whose status line says it is superseded is
+ * indexed as superseded, which only its content can tell.
  */
 const char *tarn_written_kind(const char *path);
 /** Whether the written layer reads a file: Markdown, except `CONTENT.md`, a format another project defines. */
@@ -33,7 +36,10 @@ int tarn_written_reads(const char *path);
  * questions are never ranked as sections.
  */
 void tarn_written_index(tarn_store *store, const tarn_written_source *source);
-/** Inserts one link row; `relation` is `links-to`, `explains` or `answers` (an FAQ entry's targets). */
+/**
+ * Inserts one link row; `relation` is `links-to`, `explains`, `answers` (an FAQ entry's answer targets) or
+ * `superseded-by` (the replacement a superseded record's status line names).
+ */
 void tarn_written_insert_link(tarn_store *store, const tarn_written_source *source, size_t line, const char *target,
                               const char *relation);
 /** The first sentence of a README's first paragraph as a new string, or NULL when it has none or reads `to write`. */

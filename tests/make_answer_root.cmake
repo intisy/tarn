@@ -41,8 +41,11 @@ make_repo("${ROOT}/acme/docs" https://github.com/acme/docs.git
     README.md "# acme\n\nThe acme org. It builds an engine.\n"
     guide/timers.md "# Timers\n\nThe engine reads no clock.\n\n## Timeouts\n\nA timeout is a deadline the host checks when it drains the event queue.\n"
     TASKS.md "# Queue\n\n## Active\n\n### AC-1 Make the engine fast\n- state: open\n- names `acme/engine` and `acme/shared/lib`\n\n## Done\n\n### AC-2 Retire the old engine\n- state: done\n- names `acme/engine`\n"
-    FAQ.md "# FAQ\n\n## 1. How does the engine keep time without a clock?\n\nAnswered in:\n\n- [timers](guide/timers.md)\n- [the engine](https://github.com/acme/engine/blob/main/docs/README.md)\n"
-    records/2026-11-01-review.md "# Review\n\nThe host drains the event queue and checks each deadline.\n")
+    FAQ.md "# FAQ\n\n## 1. How does the engine keep time without a clock?\n\nAnswered in:\n\n- [timers](guide/timers.md)\n- [the engine](https://github.com/acme/engine/blob/main/docs/README.md)\n\n## 2. Where are the limits kept?\n\n**Intended.** In [the rules](RULES.md).\n\n**Today, measured 2026-11-30** from [the review](records/2026-11-01-review.md):\n\n- the same, see [the review](records/2026-11-01-review.md)\n\n## 3. How does a timeout fire when the host drains the queue?\n\nIn [timers](guide/timers.md).\n"
+    RULES.md "# Rules\n\n## Limits\n\nEvery limit is kept in milliseconds.\n"
+    specs/2026-10-01-old-ticks-design.md "# Old ticks\n\n> **Superseded** 2026-11-01 by `2026-11-01-new-ticks-design.md`.\n\n## Ticks\n\nTicks ticks ticks: the tick counter ticks once per tick of every tick.\n"
+    specs/2026-11-01-new-ticks-design.md "# New design\n\nStatus: approved 2026-11-01.\n\n## Design\n\nAlpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega, and the counter advances once.\n"
+    records/2026-11-01-review.md "# Review\n\nThe host drains the event queue and checks each deadline. Limits are kept in seconds.\n")
 
 make_repo("${ROOT}/acme/engine" https://github.com/acme/engine.git
     docs/VERSION "tarn 1\n"
@@ -52,7 +55,8 @@ make_repo("${ROOT}/acme/engine" https://github.com/acme/engine.git
     docs/source/src/README.md "The engine sources, one file per part.\n"
     notes/scratch.md "# Scratch\n\nAn event noted in passing.\n"
     .github/workflows/ci.yml "jobs:\n  merge:\n    uses: acme/workflows/.github/workflows/merge.yml@main\n"
-    CMakeLists.txt "file(WRITE \${CMAKE_BINARY_DIR}/version.h \"1\")\n"
+    CMakeLists.txt "file(WRITE \${CMAKE_BINARY_DIR}/version.h \"1\")\nset(CORE \${CMAKE_SOURCE_DIR}/siblings/core)\nadd_subdirectory(\${CORE})\nadd_subdirectory(\${SOME_PLACE})\nfile(WRITE generated/version.txt \"1\")\nfile(READ generated/version.txt VERSION)\n"
+    tests/CMakeLists.txt "file(WRITE generated/fixture.txt \"x\")\n"
     src/engine.c "void engine_run(void) {}\n")
 
 make_repo("${ROOT}/acme/shared/lib" https://github.com/acme/lib.git
@@ -65,9 +69,17 @@ make_repo("${ROOT}/acme/beta/tool" https://github.com/beta/tool.git
 make_repo("${ROOT}/solo/notes" ""
     README.md "# notes\n\nLoose notes.\n")
 
+make_repo("${ROOT}/kit" https://github.com/kit/kit.git
+    .gitignore "parts/\n"
+    README.md "# kit\n\nA superproject holding its parts.\n")
+
+make_repo("${ROOT}/kit/parts" https://github.com/kit/parts.git
+    docs/README.md "The parts, scripted in Python.\n"
+    build.py "print(1)\n")
+
 execute_process(COMMAND ${CMAKE_COMMAND} -E env "TARN_CACHE=${CACHE}" "TARN_STATE=${STATE}"
         "${PROGRAM}" index --root "${ROOT}"
     RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE errors)
-if(NOT result EQUAL 0 OR NOT output MATCHES "5 repos read, 0 unchanged, 0 failed")
+if(NOT result EQUAL 0 OR NOT output MATCHES "7 repos read, 0 unchanged, 0 failed")
     message(FATAL_ERROR "tarn index --root ${ROOT} exited ${result}\n${output}${errors}")
 endif()

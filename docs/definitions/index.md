@@ -86,10 +86,17 @@ names from that list.
 |---|---|---|
 | CMake (`CMakeLists.txt`, `.cmake`) | `file(WRITE ...)`, `file(APPEND ...)`, the output of `configure_file` | `file(READ ...)`, `file(STRINGS ...)`, the input of `configure_file` |
 
-A path written as literals is reported exact; any other is reported `computed` at its file and line with its
-expression, never guessed and never dropped. C, TypeScript and shell are not extracted: the semantic extractors and
-path following were measured not to pay (35 of 100 write sites resolved, below the half the plan asked), so a C,
-TypeScript or shell write is in no answer, and the answer says CMake only.
+A path left as literals once the variables the file determines are replaced is reported exact; any other is reported
+`computed at <file>:<line>` with its expression as written (`computed_at` and `expression` in JSON), never guessed
+and never dropped. C, TypeScript and shell are not extracted: the semantic extractors and path following were measured
+not to pay (35 of 100 write sites resolved, below the half the plan asked), so a C, TypeScript or shell write is in no
+answer, and the answer says CMake only.
+
+`files written` groups the sites by resolved target, each group naming the repos and orgs that write it and those that
+read it; a computed site is a group of its own. A site in a file under a folder named `test`, `tests` or `testing` is a
+test's and is left out, and counted, unless `--tests` asks for it. Every language of a repo in scope other than CMake,
+counted from the repo's tracked files whether tarn reads them or not, is listed as `not extracted (<language>)` with
+its repos.
 
 ## Languages
 
@@ -125,11 +132,18 @@ Every other language is not read, and these are named in every answer about refe
    a glob, any other text matches a name equal to it or ending in `/<text>`, `*` after the kind follows a chain of any
    length, and a filter matches one column. A malformed pattern is refused with exit 2 and the column at fault.
 3. `tarn ask "<words>"` finds the entities the words name, runs a shape when the words fit one, always adds the ranked
-   sections (a current descent doc above a record, a record above an archived file, a section that explains a named
-   entity above one that does not), and prints how it read the question. A matching FAQ entry is never an answer: its
-   targets are. A question with no fact and no good section goes to the local gap log that `tarn gaps` lists.
-4. Every command takes `--json`, which is the contract a GUI or an agent reads, and `--all`, `--org`, `--repo` and
-   `--branch development|default`.
+   sections, and prints how it read the question. Every kind of doc is searched: a record (the queue, decisions,
+   handoff, FAQ, plans, specs and records) ranks below a current doc of equal score, a superseded record (its status
+   line says so, `records.md` rule 6) and an archived file below a record, and a superseded record below the
+   replacement its status line names. At most two sections of one doc are listed, each at its own heading, and each
+   carries its tarn kind (`record` set in JSON for a record). A matching FAQ entry is never an answer: the
+   best-matching section of each doc its links lead to is, and a link in the entry's `Today` half is the measurement's
+   provenance and is not followed. A question with no fact and no good section goes to the local gap log that
+   `tarn gaps` lists.
+4. A queue's tasks belong to the repo that holds the queue and to every repo their text names, so `show`, `map` and the
+   `tasks` shape count them for both.
+5. Every command takes `--json`, which is the contract a GUI or an agent reads, and `--all`, `--org`, `--repo` and
+   `--branch development|default`; `ask` also takes `--limit <n>` and `--tests`.
 
 ## What never enters it
 

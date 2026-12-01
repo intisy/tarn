@@ -1,0 +1,6 @@
+scope: all orgs, 7 repos, branch development else default, 7 at local refs
+read as  sections  words every limit kept
+faq  Where are the limits kept?  acme/docs/FAQ.md:10
+  section  1  acme/docs/RULES.md:3  Limits  current  via faq
+section  2  acme/docs/records/<date>-review.md:1  Review  record
+section  3  acme/docs/specs/<date>-old-ticks-design.md:5  Ticks  superseded

@@ -16,7 +16,8 @@ void tarn_records_index_decisions(tarn_store *store, const tarn_written_source *
                                   const markdown_document *document);
 /**
  * An FAQ entry is a heading, its question, and the targets of the links below it, one per line since a target may hold
- * a space; it is never a ranked section.
+ * a space; it is never a ranked section. A link in its `Today` half is the measurement's provenance, stored as
+ * `links-to` and never as a target.
  */
 void tarn_records_index_faq(tarn_store *store, const tarn_written_source *source, const markdown_document *document);
 
