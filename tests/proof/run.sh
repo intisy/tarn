@@ -1,6 +1,8 @@
 #!/bin/sh
-# usage, after `tarn index --fetch` reports no failed fetch: tests/proof/run.sh <tarn executable> <output folder>
-# The proof grades tarn's output verbatim, never a composed answer (intisy/docs tarn two spec section 13).
+# usage: tests/proof/run.sh <tarn executable> <output folder>
+# The proof grades tarn's output verbatim, never a composed answer (intisy/docs tarn two spec section 13). It indexes
+# the root first, fetched, with the proof's own records left out: they quote every question verbatim, and a search
+# that finds the question it was asked proves nothing.
 set -u
 tarn=$1
 out=$2
@@ -28,6 +30,9 @@ commits() {
     done
 }
 
+"$tarn" index --fetch --exclude '*/records/*tarn-two-proof*' --exclude '*/plans/*tarn-two-holdout*' \
+    > "$out/index.log" 2>&1
+echo "index exit: $?" >> "$out/index.log"
 : > "$out/commands.tsv"
 commits > "$out/repos.tsv"
 {

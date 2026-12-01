@@ -34,6 +34,15 @@ typedef struct {
     string_list fetches_failed;
 } tarn_index_summary;
 
+/** The globs the store excludes, each matched against `<repo>/<path>`, into globs, which the caller frees. */
+void tarn_index_excludes(tarn_store *store, string_list *globs);
+/**
+ * Remembers the globs the store excludes from every later read, `index` and a read command's freshening alike. When
+ * they differ from those remembered, every repo is read again at its next index, so a newly excluded file is forgotten
+ * and a newly admitted one read. Returns 1 when they changed, 0 when not, -1 when the store refused.
+ */
+int tarn_index_set_excludes(tarn_store *store, const string_list *globs);
+
 /** Frees what a summary holds beyond its counts. */
 void tarn_index_summary_free(tarn_index_summary *summary);
 
