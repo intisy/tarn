@@ -83,7 +83,8 @@ add_executable(indexer_test indexer_test.c test_assert.c test_git.c)
 target_link_libraries(indexer_test PRIVATE tarn_objects)
 tarn_strict_warnings(indexer_test)
 foreach(case IN ITEMS branch-choice without-a-remote local-commits-ahead branch-local second-run-reads-no-blob
-        moved-ref-rereads-one-blob dirty-tree-recorded-not-indexed fetch-runs-git-fetch read-command-reindexes-moved-repo
+        moved-ref-rereads-one-blob dirty-tree-recorded-not-indexed fetch-runs-git-fetch failed-fetch-is-named
+        read-command-reindexes-moved-repo
         vendored-repo-not-indexed identical-blob-stored-once forget-roles-gone file-forget-keeps-shared-content
         unchanged-repo-starts-no-git unborn-head-is-empty fetch-refreshes-fetch-time remote-url-without-userinfo
         vendor-folder-in-a-repo-not-indexed unreadable-blob-skipped-and-counted unreadable-tree-skipped-and-counted
