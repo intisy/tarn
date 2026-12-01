@@ -508,3 +508,11 @@ foreach(case IN ITEMS workflow-uses-with-ref-and-inputs workflow-env-keys cmake-
     tarn_test_case(extract ${case})
     set_tests_properties(extract/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()
+
+add_executable(stub_curl stub_curl.c)
+set_target_properties(stub_curl PROPERTIES OUTPUT_NAME curl RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/stub-curl)
+tarn_strict_warnings(stub_curl)
+add_test(NAME hosts/list-what-is-not-on-disk
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DSTUB=$<TARGET_FILE_DIR:stub_curl>
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/hosts -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_hosts.cmake)
+set_tests_properties(hosts/list-what-is-not-on-disk PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}" TIMEOUT 600)

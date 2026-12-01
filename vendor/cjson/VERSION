@@ -1,0 +1,5 @@
+release v1.7.19 (published 2025-09-09), commit c859b25da02955fef659d658b8f324b5cde87be3
+url https://github.com/DaveGamble/cJSON/tree/v1.7.19
+git blob cJSON.c 6e4fb0dd369cd905923da515be87ab06db6c1ee0, cJSON.h cab5feb427725f8e5c82287f7fe59481b609b9b5, LICENSE 78deb0406d713ab9730e3c2447be1abdbd70b9a2, as GitHub's contents API publishes them for the tag
+sha256 cJSON.c 298581a04a36c0165da4b0aade235c23088cb2faa58651d720ea2f3706ed0b0d, cJSON.h 25b0145150d500498e4d209cec69c18c42cf818bffcc54690be3b895a2a16dee, LICENSE a36dda207c36db5818729c54e7ad4e8b0c6fba847491ba64f372c1a2037b6d5c
+files cJSON.c cJSON.h LICENSE, unchanged from the tag; cJSON publishes no checksum, so the blob ids are the published identity

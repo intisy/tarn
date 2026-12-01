@@ -14,6 +14,9 @@ typedef struct {
     char *kind;
     int is_repo;
     int printed;
+    /** For a repo the hosts list and no checkout holds: its account and name there, else NULL. */
+    char *account;
+    char *host_name;
 } map_node;
 
 typedef struct {
@@ -30,6 +33,8 @@ static void push_node(map_nodes *nodes, const char *key, const char *parent, con
     node->kind = memory_copy_string(kind);
     node->is_repo = is_repo;
     node->printed = 0;
+    node->account = NULL;
+    node->host_name = NULL;
 }
 
 static map_node *find_node(map_nodes *nodes, const char *key) {
@@ -62,6 +67,35 @@ static void add_org_chain(read_context *context, map_nodes *nodes, const char *k
     sqlite3_finalize(query);
 }
 
+/**
+ * Each repo the hosts list that no checkout holds, placed under the org or sub-org most checkouts of its account
+ * belong to, when that org is in scope; a key a checkout already has is left to the checkout.
+ */
+static void collect_not_on_disk(read_context *context, map_nodes *nodes) {
+    sqlite3_stmt *query = read_prepare(
+        context, "SELECT h.account, h.name, (SELECT r.org FROM repo r WHERE lower(r.account) = lower(h.account) AND NOT "
+                 "r.vendored AND r.org IS NOT NULL GROUP BY r.org ORDER BY count(*) DESC, r.org LIMIT 1) AS owner FROM "
+                 "host_repo h WHERE NOT EXISTS (SELECT 1 FROM repo r WHERE r.host = h.host AND lower(r.account) = "
+                 "lower(h.account) AND lower(r.remote_name) = lower(h.name)) ORDER BY h.account, h.name");
+    while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        const char *owner = (const char *)sqlite3_column_text(query, 2);
+        char *key;
+        if (owner == NULL || find_node(nodes, owner) == NULL) {
+            continue;
+        }
+        key = sqlite3_mprintf("%s/%s", owner, (const char *)sqlite3_column_text(query, 1));
+        if (find_node(nodes, key) == NULL) {
+            map_node *node;
+            push_node(nodes, key, owner, "repo", 1);
+            node = &nodes->items[nodes->count - 1];
+            node->account = memory_copy_string((const char *)sqlite3_column_text(query, 0));
+            node->host_name = memory_copy_string((const char *)sqlite3_column_text(query, 1));
+        }
+        sqlite3_free(key);
+    }
+    sqlite3_finalize(query);
+}
+
 static void collect_nodes(read_context *context, map_nodes *nodes) {
     sqlite3_stmt *query = read_prepare(context, "SELECT r.key, r.parent FROM repo r JOIN scope_read s ON s.repo = "
                                                 "r.key ORDER BY r.key");
@@ -73,6 +107,7 @@ static void collect_nodes(read_context *context, map_nodes *nodes) {
         add_org_chain(context, nodes, parent);
     }
     sqlite3_finalize(query);
+    collect_not_on_disk(context, nodes);
 }
 
 static void free_nodes(map_nodes *nodes) {
@@ -81,6 +116,8 @@ static void free_nodes(map_nodes *nodes) {
         free(nodes->items[index].key);
         free(nodes->items[index].parent);
         free(nodes->items[index].kind);
+        free(nodes->items[index].account);
+        free(nodes->items[index].host_name);
     }
     free(nodes->items);
 }
@@ -141,6 +178,9 @@ static void add_repo_markers(read_context *context, answer_item *item, sqlite3_s
         answer_add_shown_number(item, "no_remote", 1, "no remote");
     }
     add_counted_marker(item, "open_tasks", open_task_count(context, key), "open task", "open tasks");
+    if (sqlite3_column_int(row, 8)) {
+        answer_add_shown_number(item, "archived", 1, "archived on the host");
+    }
 }
 
 /** A vendored repo shows only its remote, since nothing of it is read; any other its purpose and markers. */
@@ -160,8 +200,11 @@ static void add_repo_fields(read_context *context, answer_item *item, sqlite3_st
 static void add_repo_item(read_context *context, const map_node *node, int depth) {
     sqlite3_stmt *row = read_prepare(context,
                                      "SELECT r.purpose, r.follows_tarn, r.dirty, r.account_differs, r.remote_url, "
-                                     "b.ahead, r.vendored, r.empty FROM repo r JOIN scope_read s ON s.repo = r.key "
-                                     "LEFT JOIN branch_read b ON b.repo = r.key AND b.role = s.role WHERE r.key = ?");
+                                     "b.ahead, r.vendored, r.empty, EXISTS (SELECT 1 FROM host_repo h WHERE h.host = "
+                                     "r.host AND lower(h.account) = lower(r.account) AND lower(h.name) = "
+                                     "lower(r.remote_name) AND h.archived) FROM repo r JOIN scope_read s ON s.repo = "
+                                     "r.key LEFT JOIN branch_read b ON b.repo = r.key AND b.role = s.role WHERE r.key = "
+                                     "?");
     answer_item *item = answer_add_item(&context->answer, "repo", depth);
     answer_add_text(item, "key", node->key, ANSWER_SHOW_VALUE);
     sqlite3_bind_text(row, 1, node->key, -1, SQLITE_STATIC);
@@ -171,9 +214,40 @@ static void add_repo_item(read_context *context, const map_node *node, int depth
     sqlite3_finalize(row);
 }
 
+/** A repo only the hosts know: its purpose when the hosts gave one, and where it is not. */
+static void add_listed_item(read_context *context, const map_node *node, int depth) {
+    sqlite3_stmt *row = read_prepare(context, "SELECT purpose, archived, private, follows_tarn FROM host_repo WHERE "
+                                              "account = ? AND name = ?");
+    answer_item *item = answer_add_item(&context->answer, "repo", depth);
+    answer_add_text(item, "key", node->key, ANSWER_SHOW_VALUE);
+    sqlite3_bind_text(row, 1, node->account, -1, SQLITE_STATIC);
+    sqlite3_bind_text(row, 2, node->host_name, -1, SQLITE_STATIC);
+    if (row != NULL && sqlite3_step(row) == SQLITE_ROW) {
+        const char *follows = (const char *)sqlite3_column_text(row, 3);
+        read_add_purpose(item, "purpose", (const char *)sqlite3_column_text(row, 0));
+        if (follows != NULL) {
+            char text[64];
+            snprintf(text, sizeof text, "follows tarn %s", follows);
+            answer_add_shown(item, "follows_tarn", follows, text);
+        }
+        answer_add_shown_number(item, "not_on_disk", 1, "not on disk");
+        if (sqlite3_column_int(row, 1)) {
+            answer_add_shown_number(item, "archived", 1, "archived on the host");
+        }
+        if (sqlite3_column_int(row, 2)) {
+            answer_add_shown_number(item, "private", 1, "private");
+        }
+    }
+    sqlite3_finalize(row);
+}
+
 static void add_subtree(read_context *context, map_nodes *nodes, map_node *node, int depth) {
     size_t index;
     node->printed = 1;
+    if (node->is_repo && node->account != NULL) {
+        add_listed_item(context, node, depth);
+        return;
+    }
     if (node->is_repo) {
         add_repo_item(context, node, depth);
         return;

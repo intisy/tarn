@@ -13,6 +13,7 @@ static const command commands[] = {
     {"ask", command_ask_run, "read words as a shape when one fits, and rank the sections that answer them"},
     {"query", command_query_run, "the facts and relations a pattern matches"},
     {"gaps", command_gaps_run, "the questions ask could not answer"},
+    {"hosts", command_hosts_run, "list the repos of every account the remotes name, from the hosts, online"},
 };
 
 static const size_t command_count = sizeof commands / sizeof commands[0];
