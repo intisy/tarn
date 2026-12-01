@@ -17,9 +17,10 @@ typedef struct {
 /**
  * Only languages whose comments and strings one of the lexer's syntaxes reads by the language's own rules, so no text
  * is ever posted as a name.
- * @implNote Left out on purpose: Python and PowerShell, whose strings and comments shell rules misread; Rust (raw
- * strings, lifetimes), Go (raw strings in backticks), C# (verbatim strings) and Zig (line strings), whose multi-line
- * strings C rules end at the first line end; and `.m`, which MATLAB shares with Objective-C.
+ * @implNote Left out on purpose, and named by every answer about references as TARN_REFERENCES_NOT_EXTRACTED: Python
+ * and PowerShell, whose strings and comments shell rules misread; Rust (raw strings, lifetimes), Go (raw strings in
+ * backticks), C# (verbatim strings) and Zig (line strings), whose multi-line strings C rules end at the first line end;
+ * and `.m`, which MATLAB shares with Objective-C.
  */
 static const code_extension extensions[] = {
     {".c", LEXER_C},

@@ -1,6 +1,6 @@
 scope: all orgs, 5 repos, branch development else default, 5 at local refs
 read as  uses  words uses run function
-shape  uses  2 files name run or a name holding it as a part
+shape  uses  2 files name run or a name holding it as a part; not extracted: Python, PowerShell, Rust, Go, C#, Zig, .m
   file  acme/engine/src/engine.c:1  engine_run
   file  acme/shared/lib/lib.c:2  engine_run
 section  1  acme/engine/docs/README.md:1  engine  current

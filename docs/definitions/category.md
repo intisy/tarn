@@ -1,6 +1,7 @@
 # Category
 
-A category folder of a descent tree, the prose files in it, and the size budget every descent file obeys.
+A category folder of a descent tree, the prose files in it, and the rules every descent file obeys: the size budget,
+and the rules read from git and the index.
 
 - **For:** one area of a project, with no overlap with another category, so a reader never has to guess which folder
   holds an answer.
@@ -28,13 +29,16 @@ A category folder of a descent tree, the prose files in it, and the size budget 
 
 ## The repos snapshot
 
-Rules 4 and 5 depend on facts outside the tree: which repos are private and which follow the standard. The checker
-never calls the network to learn them. The docs workflow makes a snapshot of them with the provider's API and hands it
-over as `tarn-check --snapshot <file> --repository <owner>/<name>`, where the second names the repo being checked.
+Rules 4 and 5, and the `org-repos` block of `generated.md`, depend on facts outside the tree: which repos are
+private, which follow the standard, and what each is for. The checker never calls the network to learn them.
+`tarn hosts --account <owner> --snapshot <file>` writes a snapshot of them from the provider's API, and the docs
+workflow hands it over as `tarn check --snapshot <file> --repository <owner>/<name>`, where the second names the repo
+being checked.
 
-1. The snapshot is a text file of one line per repo, `<owner>/<name> <public|private> <follows|not|archived>`, and
-   nothing else: no JSON, no comments, no blank lines, words separated by exactly one space (no tab, no trailing
-   space). A byte order mark and CRLF line endings are tolerated. `<owner>` and `<name>` hold letters, digits, `.`, `_`
+1. The snapshot is a text file of one line per repo, `<owner>/<name> <public|private> <follows|not|archived>`, then
+   ` - <purpose>` when the repo's purpose sentence is known (see `folder-readme.md` rule 10), and nothing else: no
+   JSON, no comments, no blank lines, words separated by exactly one space (no tab, no trailing space, and a purpose
+   neither empty nor padded). A byte order mark and CRLF line endings are tolerated. `<owner>` and `<name>` hold letters, digits, `.`, `_`
    and `-`. `follows` means the repo has a version file of either kind (see `version.md`). `archived` means the repo is
    archived on the provider, whatever else is true of it: it exists, with the visibility stated, for every rule below,
    and it counts as not following, since an archived repo is never migrated.
@@ -58,10 +62,9 @@ over as `tarn-check --snapshot <file> --repository <owner>/<name>`, where the se
    anything the snapshot does not list (an outside site) passes, and so do the lines of an `org-repos` block (see
    `generated.md`), whose job is to list the repos that do not follow yet. Links inside fenced or inline code are not
    links and are skipped.
-   A known limit of version 1: the snapshot lists the repos of the checked repo's owner only, so a link into a repo
+   A known limit: the snapshot lists the repos of the checked repo's owner only, so a link into a repo
    of another owner passes whether or not that repo follows, since the checker never calls the network to find out.
-6. The rules read every file the descent walk reads: each README and prose file of the tree, and a repo's
-   `CONTENT.md`.
+6. The rules read every file the descent walk reads: each README and prose file of the tree.
 7. Without a snapshot both rules are skipped, an `org-repos` block is left as it is, and the report says so in one
    line, `warned .:0 snapshot-absent`.
 
@@ -71,3 +74,27 @@ A descent-tree file over 400 lines is a warning. A file that grows past it shoul
 `README.md`, since a doc that grows too large usually means the thing it explains is badly structured. A justified
 exception is recorded by a first line of the file that reads `<!-- size: <reason> -->`, which silences the warning for
 that file. The budget does not apply to records (see `records.md`).
+
+## Rules read from git and the index
+
+These read more than one file at a time: the repo's history, through git, and every section of the tree. `tarn check`
+builds its own index of the repo it checks, alone, in a new folder under the system's temporary folder, and deletes it
+afterwards; it never opens the index of the cache place, so a check never depends on a developer's machine.
+
+1. `name-gone`: a name a descent doc carries in inline code, a path (`src/a.c`, `docs/`, `merge.yml`) or an
+   identifier (`tarn_store_open`, `tarn_store_open()`), that the repo held at the commit `git blame` gives for the line
+   and no longer holds at the commit being checked. A path is held when the commit's tree has it as a file or folder,
+   or as the end of one after a `/`; an identifier when the identifier index posts it from a code file at that commit,
+   so a word in a comment or a string is no identifier. A path, or an identifier a C header declared, is the repo's
+   own, and a name gone from it is refused; an identifier the repo only referenced is another repo's, so its going is
+   warned. A name the repo never held is an ordinary word in backticks and passes, and so does a line not committed
+   yet, a line inside a generated block (whose names another repo owns) and fenced code. A link needs no such rule:
+   a link to a gone file is already refused as `dead-link`. The rule asks git, so a tree that is not a checkout is not
+   checked, `--quick` skips it, and a shallow clone, whose one commit dates every line alike, is skipped with one
+   warning, `warned .:0 name-gone-skipped`.
+2. `section-duplicated` (warning): two sections of the tree's README and prose files, outside fenced code and
+   generated blocks, whose text overlaps: counted as runs of five words, the later section, by path and line, is
+   warned once when it shares 40% of the shorter section's runs with an earlier one, naming it. A section of fewer
+   than 20 runs, about 24 words, is too short to count. Both numbers were measured on weivel's trees on 2026-12-01:
+   at 40% every pair warned there was one description written twice, and template sentences of one-line READMEs shared
+   their runs below 20.

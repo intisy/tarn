@@ -9,6 +9,7 @@
 #include "rules.h"
 #include "source_children.h"
 #include "text.h"
+#include "walk.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -54,8 +55,6 @@ static const char caller_template[] =
     "      default-branch: ${{ github.ref_name }}\n"
     "    secrets:\n"
     "      envPAT: ${{ secrets.TARN_TOKEN }}\n";
-
-static const char source_folder_text[] = "the source mirror: one doc per source folder that holds code";
 
 typedef struct {
     char *data;
@@ -158,7 +157,7 @@ static char *format_text(const char *format, ...) {
 }
 
 static char *version_text(void) {
-    return format_text("tarn %d\n", CHECK_NEWEST_VERSION);
+    return format_text("tarn %d\n", CHECK_VERSION);
 }
 
 static char *child_line(const char *name, const char *text) {
@@ -259,10 +258,6 @@ static const char *placeholder_for(const char *name) {
     return TEXT_PLACEHOLDER;
 }
 
-static const char *docs_child_text(const char *name) {
-    return strcmp(name, "source/") == 0 ? source_folder_text : TEXT_PLACEHOLDER;
-}
-
 /** A README of a placeholder paragraph, then the hand-written child lines, then the block of kind what, if any. */
 static char *readme_skeleton(const string_list *child_lines, const char *what, const string_list *block_lines) {
     text_builder builder;
@@ -293,11 +288,8 @@ static void plan_docs_readme(const check_context *context, adoption_plan *plan) 
     string_list_init(&names);
     string_list_init(&lines);
     collect_child_names(context, "docs", NULL, &names);
-    if (context->code_folders.count > 0 && !string_list_contains(&names, "source/")) {
-        string_list_push(&names, "source/");
-    }
     string_list_sort(&names);
-    child_lines_for(&names, docs_child_text, &lines);
+    child_lines_for(&names, placeholder_for, &lines);
     plan_add(context, plan, "docs/README.md", readme_skeleton(&lines, NULL, NULL));
     string_list_free(&lines);
     string_list_free(&names);
@@ -360,13 +352,37 @@ static void plan_source_readme(const check_context *context, adoption_plan *plan
     free(folder);
 }
 
-static void plan_repo(const check_context *context, const char *standard_ref, adoption_plan *plan) {
+/**
+ * Plans a README for every folder of the source mirror that already exists, depth first: version 2 writes a source doc
+ * only where a folder has a why, so adoption starts no mirror of its own.
+ */
+static void plan_existing_source_readmes(const check_context *context, adoption_plan *plan, const char *folder) {
+    const char *mirrored = walk_mirrored_folder(context, folder);
+    char *on_disk = path_on_disk(context->repo_root, folder);
+    directory_listing listing;
     size_t index;
+    if (mirrored != NULL && string_list_contains(&context->code_folders, mirrored)) {
+        plan_source_readme(context, plan, mirrored);
+    }
+    if (directory_list(on_disk, &listing) == 0) {
+        for (index = 0; index < listing.count; index++) {
+            if (listing.entries[index].is_directory) {
+                char *child = path_join(folder, listing.entries[index].name);
+                plan_existing_source_readmes(context, plan, child);
+                free(child);
+            }
+        }
+        directory_listing_free(&listing);
+    }
+    free(on_disk);
+}
+
+static void plan_repo(const check_context *context, const char *standard_ref, adoption_plan *plan) {
     plan_add(context, plan, "docs/VERSION", version_text());
     plan_docs_readme(context, plan);
     plan_descent_subfolders(context, plan, "docs");
-    for (index = 0; index < context->code_folders.count; index++) {
-        plan_source_readme(context, plan, context->code_folders.items[index]);
+    if (path_lookup_exact(context->repo_root, "docs/source") == PATH_DIRECTORY) {
+        plan_existing_source_readmes(context, plan, "docs/source");
     }
     plan_add(context, plan, ADOPT_CALLER_PATH, adopt_caller_text(standard_ref));
 }

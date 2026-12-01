@@ -7,10 +7,9 @@ The `README.md` that every folder of a descent tree carries.
 - **Reader:** a person or an agent descending the tree.
 - **Kind:** current, hand-written, on every branch.
 - **May appear:** in every folder of a descent tree (a repo's `docs/` and every folder under it; an org docs tree's root
-  and every folder under it). Never in a records folder. A repo's top-level `README.md` is a different file, generated
-  from `CONTENT.md` (see `content.md`) and not governed here. In an org docs tree (root `VERSION`) the root `README.md`
-  is this kind, hand-written: the org's top level, with its repo list as an `org-repos` generated block (see
-  `generated.md`). An org docs repo has no README generator and no `CONTENT.md`.
+  and every folder under it). Never in a records folder. A repo's top-level `README.md` is a different file, outside
+  the repo tree, which tarn neither reads nor governs. In an org docs tree (root `VERSION`) the root `README.md` is this
+  kind, hand-written: the org's top level, with its repo list as an `org-repos` generated block (see `generated.md`).
 
 ## Rules
 
@@ -40,8 +39,13 @@ The `README.md` that every folder of a descent tree carries.
 8. The one exception to the child-line form is a `source/` README (see `source.md`): it also lists the code files of
    the mirrored source folder, each as `- [<name>](<path>) - <one line>`, where `<path>` is the relative path from the
    README to the file and `<name>` is the file's base name exactly.
-9. The literal text `to write` stands where a person has still to write, as in a skeleton `tarn-check adopt` writes
+9. The literal text `to write` stands where a person has still to write, as in a skeleton `tarn adopt` writes
    (see `version.md`). A line of the opening paragraph that reads exactly `to write`, and a child line whose one line
    is exactly `to write`, are warned as `prose-to-write`, never refused. A line inside a generated block is warned by
-   the rules of `generated.md` instead, so no line is warned twice. `--quick` skips only the git staleness
-   calls of `source.md`, so these warnings and the block warnings of `generated.md` are given under it as without it.
+   the rules of `generated.md` instead, so no line is warned twice. `--quick` skips only what asks git, the
+   staleness calls of `source.md` and `name-gone` of `category.md`, so these warnings and the block warnings of
+   `generated.md` are given under it as without it.
+10. The top README of a tree, `docs/README.md` of a repo tree and the root `README.md` of an org tree, opens with the
+    tree's purpose sentence: its first sentence says what the repo or org is for. It is the one owned copy of that
+    purpose, which `org-repos` blocks (see `generated.md`) and `tarn map` show, so it is written nowhere else in the
+    tree. A top README whose opening paragraph has no sentence, or reads `to write`, is warned as `purpose-missing`.

@@ -41,18 +41,8 @@ typedef struct {
 #define ORG_MISPLACED(path)                                                                                          \
     "refused " path ":3 generated-kind-misplaced org-repos belongs in the root README of an org docs tree\n"
 
-/** A case listed here is judged against the newest version given beside it instead of the built-in one. */
-typedef struct {
-    const char *name;
-    int newest_version;
-} newest_case;
-
 #define ORG_MISSES(repo)                                                                                             \
     "warned README.md:3 org-misses-repo does not list " repo ", which the snapshot gives for the org\n"
-
-static const newest_case newest_cases[] = {
-    {"older-version", 2},
-};
 
 static const snapshot_case snapshot_cases[] = {
     {"boundary-public-names-private", "intisy.snapshot", "intisy/public"},
@@ -103,8 +93,9 @@ static const fixture_case fixture_cases[] = {
      "refused docs/TASKS.md:0 kind-not-allowed TASKS.md is a record, and a repo docs tree holds no records\n"
      "refused docs/data.json:0 kind-not-allowed a descent tree holds only README.md, prose .md files and folders\n"
      SNAPSHOT_ABSENT},
-    {"source-folder-undocumented", 1,
-     "refused docs/source/lib:0 source-folder-undocumented lib holds code and has no doc folder\n" SNAPSHOT_ABSENT},
+    {"source-folder-without-doc", 0, SNAPSHOT_ABSENT},
+    {"content-not-read", 0, SNAPSHOT_ABSENT},
+    {"source-children-documented-folders", 0, SNAPSHOT_ABSENT},
     {"source-doc-for-gone-folder", 1,
      "refused docs/source/old:0 source-doc-for-gone-folder old does not exist\n" SNAPSHOT_ABSENT},
     {"source-readme-children", 1,
@@ -142,7 +133,7 @@ static const fixture_case fixture_cases[] = {
      "warned docs/source/src/README.md:5 prose-to-write the text to write is a placeholder for a person to replace\n"
      SNAPSHOT_ABSENT},
     {"generated-kind-unknown", 1,
-     "refused docs/README.md:3 generated-kind-unknown tarn-index is not a generated kind of version 1\n"
+     "refused docs/README.md:3 generated-kind-unknown tarn-index is not a generated kind of version 2\n"
      SNAPSHOT_ABSENT},
     {"generated-unterminated", 1,
      "refused docs/README.md:3 generated-unterminated the block has no end marker\n" SNAPSHOT_ABSENT},
@@ -160,7 +151,10 @@ static const fixture_case fixture_cases[] = {
      "which started at line 4\n" SNAPSHOT_ABSENT},
     {"generated-fenced", 0, SNAPSHOT_ABSENT},
     {"version-unknown", 1,
-     "refused docs/VERSION:1 version-unknown declares tarn 2, and this checker knows version 1 only\n"},
+     "refused docs/VERSION:1 version-unknown declares tarn 3, and this checker knows version 2 only\n"},
+    {"version-old", 1,
+     "refused docs/VERSION:1 version-old declares tarn 1, which this checker no longer reads; tarn upgrade --write "
+     "moves the tree to tarn 2\n"},
     {"boundary-public-names-private", 1,
      NAMES_SECRET("3") NAMES_SECRET("4") NAMES_SECRET("5") NAMES_SECRET("7") NAMES_SECRET("8")
          NAMES_SECRET("9") NAMES_SECRET("10") NAMES_SECRET("11") NAMES_SECRET("12") NAMES_SECRET("15")
@@ -180,9 +174,6 @@ static const fixture_case fixture_cases[] = {
     {"org-repos-reordered", 0,
      "warned README.md:3 generated-block-stale the block differs from the text tarn generates, and --write "
      "rewrites it\n"},
-    {"older-version", 0,
-     "warned docs/VERSION:1 older-version declares tarn 1, and the newest is tarn 2, so the tree is pinned until it "
-     "moves\n" SNAPSHOT_ABSENT},
     {"source-doc-stale", 0,
      "warned docs/source:0 source-doc-stale the repo root has commits 30 days newer than its doc, 2023-11-14 "
      "against 2023-10-15\n"
@@ -229,16 +220,6 @@ static const snapshot_case *find_snapshot_case(const char *name) {
     return NULL;
 }
 
-static int newest_version_for(const char *name) {
-    size_t index;
-    for (index = 0; index < sizeof newest_cases / sizeof newest_cases[0]; index++) {
-        if (strcmp(newest_cases[index].name, name) == 0) {
-            return newest_cases[index].newest_version;
-        }
-    }
-    return 0;
-}
-
 static int check_case(const char *root, const check_options *options, const fixture_case *expected) {
     report out;
     char *actual;
@@ -264,14 +245,14 @@ static int check_case(const char *root, const check_options *options, const fixt
 
 static int run_case(const char *trees, const char *snapshots, const fixture_case *expected) {
     const snapshot_case *with_snapshot = find_snapshot_case(expected->name);
-    check_options options = {NULL, NULL, 0, 0, 0, NULL};
+    check_options options;
     repos_snapshot snapshot = {NULL, 0};
     char *root = test_path_join(trees, expected->name);
     int failed;
     if (root == NULL) {
         return 1;
     }
-    options.newest_version = newest_version_for(expected->name);
+    memset(&options, 0, sizeof options);
     if (with_snapshot != NULL) {
         if (!test_snapshot_load(snapshots, with_snapshot->snapshot, &snapshot)) {
             free(root);

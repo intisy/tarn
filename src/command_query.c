@@ -2,6 +2,7 @@
 #include "memory.h"
 #include "pattern.h"
 #include "reading.h"
+#include "references.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -76,6 +77,10 @@ static int run_pattern(read_context *context, const tarn_pattern *pattern) {
     }
     for (index = 0; index < parameters.count; index++) {
         sqlite3_bind_text(query, (int)index + 1, parameters.items[index], -1, SQLITE_STATIC);
+    }
+    if (strcmp(pattern->kind, "references") == 0) {
+        answer_item *note = answer_add_item(&context->answer, "note", 0);
+        answer_add_text(note, "not_extracted", "not extracted: " TARN_REFERENCES_NOT_EXTRACTED, ANSWER_SHOW_VALUE);
     }
     while (sqlite3_step(query) == SQLITE_ROW) {
         add_match(context, pattern, columns, query);

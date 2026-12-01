@@ -12,8 +12,6 @@ typedef struct {
     /** Asks git nothing: skips the staleness calls and name-gone, the only slow parts, and nothing else. */
     int quick;
     int write;
-    /** The newest version a declared one is judged against; 0 means the newest this checker knows. */
-    int newest_version;
     /**
      * The folder the check's own index is made in, and deleted from afterwards; never the cache place. NULL skips
      * name-gone, which needs that index.
@@ -21,7 +19,8 @@ typedef struct {
     const char *temporary_folder;
 } check_options;
 
-#define CHECK_NEWEST_VERSION 1
+/** The one version this checker reads; a tree declaring an older one is refused and moved by `tarn upgrade`. */
+#define CHECK_VERSION 2
 
 enum { CHECK_DONE = 0, CHECK_NOT_A_FOLDER = -1, CHECK_REPOSITORY_UNKNOWN = -2 };
 
@@ -33,12 +32,11 @@ enum { CHECK_DONE = 0, CHECK_NOT_A_FOLDER = -1, CHECK_REPOSITORY_UNKNOWN = -2 };
 int check_tree(const char *repo_root, const check_options *options, report *out);
 
 /**
- * Decides the tree kind, judging the declared version against newest_version (0 for the newest this checker knows),
- * and loads what the rules need into context. Returns -1 when repo_root is not a folder, 0 when
- * it is not a tarn docs tree (the refusal is in out), and 1 when context is ready. Close it after any non-negative
- * result.
+ * Decides the tree kind, refusing a declared version other than CHECK_VERSION, and loads what the rules need into
+ * context. Returns -1 when repo_root is not a folder, 0 when it is not a tarn docs tree of this version (the refusal is
+ * in out), and 1 when context is ready. Close it after any non-negative result.
  */
-int check_context_open(const char *repo_root, int newest_version, report *out, check_context *context);
+int check_context_open(const char *repo_root, report *out, check_context *context);
 /**
  * Opens a context for a tree of the given kind whatever version file it has or lacks, which is what adoption needs
  * before it writes one. Returns -1 when repo_root is not a folder and 1 otherwise; close it after 1.
@@ -52,5 +50,9 @@ void check_context_close(check_context *context);
 int check_version_decides(const char *repo_root, tree_kind kind);
 /** Whether relative names a file that is not a tarn version file, such as a project's own `VERSION` reading 1.2.3. */
 int check_version_is_foreign(const char *repo_root, const char *relative);
+
+typedef enum { CHECK_VERSION_ABSENT, CHECK_VERSION_MALFORMED, CHECK_VERSION_READ } check_version_state;
+/** Reads the version file at relative: its state, and in *number the version it declares when it is read. */
+check_version_state check_read_version(const char *repo_root, const char *relative, long *number);
 
 #endif

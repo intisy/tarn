@@ -83,11 +83,15 @@ static void add_wanted(wanted_children *wanted, char *name, char *target) {
     wanted->count++;
 }
 
+/** A source subfolder is listed where it has a doc folder, which version 2 keeps only where the folder has a why. */
 static void add_folder_child(const check_context *context, const char *relative, const directory_entry *entry,
                              wanted_children *wanted) {
-    if (string_list_contains(&context->code_folders, relative)) {
+    char *doc_folder = path_join("docs/source", relative);
+    if (string_list_contains(&context->code_folders, relative) &&
+        path_lookup_exact(context->repo_root, doc_folder) == PATH_DIRECTORY) {
         add_wanted(wanted, join_text(entry->name, "/"), join_text(entry->name, "/"));
     }
+    free(doc_folder);
 }
 
 static void add_file_child(const char *relative, const directory_entry *entry, const char *prefix,
