@@ -62,9 +62,10 @@ argument `adopt` always means this command, so a repo root of that name is check
    it keeps carries a refusal that an outside change caused (a repo turned private, a target that stopped
    following), which no push to this repo would show. The caller grants `contents: read` at the top and
    `issues: write` on the warn job alone, the one job that keeps that issue.
-   Both jobs pass the repo's `TARN_TOKEN` secret as `envPAT`, the token `check-docs.yml` lists the owner's private
-   repos with; without it the job token sees public repos only, so a private repo would be missing from its own
-   snapshot. It never passes `secrets: inherit`, which would hand every secret to the called workflow.
+   Both jobs pass the `tarn-reader` GitHub App, its client id from the `TARN_APP_CLIENT_ID` variable and its key
+   from the `TARN_APP_KEY` secret, from which `check-docs.yml` mints a short-lived read-only token to list the
+   owner's private repos with; without them the job token sees public repos only, so a private repo would be
+   missing from its own snapshot. It never passes `secrets: inherit`, which would hand every secret to the called workflow.
 4. It prints one line per planned file, in the order above: `create <path>` for a file it writes, `keep <path>` for
    one that exists already under any case, which it never opens for writing. `adopt org` then prints
    `does-not-follow <owner>/<name>` for each repo its `org-repos` block marks as not following, sorted by name.

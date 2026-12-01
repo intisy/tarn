@@ -19,9 +19,14 @@ on:
         required: false
         type: string
         default: ''
+      app-client-id:
+        description: 'The client id of the tarn-reader GitHub App; with app-key it lists the owner''s private repos'
+        required: false
+        type: string
+        default: ''
     secrets:
-      envPAT:
-        description: 'Token able to list the owner''s private repos; falls back to the job token, which sees public ones only'
+      app-key:
+        description: 'The tarn-reader App''s private key; without it the job token sees public repos only'
         required: false
 
 jobs:
@@ -76,18 +81,31 @@ jobs:
           echo "TARN=$RUNNER_TEMP/tarn-build/tarn" >> "$GITHUB_ENV"
 
       - name: Warn that private repos are unseen
+        id: app
         shell: bash
         env:
-          HAS_TOKEN: ${{ secrets.envPAT != '' }}
+          HAS_APP: ${{ secrets.app-key != '' && inputs.app-client-id != '' }}
         run: |
-          if [ "$HAS_TOKEN" != true ]; then
-            echo "::warning::No envPAT was given, so the snapshot holds public repos only and no private repo can be checked for."
+          echo "given=$HAS_APP" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_APP" != true ]; then
+            echo "::warning::No tarn-reader App was given, so the snapshot holds public repos only and no private repo can be checked for."
           fi
+
+      - name: Mint the App's read-only token
+        id: token
+        if: ${{ steps.app.outputs.given == 'true' }}
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-key }}
+          owner: ${{ github.repository_owner }}
+          permission-contents: read
+          permission-metadata: read
 
       - name: Write the repos snapshot
         shell: bash
         env:
-          TARN_TOKEN: ${{ secrets.envPAT || github.token }}
+          TARN_TOKEN: ${{ steps.token.outputs.token || github.token }}
           OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail

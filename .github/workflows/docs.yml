@@ -17,8 +17,9 @@ jobs:
     with:
       standard-ref: ${{ github.sha }}
       mode: check
+      app-client-id: ${{ vars.TARN_APP_CLIENT_ID }}
     secrets:
-      envPAT: ${{ secrets.TARN_TOKEN }}
+      app-key: ${{ secrets.TARN_APP_KEY }}
 
   warn:
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
@@ -30,5 +31,6 @@ jobs:
       standard-ref: ${{ github.sha }}
       mode: warn
       default-branch: ${{ github.ref_name }}
+      app-client-id: ${{ vars.TARN_APP_CLIENT_ID }}
     secrets:
-      envPAT: ${{ secrets.TARN_TOKEN }}
+      app-key: ${{ secrets.TARN_APP_KEY }}
