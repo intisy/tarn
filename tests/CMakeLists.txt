@@ -108,7 +108,8 @@ tarn_strict_warnings(rules_test)
 foreach(case IN ITEMS name-gone-refused-in-its-repo name-gone-only-referenced-refused
         name-gone-defined-in-a-c-file-refused unmakeable-index-skips-with-a-reason dead-process-folders-swept
         index-folder-is-private
-        ordinary-words-in-backticks-not-flagged name-gone-path-refused line-written-after-the-name-went-not-flagged
+        ordinary-words-in-backticks-not-flagged name-gone-path-refused
+        name-still-in-an-unextracted-file-not-flagged line-written-after-the-name-went-not-flagged
         uncommitted-line-not-flagged shallow-clone-skips-name-gone quick-starts-no-process)
     tarn_test_case(rules ${case})
     set_tests_properties(rules/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
