@@ -1,6 +1,6 @@
 name: Check docs
 
-# The checker never calls the network, so this workflow hands it the owner's repos as a snapshot file.
+# The checker never calls the network, so `tarn hosts` lists the owner's repos into a snapshot file it reads.
 # A caller grants contents: read, and issues: write for warn mode.
 on:
   workflow_call:
@@ -52,12 +52,12 @@ jobs:
             echo "ref=" >> "$GITHUB_OUTPUT"
           fi
 
-      # Full history, because a shallow clone makes every source doc look as new as its code.
+      # Full history: a shallow clone makes every source doc look as new as its code, and name-gone blames each line.
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ steps.branch.outputs.ref }}
-          fetch-depth: ${{ inputs.mode == 'warn' && '0' || '1' }}
+          fetch-depth: 0
           path: repository
 
       - name: Checkout the standard
@@ -87,52 +87,16 @@ jobs:
       - name: Write the repos snapshot
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.envPAT || github.token }}
+          TARN_TOKEN: ${{ secrets.envPAT || github.token }}
           OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
+          export TARN_CACHE="$RUNNER_TEMP/tarn-cache" TARN_STATE="$RUNNER_TEMP/tarn-state"
+          mkdir -p "$TARN_CACHE" "$TARN_STATE"
           snapshot="$RUNNER_TEMP/repos.snapshot"
-          # A 404 means the file is absent; any other failure must stop the run rather than read as "not".
-          version_of() {
-            local answer status
-            if answer=$(gh api -H 'Accept: application/vnd.github.raw' "repos/$1/contents/$2" 2>"$RUNNER_TEMP/api.err"); then
-              printf '%s\n' "$answer" | head -n 1 | tr -d '\r'
-              return 0
-            fi
-            status=$(grep -o 'HTTP [0-9]*' "$RUNNER_TEMP/api.err" | head -n 1 || true)
-            [ "$status" = "HTTP 404" ] && return 0
-            cat "$RUNNER_TEMP/api.err" >&2
-            return 1
-          }
-          follows_tarn() {
-            local path line
-            for path in docs/VERSION VERSION; do
-              line=$(version_of "$1" "$path") || return 1
-              if printf '%s' "$line" | grep -Eq '^tarn [0-9]+$'; then
-                echo follows
-                return 0
-              fi
-            done
-            echo not
-          }
-          if [ "$(gh api "users/$OWNER" --jq .type)" = Organization ]; then
-            listing="orgs/$OWNER/repos?type=all&per_page=100"
-          else
-            listing="users/$OWNER/repos?type=owner&per_page=100"
-          fi
-          gh api --paginate "$listing" --jq '.[] | .full_name + " " + (if .visibility == "public" then "public" else "private" end) + " " + (if .archived then "archived" else "live" end)' \
-            > "$RUNNER_TEMP/repos.txt"
-          : > "$snapshot"
-          while read -r name visibility state; do
-            if [ "$state" = archived ]; then
-              follows=archived
-            else
-              follows=$(follows_tarn "$name")
-            fi
-            echo "$name $visibility $follows" >> "$snapshot"
-          done < "$RUNNER_TEMP/repos.txt"
+          "$TARN" hosts --account "$OWNER" --snapshot "$snapshot"
           echo "TARN_SNAPSHOT=$snapshot" >> "$GITHUB_ENV"
-          echo "The snapshot lists $(wc -l < "$snapshot") repos."
+          cat "$snapshot"
 
       - name: Check
         if: ${{ inputs.mode == 'check' }}
