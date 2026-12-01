@@ -37,10 +37,14 @@ static void push_node(map_nodes *nodes, const char *key, const char *parent, con
     node->host_name = NULL;
 }
 
-static map_node *find_node(map_nodes *nodes, const char *key) {
+/**
+ * The node of a key among the repos or among the orgs, sub-orgs and groups: a superproject's own checkout shares its
+ * key with the org it makes, as `scad` does, so a key alone names two nodes.
+ */
+static map_node *find_node(map_nodes *nodes, const char *key, int is_repo) {
     size_t index;
     for (index = 0; key != NULL && index < nodes->count; index++) {
-        if (strcmp(nodes->items[index].key, key) == 0) {
+        if (nodes->items[index].is_repo == is_repo && strcmp(nodes->items[index].key, key) == 0) {
             return &nodes->items[index];
         }
     }
@@ -51,7 +55,7 @@ static map_node *find_node(map_nodes *nodes, const char *key) {
 static void add_org_chain(read_context *context, map_nodes *nodes, const char *key) {
     sqlite3_stmt *query = read_prepare(context, "SELECT kind, parent FROM org WHERE key = ?");
     char *current = key != NULL ? memory_copy_string(key) : NULL;
-    while (current != NULL && find_node(nodes, current) == NULL) {
+    while (current != NULL && find_node(nodes, current, 0) == NULL) {
         char *parent = NULL;
         sqlite3_reset(query);
         sqlite3_bind_text(query, 1, current, -1, SQLITE_STATIC);
@@ -80,11 +84,11 @@ static void collect_not_on_disk(read_context *context, map_nodes *nodes) {
     while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
         const char *owner = (const char *)sqlite3_column_text(query, 2);
         char *key;
-        if (owner == NULL || find_node(nodes, owner) == NULL) {
+        if (owner == NULL || find_node(nodes, owner, 0) == NULL) {
             continue;
         }
         key = sqlite3_mprintf("%s/%s", owner, (const char *)sqlite3_column_text(query, 1));
-        if (find_node(nodes, key) == NULL) {
+        if (find_node(nodes, key, 1) == NULL) {
             map_node *node;
             push_node(nodes, key, owner, "repo", 1);
             node = &nodes->items[nodes->count - 1];
@@ -258,14 +262,18 @@ static void add_subtree(read_context *context, map_nodes *nodes, map_node *node,
     add_org_item(context, node, depth);
     for (index = 0; index < nodes->count; index++) {
         map_node *child = &nodes->items[index];
-        if (!child->printed && child->parent != NULL && strcmp(child->parent, node->key) == 0) {
+        if (!child->printed && child != node && child->parent != NULL && strcmp(child->parent, node->key) == 0) {
             add_subtree(context, nodes, child, depth + 1);
         }
     }
 }
 
+/** By key, an org before the superproject checkout that shares its key. */
 static int compare_nodes(const void *left, const void *right) {
-    return strcmp(((const map_node *)left)->key, ((const map_node *)right)->key);
+    const map_node *first = left;
+    const map_node *second = right;
+    int order = strcmp(first->key, second->key);
+    return order != 0 ? order : first->is_repo - second->is_repo;
 }
 
 int command_map_run(int argument_count, char **arguments) {
@@ -294,7 +302,7 @@ int command_map_run(int argument_count, char **arguments) {
     collect_nodes(&context, &nodes);
     qsort(nodes.items, nodes.count, sizeof *nodes.items, compare_nodes);
     for (index = 0; index < nodes.count; index++) {
-        if (!nodes.items[index].printed && find_node(&nodes, nodes.items[index].parent) == NULL) {
+        if (!nodes.items[index].printed && find_node(&nodes, nodes.items[index].parent, 0) == NULL) {
             add_subtree(&context, &nodes, &nodes.items[index], 0);
         }
     }

@@ -11,8 +11,10 @@ The `records/` folder, and the records half of an org docs tree as a whole.
 
 1. The records half allows only the named files: `TASKS.md`, `DECISIONS.md`, `HANDOFF.md`, `FAQ.md`, `RULES.md`,
    `CLAUDE.md` (holding one `@` import of `RULES.md`), `plans/`, `specs/` and `records/`. This is the one place the
-   list is written; `version.md` and the checker point here. Each is a record wherever it appears: below the root of
-   an org docs tree, or anywhere in a repo docs tree, it is refused as `kind-not-allowed`.
+   list is written; `version.md` and the checker point here. Each is placed only there: below the root of an org docs
+   tree, or anywhere in a repo docs tree, it is refused as `kind-not-allowed`. `RULES.md` and `CLAUDE.md` sit in the
+   records half yet are current documents, pruned when a rule stops applying (see `rules.md`), and the index ranks them
+   so; every other name here is a record.
 2. A record is moved into `records/` byte for byte and never edited afterward, not for style, not for a renamed path.
    A move is checked by hash before and after.
 3. The size budget (see `category.md`) does not apply to the records half.

@@ -1,6 +1,7 @@
 #include "emit.h"
 #include "extractor.h"
 #include "memory.h"
+#include "string_list.h"
 #include "text.h"
 
 #include <stdlib.h>
@@ -254,18 +255,78 @@ static void emit_call(const yaml_entries *entries, size_t uses, tarn_emit *emit)
     free(inputs);
 }
 
-static void emit_environment(const yaml_entries *entries, size_t env, tarn_emit *emit) {
-    size_t child;
-    if (entries->items[env].value[0] != '\0') {
-        tarn_emit_unread(emit);
+static int is_name_character(char character) {
+    return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
+           (character >= '0' && character <= '9') || character == '_' || character == '-';
+}
+
+static void emit_variable(const char *name, size_t line, string_list *emitted, tarn_emit *emit) {
+    const char *values[1];
+    if (string_list_contains(emitted, name)) {
         return;
     }
-    for (child = env + 1; child < entries->count; child++) {
-        if (entries->items[child].parent == env) {
-            const char *values[1];
-            values[0] = entries->items[child].key;
-            tarn_emit_fact(emit, "reads-env", entries->items[child].line, values);
+    string_list_push(emitted, name);
+    values[0] = name;
+    tarn_emit_fact(emit, "reads-env", line, values);
+}
+
+/** Each `secrets.<name>` and `vars.<name>` inside a `${{ ... }}` expression of a value, as the name alone. */
+static void emit_expression_names(const char *value, size_t line, string_list *emitted, tarn_emit *emit) {
+    static const char *const contexts[] = {"secrets.", "vars."};
+    const char *open = strstr(value, "${{");
+    while (open != NULL) {
+        const char *close = strstr(open, "}}");
+        const char *end = close != NULL ? close : open + strlen(open);
+        const char *at;
+        for (at = open + 3; at < end; at++) {
+            size_t index;
+            for (index = 0; index < sizeof contexts / sizeof *contexts; index++) {
+                size_t length = strlen(contexts[index]);
+                if ((size_t)(end - at) > length && strncmp(at, contexts[index], length) == 0 &&
+                    !is_name_character(at[-1]) && at[-1] != '.') {
+                    const char *name = at + length;
+                    size_t name_length = 0;
+                    while (name + name_length < end && is_name_character(name[name_length])) {
+                        name_length++;
+                    }
+                    if (name_length > 0) {
+                        char *copy = memory_copy_bytes(name, name_length);
+                        emit_variable(copy, line, emitted, emit);
+                        free(copy);
+                    }
+                }
+            }
         }
+        open = close != NULL ? strstr(close, "${{") : NULL;
+    }
+}
+
+/**
+ * A mapping that hands values on, `env:`, `with:` or a reusable call's `secrets:`: each `${{ secrets.X }}` or
+ * `${{ vars.X }}` in its values is read as X, and an `env:` key is a variable too. A `secrets: inherit` names nothing;
+ * an inline `env:` mapping is counted as unread.
+ */
+static void emit_passed_names(const yaml_entries *entries, size_t map, tarn_emit *emit) {
+    int is_environment = strcmp(entries->items[map].key, "env") == 0;
+    size_t child;
+    if (entries->items[map].value[0] != '\0') {
+        if (is_environment) {
+            tarn_emit_unread(emit);
+        }
+        return;
+    }
+    for (child = map + 1; child < entries->count; child++) {
+        const yaml_entry *entry = &entries->items[child];
+        string_list emitted;
+        if (entry->parent != map) {
+            continue;
+        }
+        string_list_init(&emitted);
+        if (is_environment) {
+            emit_variable(entry->key, entry->line, &emitted, emit);
+        }
+        emit_expression_names(entry->value, entry->line, &emitted, emit);
+        string_list_free(&emitted);
     }
 }
 
@@ -276,8 +337,9 @@ static int extract(const tarn_source *source, tarn_emit *emit) {
     for (index = 0; index < entries.count; index++) {
         if (strcmp(entries.items[index].key, "uses") == 0) {
             emit_call(&entries, index, emit);
-        } else if (strcmp(entries.items[index].key, "env") == 0) {
-            emit_environment(&entries, index, emit);
+        } else if (strcmp(entries.items[index].key, "env") == 0 || strcmp(entries.items[index].key, "with") == 0 ||
+                   strcmp(entries.items[index].key, "secrets") == 0) {
+            emit_passed_names(&entries, index, emit);
         }
     }
     free_entries(&entries);

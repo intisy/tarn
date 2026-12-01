@@ -17,8 +17,8 @@ const tarn_fact_kind tarn_fact_kinds[] = {
 
 const size_t tarn_fact_kind_count = sizeof tarn_fact_kinds / sizeof tarn_fact_kinds[0] - 1;
 
-const char *const tarn_repo_tables[] = {"repo", "location", "branch_read", "file", "section",
-                                        "link", "task",     "decision",    "faq",  "unreadable", NULL};
+const char *const tarn_repo_tables[] = {"repo", "location", "branch_read", "file",       "section", "link",
+                                        "task", "decision", "faq",         "unreadable", "language", NULL};
 
 const char *const tarn_content_tables[] = {"section", "link", "task", "decision", "faq", NULL};
 
@@ -36,6 +36,7 @@ static const char fixed_tables[] =
     "  PRIMARY KEY(repo, role, path));\n"
     "CREATE INDEX file_by_content ON file(repo, path, blob);\n"
     "CREATE TABLE unreadable(repo TEXT, role TEXT, object TEXT, PRIMARY KEY(repo, role, object));\n"
+    "CREATE TABLE language(repo TEXT, role TEXT, language TEXT, files INTEGER, PRIMARY KEY(repo, role, language));\n"
     "CREATE TABLE section(id INTEGER PRIMARY KEY, repo TEXT, file TEXT, blob TEXT, line INTEGER, title TEXT,\n"
     "  body TEXT, tarn_kind TEXT);\n"
     "CREATE INDEX section_by_content ON section(repo, file, blob);\n"
@@ -194,6 +195,12 @@ char *tarn_schema_digest(void) {
     unsigned long long hash = 1469598103934665603ULL;
     const unsigned char *byte;
     char *digest = memory_allocate(17);
+    char readers[32];
+    snprintf(readers, sizeof readers, "readers %d\n", TARN_READERS);
+    for (byte = (const unsigned char *)readers; *byte != '\0'; byte++) {
+        hash ^= *byte;
+        hash *= 1099511628211ULL;
+    }
     for (byte = (const unsigned char *)script; *byte != '\0'; byte++) {
         hash ^= *byte;
         hash *= 1099511628211ULL;

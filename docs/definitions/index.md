@@ -43,12 +43,13 @@ kept where its folder puts it and marked `account differs`, and `show` on any fo
 1. One SQLite file, `index.sqlite`, in tarn's cache place: `%LOCALAPPDATA%\tarn\cache` on Windows,
    `~/Library/Caches/tarn` on macOS, `$XDG_CACHE_HOME/tarn`, else `~/.cache/tarn`, on Linux, with `TARN_CACHE`
    overriding. The remembered root is one line in `config` in the machine-state place by the same rule, with
-   `TARN_STATE` overriding. Deleting the index loses nothing; a store of another schema is deleted and built again.
+   `TARN_STATE` overriding. Deleting the index loses nothing; a store of another schema, or one written by readers
+   that yielded other rows from an unchanged file, is deleted and built again.
 2. Each repo is read at its development branch and its default branch from the remote refs of the last fetch, else
    from the local branch of that name, else `HEAD`; never from the working tree, which is only marked dirty. A read
    command reads the refs of the repos in scope first and indexes again those that moved, so an answer is never older
    than the local refs, and its first line states the scope, the branch and the fetch times. `tarn index --fetch`
-   fetches first.
+   fetches first, and names every repo whose fetch failed; that repo is read at the refs it had, never silently.
 3. A repo is written in one transaction, so an interrupted index leaves every repo fully old or fully new, and of a
    repo whose refs moved only the files whose blob changed are read again.
 4. Every fact carries its repo, branch, commit, file, line and the extractor that read it.
@@ -60,13 +61,18 @@ kept where its folder puts it and marked `account differs`, and `show` on any fo
 A fact kind is a named relation with typed columns, emitted by an extractor while a repo is read. The kinds built:
 
 - `calls-workflow` (`workflow`, `ref`, `inputs`) and `reads-env` (`variable`): from the `.yml` and `.yaml` files
-  directly in `.github/workflows/`.
+  directly in `.github/workflows/`. A `reads-env` variable is an `env:` key, or the name of a secret or variable a
+  `${{ secrets.X }}` or `${{ vars.X }}` passes under `env:`, `with:` or a reusable call's `secrets:`.
 - `pins` (`target`, `pinned`, `path`, `note`, `resolution`): from CMake (`FetchContent_Declare` with its `GIT_TAG`,
   `add_subdirectory` of a sibling checkout, whose commit lives in a file tarn does not read and is said so), from
-  `package.json` git dependencies and from `.gitmodules` with the commit each submodule records.
+  `package.json` git dependencies and from `.gitmodules` with the commit each submodule records. A CMake variable the
+  file determines is replaced first: one `set` once (a `CACHE` default included) where the use cannot miss it, one a
+  function or macro the file defines hands back, and a parameter of the function the use sits in, read at each call
+  in the file. A folder still built by a variable is `computed`.
 - `writes-file` and `reads-file` (`target`, `resolution`, `place`, `builder`, `via`): from CMake, by the sink table
   below.
-- `references` (`identifier`): every identifier of every code file in the languages below, posted once per file.
+- `references` (`identifier`): every identifier of every code file in the languages below, posted once per file, and
+  in CMake each name inside a generator expression (`$<TARGET_OBJECTS:name>`), quoted or not.
 
 Adding a kind is one extractor file under `src/extractors/` and one line of `src/kinds.def`, and no other change: the
 build collects the extractors by a glob and generates the tables, the registry, the pattern vocabulary and the JSON
@@ -80,10 +86,17 @@ names from that list.
 |---|---|---|
 | CMake (`CMakeLists.txt`, `.cmake`) | `file(WRITE ...)`, `file(APPEND ...)`, the output of `configure_file` | `file(READ ...)`, `file(STRINGS ...)`, the input of `configure_file` |
 
-A path written as literals is reported exact; any other is reported `computed` at its file and line with its
-expression, never guessed and never dropped. C, TypeScript and shell are not extracted: the semantic extractors and
-path following were measured not to pay (35 of 100 write sites resolved, below the half the plan asked), so a C,
-TypeScript or shell write is in no answer, and the answer says CMake only.
+A path left as literals once the variables the file determines are replaced is reported exact; any other is reported
+`computed at <file>:<line>` with its expression as written (`computed_at` and `expression` in JSON), never guessed
+and never dropped. C, TypeScript and shell are not extracted: the semantic extractors and path following were measured
+not to pay (35 of 100 write sites resolved, below the half the plan asked), so a C, TypeScript or shell write is in no
+answer, and the answer says CMake only.
+
+`files written` groups the sites by resolved target, each group naming the repos and orgs that write it and those that
+read it; a computed site is a group of its own. A site in a file under a folder named `test`, `tests` or `testing` is a
+test's and is left out, and counted, unless `--tests` asks for it. Every language of a repo in scope other than CMake,
+counted from the repo's tracked files whether tarn reads them or not, is listed as `not extracted (<language>)` with
+its repos.
 
 ## Languages
 
@@ -119,11 +132,18 @@ Every other language is not read, and these are named in every answer about refe
    a glob, any other text matches a name equal to it or ending in `/<text>`, `*` after the kind follows a chain of any
    length, and a filter matches one column. A malformed pattern is refused with exit 2 and the column at fault.
 3. `tarn ask "<words>"` finds the entities the words name, runs a shape when the words fit one, always adds the ranked
-   sections (a current descent doc above a record, a record above an archived file, a section that explains a named
-   entity above one that does not), and prints how it read the question. A matching FAQ entry is never an answer: its
-   targets are. A question with no fact and no good section goes to the local gap log that `tarn gaps` lists.
-4. Every command takes `--json`, which is the contract a GUI or an agent reads, and `--all`, `--org`, `--repo` and
-   `--branch development|default`.
+   sections, and prints how it read the question. Every kind of doc is searched: a record (the queue, decisions,
+   handoff, FAQ, plans, specs and records) ranks below a current doc of equal score, a superseded record (its status
+   line says so, `records.md` rule 6) and an archived file below a record, and a superseded record below the
+   replacement its status line names. At most two sections of one doc are listed, each at its own heading, and each
+   carries its tarn kind (`record` set in JSON for a record). A matching FAQ entry is never an answer: the
+   best-matching section of each doc its links lead to is, and a link in the entry's `Today` half is the measurement's
+   provenance and is not followed. A question with no fact and no good section goes to the local gap log that
+   `tarn gaps` lists.
+4. A queue's tasks belong to the repo that holds the queue and to every repo their text names, so `show`, `map` and the
+   `tasks` shape count them for both.
+5. Every command takes `--json`, which is the contract a GUI or an agent reads, and `--all`, `--org`, `--repo` and
+   `--branch development|default`; `ask` also takes `--limit <n>` and `--tests`.
 
 ## What never enters it
 

@@ -271,6 +271,27 @@ static void fetch_runs_git_fetch(const char *work_folder) {
     free_fixture(&made);
 }
 
+/** A fetch that fails is named in the summary, never silent, and the repo is still read at the refs it has. */
+static void failed_fetch_is_named(const char *work_folder) {
+    fixture made;
+    tarn_store *store = open_store(work_folder);
+    tarn_index_options options;
+    tarn_index_summary summary;
+    char *missing = path_join(work_folder, "missing.git");
+    make_fixture(work_folder, &made);
+    run_git(made.app, "remote", "set-url", "origin", missing);
+    options = default_options(&made);
+    options.fetch = 1;
+    summary = index_root(store, &made, &options);
+    EXPECT_TRUE(summary.fetches_failed.count == 1);
+    EXPECT_TEXT(summary.fetches_failed.count == 1 ? summary.fetches_failed.items[0] : "(none)", "org/app");
+    EXPECT_TRUE(summary.repos_failed == 0 && summary.repos_read == 1);
+    tarn_index_summary_free(&summary);
+    tarn_store_close(store);
+    free(missing);
+    free_fixture(&made);
+}
+
 static void read_command_reindexes_moved_repo(const char *work_folder) {
     fixture made;
     tarn_store *store = open_store(work_folder);
@@ -597,6 +618,7 @@ static const test_case cases[] = {
     {"moved-ref-rereads-one-blob", moved_ref_rereads_one_blob},
     {"dirty-tree-recorded-not-indexed", dirty_tree_recorded_not_indexed},
     {"fetch-runs-git-fetch", fetch_runs_git_fetch},
+    {"failed-fetch-is-named", failed_fetch_is_named},
     {"read-command-reindexes-moved-repo", read_command_reindexes_moved_repo},
     {"vendored-repo-not-indexed", vendored_repo_not_indexed},
     {"identical-blob-stored-once", identical_blob_stored_once},

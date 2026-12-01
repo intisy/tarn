@@ -147,7 +147,7 @@ static void workflow_env_keys(const char *work_folder) {
     open_fixture(work_folder, &made);
     add_repo(&made, "org/app", files, NULL);
     index_fixture(&made);
-    expect_answer(made.store, env_sql, "TOP_LEVEL:4 JOB_LEVEL:17 STEP_LEVEL:22");
+    expect_answer(made.store, env_sql, "TOP_LEVEL:4 JOB_LEVEL:17 STEP_LEVEL:22 TOKEN:22");
     free_fixture(&made);
 }
 
@@ -596,6 +596,168 @@ static void changed_file_forgets_its_old_facts(const char *work_folder) {
     free_fixture(&made);
 }
 
+static const char resolved_pins_sql[] = "SELECT group_concat(row, '; ') FROM (SELECT target || ' ' || resolution || ' ' || "
+                                        "path || ' ' || file || ':' || line AS row FROM fact_pins ORDER BY file, line, "
+                                        "target)";
+
+/** A variable `set` once in the file, with CACHE, resolves at file level and inside a function that reads it. */
+static void cmake_variable_set_once_resolves(const char *work_folder) {
+    static const char *const files[] = {
+        "CMakeLists.txt",
+        "set(CORE_DIR ${PROJECT_SOURCE_DIR}/siblings/core CACHE PATH \"The core\")\n"
+        "if(NOT TARGET weivel_core)\n"
+        "    add_subdirectory(${CORE_DIR} core EXCLUDE_FROM_ALL)\n"
+        "endif()\n"
+        "set(STANDARD_DIR ${PROJECT_SOURCE_DIR}/siblings/standard CACHE PATH \"The standard\")\n"
+        "function(add_the_standard)\n"
+        "    if(NOT TARGET weivel_standard)\n"
+        "        add_subdirectory(${STANDARD_DIR} ${PROJECT_BINARY_DIR}/standard EXCLUDE_FROM_ALL)\n"
+        "    endif()\n"
+        "endfunction()\n",
+        NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, resolved_pins_sql,
+                  "core exact ${PROJECT_SOURCE_DIR}/siblings/core CMakeLists.txt:3; "
+                  "standard exact ${PROJECT_SOURCE_DIR}/siblings/standard CMakeLists.txt:8");
+    free_fixture(&made);
+}
+
+/** A function that hands a variable back with PARENT_SCOPE is read at the call nearest before each use. */
+static void cmake_function_hands_back_a_variable(const char *work_folder) {
+    static const char *const files[] = {
+        "cmake/weivel.cmake",
+        "function(spisor_weivel_sibling sibling)\n"
+        "    set(checkout ${CMAKE_SOURCE_DIR}/siblings/${sibling})\n"
+        "    set(spisor_weivel_checkout ${checkout} PARENT_SCOPE)\n"
+        "endfunction()\n"
+        "function(spisor_add_weivel_standard)\n"
+        "    spisor_weivel_sibling(core)\n"
+        "    add_subdirectory(${spisor_weivel_checkout} ${CMAKE_BINARY_DIR}/weivel/core EXCLUDE_FROM_ALL)\n"
+        "    spisor_weivel_sibling(standard)\n"
+        "    add_subdirectory(${spisor_weivel_checkout} ${CMAKE_BINARY_DIR}/weivel/standard EXCLUDE_FROM_ALL)\n"
+        "endfunction()\n"
+        "function(spisor_add_weivel)\n"
+        "    set(siblings ${CMAKE_SOURCE_DIR}/siblings)\n"
+        "    spisor_weivel_sibling(c)\n"
+        "    set(C_CORE ${siblings}/core/include CACHE PATH \"The core's headers\")\n"
+        "    add_subdirectory(${spisor_weivel_checkout} ${CMAKE_BINARY_DIR}/weivel/c EXCLUDE_FROM_ALL)\n"
+        "endfunction()\n",
+        NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, resolved_pins_sql,
+                  "core exact ${CMAKE_SOURCE_DIR}/siblings/core cmake/weivel.cmake:7; "
+                  "standard exact ${CMAKE_SOURCE_DIR}/siblings/standard cmake/weivel.cmake:9; "
+                  "c exact ${CMAKE_SOURCE_DIR}/siblings/c cmake/weivel.cmake:15");
+    free_fixture(&made);
+}
+
+/** A function's parameter is read at each call in the file, one fact per distinct argument. */
+static void cmake_parameter_read_at_each_call(const char *work_folder) {
+    static const char *const files[] = {
+        "CMakeLists.txt",
+        "function(add_sibling name)\n"
+        "    add_subdirectory(${CMAKE_SOURCE_DIR}/siblings/${name})\n"
+        "    file(WRITE generated/${name}.txt \"x\")\n"
+        "endfunction()\n"
+        "add_sibling(core)\n"
+        "add_sibling(standard)\n",
+        NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, resolved_pins_sql,
+                  "core exact ${CMAKE_SOURCE_DIR}/siblings/core CMakeLists.txt:2; "
+                  "standard exact ${CMAKE_SOURCE_DIR}/siblings/standard CMakeLists.txt:2");
+    expect_answer(made.store,
+                  "SELECT group_concat(target || ' ' || resolution || ' ' || coalesce(via, '-'), '; ') FROM (SELECT * "
+                  "FROM fact_writes_file ORDER BY target)",
+                  "generated/core.txt exact generated/${name}.txt; generated/standard.txt exact generated/${name}.txt");
+    free_fixture(&made);
+}
+
+/** A variable set in a branch the use is not inside, or changed by a command other than `set`, stays computed. */
+static void cmake_unsure_variable_stays_computed(const char *work_folder) {
+    static const char *const files[] = {
+        "CMakeLists.txt",
+        "if(WIN32)\n"
+        "    set(PLACE ${CMAKE_SOURCE_DIR}/siblings/windows)\n"
+        "else()\n"
+        "    set(PLACE ${CMAKE_SOURCE_DIR}/siblings/posix)\n"
+        "endif()\n"
+        "add_subdirectory(${PLACE})\n"
+        "set(LISTED ${CMAKE_SOURCE_DIR}/siblings/one)\n"
+        "list(APPEND LISTED two)\n"
+        "add_subdirectory(${LISTED})\n",
+        NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, resolved_pins_sql,
+                  "${PLACE} computed ${PLACE} CMakeLists.txt:6; ${LISTED} computed ${LISTED} CMakeLists.txt:9");
+    free_fixture(&made);
+}
+
+/** A name inside a generator expression is code, quoted or not, nested or not, and is posted. */
+static void identifiers_inside_generator_expressions(const char *work_folder) {
+    static const char *const files[] = {
+        "CMakeLists.txt",
+        "add_library(all STATIC $<TARGET_OBJECTS:runtime_processes_definition>)\n"
+        "add_test(NAME run COMMAND \"$<TARGET_FILE:runner_tool>\")\n"
+        "target_link_libraries(all PRIVATE $<$<CONFIG:Debug>:$<TARGET_NAME:debug_helper>>)\n"
+        "message(\"plain_words are not posted\")\n",
+        NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_references(made.store, "CMakeLists.txt",
+                      "COMMAND:2 CONFIG:3 Debug:3 NAME:2 PRIVATE:3 STATIC:1 TARGET_FILE:2 TARGET_NAME:3 TARGET_OBJECTS:1 "
+                      "add_library:1 add_test:2 all:1 debug_helper:3 message:4 run:2 runner_tool:2 "
+                      "runtime_processes_definition:1 target_link_libraries:3");
+    free_fixture(&made);
+}
+
+/** A reusable call's `secrets:` and a step's `with:` read the secrets and variables their expressions pass. */
+static void workflow_secrets_and_with_names(const char *work_folder) {
+    static const char *const files[] = {".github/workflows/deploy.yml",
+                                        "on:\n"
+                                        "  workflow_call:\n"
+                                        "    secrets:\n"
+                                        "      DECLARED:\n"
+                                        "        required: true\n"
+                                        "jobs:\n"
+                                        "  deploy:\n"
+                                        "    uses: acme/workflows/.github/workflows/deploy.yml@main\n"
+                                        "    secrets:\n"
+                                        "      API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}\n"
+                                        "      ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}\n"
+                                        "  other:\n"
+                                        "    uses: acme/workflows/.github/workflows/merge.yml@main\n"
+                                        "    secrets: inherit\n"
+                                        "  build:\n"
+                                        "    steps:\n"
+                                        "      - uses: actions/setup-node@v4\n"
+                                        "        with:\n"
+                                        "          token: ${{ secrets.NPM_TOKEN }}\n"
+                                        "          version: 20\n"
+                                        "          plain: no_expression.secrets.NOT_ONE\n",
+                                        NULL};
+    extract_fixture made;
+    open_fixture(work_folder, &made);
+    add_repo(&made, "org/app", files, NULL);
+    index_fixture(&made);
+    expect_answer(made.store, env_sql, "CLOUDFLARE_API_TOKEN:10 CLOUDFLARE_ACCOUNT_ID:11 NPM_TOKEN:19");
+    free_fixture(&made);
+}
+
 static const test_case cases[] = {
     {"workflow-uses-with-ref-and-inputs", workflow_uses_with_ref_and_inputs},
     {"workflow-env-keys", workflow_env_keys},
@@ -618,6 +780,12 @@ static const test_case cases[] = {
     {"identifiers-posted-once-per-file", identifiers_posted_once_per_file},
     {"vendored-code-never-posted", vendored_code_never_posted},
     {"changed-file-forgets-its-old-facts", changed_file_forgets_its_old_facts},
+    {"cmake-variable-set-once-resolves", cmake_variable_set_once_resolves},
+    {"cmake-function-hands-back-a-variable", cmake_function_hands_back_a_variable},
+    {"cmake-parameter-read-at-each-call", cmake_parameter_read_at_each_call},
+    {"cmake-unsure-variable-stays-computed", cmake_unsure_variable_stays_computed},
+    {"identifiers-inside-generator-expressions", identifiers_inside_generator_expressions},
+    {"workflow-secrets-and-with-names", workflow_secrets_and_with_names},
 };
 
 int main(int argument_count, char **arguments) {

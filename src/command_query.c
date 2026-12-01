@@ -28,13 +28,19 @@ static void add_match(read_context *context, const tarn_pattern *pattern, const 
     char *relation = pattern->chain
                          ? sqlite3_mprintf("%s* (%lld %s)", pattern->kind, depth, depth == 1 ? "step" : "steps")
                          : sqlite3_mprintf("%s", pattern->kind);
+    const char *resolution = read_column_value(columns, "resolution", row, 6);
+    int computed = resolution != NULL && strcmp(resolution, "computed") == 0;
+    char *where = sqlite3_column_text(row, 3) != NULL
+                      ? sqlite3_mprintf("%s/%s:%lld", (const char *)sqlite3_column_text(row, 2),
+                                        (const char *)sqlite3_column_text(row, 3), sqlite3_column_int64(row, 4))
+                      : NULL;
     item->show_kind = 0;
     answer_add_text(item, "subject", (const char *)sqlite3_column_text(row, 0), ANSWER_SHOW_VALUE);
     answer_add_shown(item, "kind", pattern->kind, relation);
     if (pattern->chain) {
         answer_add_number(item, "steps", depth, ANSWER_SHOW_HIDDEN);
     }
-    answer_add_text(item, "object", (const char *)sqlite3_column_text(row, 1), ANSWER_SHOW_VALUE);
+    read_add_fact_object(item, (const char *)sqlite3_column_text(row, 1), where != NULL ? resolution : NULL, where);
     sqlite3_free(relation);
     while (*at != '\0') {
         size_t length = strcspn(at, " ");
@@ -51,10 +57,8 @@ static void add_match(read_context *context, const tarn_pattern *pattern, const 
             at++;
         }
     }
-    if (sqlite3_column_text(row, 3) != NULL) {
-        char *where = sqlite3_mprintf("%s/%s:%lld", (const char *)sqlite3_column_text(row, 2),
-                                      (const char *)sqlite3_column_text(row, 3), sqlite3_column_int64(row, 4));
-        answer_add_text(item, "at", where, ANSWER_SHOW_VALUE);
+    if (where != NULL) {
+        answer_add_text(item, "at", where, computed ? ANSWER_SHOW_HIDDEN : ANSWER_SHOW_VALUE);
         sqlite3_free(where);
     }
 }
