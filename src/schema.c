@@ -16,7 +16,7 @@ const tarn_fact_kind tarn_fact_kinds[] = {
 const size_t tarn_fact_kind_count = sizeof tarn_fact_kinds / sizeof tarn_fact_kinds[0] - 1;
 
 const char *const tarn_repo_tables[] = {"repo", "location", "branch_read", "file", "section",
-                                        "link", "task",     "decision",    "faq",  NULL};
+                                        "link", "task",     "decision",    "faq",  "unreadable", NULL};
 
 const char *const tarn_content_tables[] = {"section", "link", "task", "decision", "faq", NULL};
 
@@ -25,13 +25,15 @@ static const char fixed_tables[] =
     "CREATE TABLE org(key TEXT PRIMARY KEY, name TEXT, kind TEXT, reason TEXT, parent TEXT);\n"
     "CREATE TABLE repo(key TEXT PRIMARY KEY, name TEXT, org TEXT, parent TEXT, root_commit TEXT, host TEXT,\n"
     "  account TEXT, remote_name TEXT, remote_url TEXT, account_differs INTEGER DEFAULT 0, dirty INTEGER DEFAULT 0, follows_tarn TEXT,\n"
-    "  purpose TEXT, indexed_at INTEGER, vendored INTEGER DEFAULT 0, empty INTEGER DEFAULT 0, index_time INTEGER);\n"
+    "  purpose TEXT, indexed_at INTEGER, vendored INTEGER DEFAULT 0, empty INTEGER DEFAULT 0, index_time INTEGER,\n"
+    "  failed_refs TEXT);\n"
     "CREATE TABLE location(repo TEXT, path TEXT, PRIMARY KEY(repo, path));\n"
     "CREATE TABLE branch_read(repo TEXT, role TEXT, branch TEXT, ref TEXT, commit_id TEXT, source TEXT,\n"
     "  ahead INTEGER DEFAULT 0, fetched_at INTEGER, PRIMARY KEY(repo, role));\n"
     "CREATE TABLE file(repo TEXT, role TEXT, path TEXT, blob TEXT, tarn_kind TEXT, first_line TEXT, purpose TEXT,\n"
     "  PRIMARY KEY(repo, role, path));\n"
     "CREATE INDEX file_by_content ON file(repo, path, blob);\n"
+    "CREATE TABLE unreadable(repo TEXT, role TEXT, object TEXT, PRIMARY KEY(repo, role, object));\n"
     "CREATE TABLE section(id INTEGER PRIMARY KEY, repo TEXT, file TEXT, blob TEXT, line INTEGER, title TEXT,\n"
     "  body TEXT, tarn_kind TEXT);\n"
     "CREATE INDEX section_by_content ON section(repo, file, blob);\n"

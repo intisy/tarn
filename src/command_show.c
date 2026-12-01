@@ -110,7 +110,8 @@ static void add_read_at(read_context *context, answer_item *item, const char *ke
 
 static void show_repo_header(read_context *context, const char *key) {
     sqlite3_stmt *query = read_prepare(context, "SELECT org, follows_tarn, dirty, purpose, host, account, remote_url, "
-                                                "vendored, empty FROM repo WHERE key = ?");
+                                                "vendored, empty, (SELECT count(DISTINCT object) FROM unreadable WHERE "
+                                                "unreadable.repo = repo.key) FROM repo WHERE key = ?");
     answer_item *item = answer_add_item(&context->answer, "repo", 0);
     answer_add_text(item, "key", key, ANSWER_SHOW_VALUE);
     sqlite3_bind_text(query, 1, key, -1, SQLITE_STATIC);
@@ -137,6 +138,12 @@ static void show_repo_header(read_context *context, const char *key) {
     }
     if (sqlite3_column_int(query, 8)) {
         answer_add_shown_number(item, "empty", 1, "empty");
+    }
+    if (sqlite3_column_int64(query, 9) > 0) {
+        long long count = sqlite3_column_int64(query, 9);
+        char text[64];
+        snprintf(text, sizeof text, "%lld %s unreadable", count, count == 1 ? "object" : "objects");
+        answer_add_shown_number(item, "objects_unreadable", count, text);
     }
     item = answer_add_item(&context->answer, "purpose", 1);
     read_add_purpose(item, "text", (const char *)sqlite3_column_text(query, 3));

@@ -86,7 +86,8 @@ foreach(case IN ITEMS branch-choice without-a-remote local-commits-ahead branch-
         moved-ref-rereads-one-blob dirty-tree-recorded-not-indexed fetch-runs-git-fetch read-command-reindexes-moved-repo
         vendored-repo-not-indexed identical-blob-stored-once forget-roles-gone file-forget-keeps-shared-content
         unchanged-repo-starts-no-git unborn-head-is-empty fetch-refreshes-fetch-time remote-url-without-userinfo
-        vendor-folder-in-a-repo-not-indexed)
+        vendor-folder-in-a-repo-not-indexed unreadable-blob-skipped-and-counted unreadable-tree-skipped-and-counted
+        failed-repo-not-retried-until-its-refs-move)
     tarn_test_case(indexer ${case})
     set_tests_properties(indexer/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()
@@ -517,3 +518,7 @@ add_test(NAME hosts/list-what-is-not-on-disk
     COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DSTUB=$<TARGET_FILE_DIR:stub_curl>
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/hosts -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_hosts.cmake)
 set_tests_properties(hosts/list-what-is-not-on-disk PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}" TIMEOUT 600)
+
+add_test(NAME index/unreadable-object-marked
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/index/unreadable
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_unreadable.cmake)

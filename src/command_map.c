@@ -181,6 +181,8 @@ static void add_repo_markers(read_context *context, answer_item *item, sqlite3_s
     if (sqlite3_column_int(row, 8)) {
         answer_add_shown_number(item, "archived", 1, "archived on the host");
     }
+    add_counted_marker(item, "objects_unreadable", sqlite3_column_int64(row, 9), "object unreadable",
+                       "objects unreadable");
 }
 
 /** A vendored repo shows only its remote, since nothing of it is read; any other its purpose and markers. */
@@ -202,7 +204,8 @@ static void add_repo_item(read_context *context, const map_node *node, int depth
                                      "SELECT r.purpose, r.follows_tarn, r.dirty, r.account_differs, r.remote_url, "
                                      "b.ahead, r.vendored, r.empty, EXISTS (SELECT 1 FROM host_repo h WHERE h.host = "
                                      "r.host AND lower(h.account) = lower(r.account) AND lower(h.name) = "
-                                     "lower(r.remote_name) AND h.archived) FROM repo r JOIN scope_read s ON s.repo = "
+                                     "lower(r.remote_name) AND h.archived), (SELECT count(DISTINCT u.object) FROM "
+                                     "unreadable u WHERE u.repo = r.key) FROM repo r JOIN scope_read s ON s.repo = "
                                      "r.key LEFT JOIN branch_read b ON b.repo = r.key AND b.role = s.role WHERE r.key = "
                                      "?");
     answer_item *item = answer_add_item(&context->answer, "repo", depth);

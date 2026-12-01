@@ -38,6 +38,8 @@ typedef struct {
     size_t changed_count;
     tarn_emit *emit;
     const git_tree *tree;
+    /** The objects of the role being read that git could not read. */
+    string_list unreadable;
 } repo_read;
 
 const char *tarn_node_key(const tarn_layout_node *node) {
@@ -397,7 +399,7 @@ static int read_changed_files(repo_read *read, const git_tree *tree) {
     forget_files_gone(read, &stored, tree);
     collect_changed(read, &stored, tree, &blobs);
     read->emit = tarn_emit_open(read->store);
-    result = git_blobs_read(read->checkout, &blobs, input_path, read_blob, read);
+    result = git_blobs_read(read->checkout, &blobs, input_path, read_blob, read, &read->unreadable);
     tarn_emit_close(read->emit);
     read->emit = NULL;
     free(read->changed);
@@ -469,8 +471,8 @@ static int refs_moved(tarn_store *store, const char *repo, const tarn_branch_cho
 
 static void forget_role(tarn_store *store, const char *repo, const char *role) {
     char *statement = sqlite3_mprintf("DELETE FROM branch_read WHERE repo = %Q AND role = %Q; DELETE FROM file WHERE "
-                                      "repo = %Q AND role = %Q",
-                                      repo, role, repo, role);
+                                      "repo = %Q AND role = %Q; DELETE FROM unreadable WHERE repo = %Q AND role = %Q",
+                                      repo, role, repo, role, repo, role);
     tarn_store_execute(store, statement);
     sqlite3_free(statement);
     tarn_store_content_collect(store, repo);
@@ -495,20 +497,48 @@ static void forget_roles_gone(tarn_store *store, const char *repo, const tarn_br
     }
 }
 
+/** Replaces the role's list of objects git could not read with the one this read found. */
+static int store_unreadable(repo_read *read) {
+    char *forget = sqlite3_mprintf("DELETE FROM unreadable WHERE repo = %Q AND role = %Q", read->repo,
+                                   read->choice->role);
+    size_t index;
+    int result = tarn_store_execute(read->store, forget);
+    sqlite3_free(forget);
+    for (index = 0; result == 0 && index < read->unreadable.count; index++) {
+        sqlite3_stmt *statement = prepare(read->store, "INSERT OR IGNORE INTO unreadable(repo, role, object) VALUES "
+                                                       "(?, ?, ?)");
+        bind_text(statement, 1, read->repo);
+        bind_text(statement, 2, read->choice->role);
+        bind_text(statement, 3, read->unreadable.items[index]);
+        result = finish(statement);
+    }
+    return result;
+}
+
 static int read_role(repo_read *read) {
     git_tree tree;
+    size_t index;
     int result;
     if (role_is_current(read->store, read->repo, read->choice)) {
         return store_branch_read(read->store, read->repo, read->choice);
     }
     if (git_tree_read(read->checkout, read->choice->commit, &tree) != 0) {
+        git_tree_free(&tree);
         return -1;
     }
     key_tree_readers(&tree);
+    string_list_init(&read->unreadable);
+    for (index = 0; index < tree.unreadable.count; index++) {
+        string_list_push(&read->unreadable, tree.unreadable.items[index]);
+    }
     read->tree = &tree;
     result = read_changed_files(read, &tree);
     read->tree = NULL;
     git_tree_free(&tree);
+    if (result == 0) {
+        result = store_unreadable(read);
+    }
+    string_list_free(&read->unreadable);
     return result == 0 ? store_branch_read(read->store, read->repo, read->choice) : -1;
 }
 
@@ -596,6 +626,67 @@ static void refresh_working_state(tarn_store *store, const char *repo, const cha
     finish(statement);
 }
 
+/** Each role and the commit it would be read at, so a read that failed is tried again only once one of them moves. */
+static char *refs_signature(const tarn_branch_choices *choices) {
+    char *signature = memory_copy_string("");
+    size_t index;
+    for (index = 0; index < choices->count; index++) {
+        char *longer = sqlite3_mprintf("%s%s=%s;", signature, choices->items[index].role, choices->items[index].commit);
+        free(signature);
+        signature = memory_copy_string(longer);
+        sqlite3_free(longer);
+    }
+    return signature;
+}
+
+static int failed_at(tarn_store *store, const char *repo, const char *signature) {
+    sqlite3_stmt *query = prepare(store, "SELECT 1 FROM repo WHERE key = ? AND failed_refs = ?");
+    int failed;
+    bind_text(query, 1, repo);
+    bind_text(query, 2, signature);
+    failed = query != NULL && sqlite3_step(query) == SQLITE_ROW;
+    sqlite3_finalize(query);
+    return failed;
+}
+
+static void set_failed_refs(tarn_store *store, const char *repo, const char *signature) {
+    sqlite3_stmt *statement = prepare(store, "UPDATE repo SET failed_refs = ?2 WHERE key = ?1");
+    bind_text(statement, 1, repo);
+    bind_text(statement, 2, signature);
+    finish(statement);
+}
+
+static size_t unreadable_count(tarn_store *store, const char *repo) {
+    sqlite3_stmt *query = prepare(store, "SELECT count(DISTINCT object) FROM unreadable WHERE repo = ?");
+    size_t count = 0;
+    bind_text(query, 1, repo);
+    if (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        count = (size_t)sqlite3_column_int64(query, 0);
+    }
+    sqlite3_finalize(query);
+    return count;
+}
+
+/**
+ * Reads the roles whose refs moved inside a savepoint: a read git fails is undone, leaving the facts of the last read
+ * that succeeded, and the refs it failed at are remembered so the next run does not start git for it again.
+ */
+static void read_moved_branches(tarn_store *store, const char *repo, const char *checkout,
+                                const tarn_index_options *options, tarn_index_summary *summary, const char *signature) {
+    tarn_store_execute(store, "SAVEPOINT repo_read");
+    if (read_branches(store, repo, checkout, options, summary) != 0) {
+        tarn_store_execute(store, "ROLLBACK TO repo_read");
+        tarn_store_execute(store, "RELEASE repo_read");
+        set_failed_refs(store, repo, signature);
+        summary->repos_failed++;
+        return;
+    }
+    tarn_store_execute(store, "RELEASE repo_read");
+    set_failed_refs(store, repo, NULL);
+    summary->objects_unreadable += unreadable_count(store, repo);
+    summary->repos_read++;
+}
+
 static void set_empty(tarn_store *store, const char *repo, int empty) {
     sqlite3_stmt *statement = prepare(store, "UPDATE repo SET empty = ?2 WHERE key = ?1");
     bind_text(statement, 1, repo);
@@ -625,6 +716,7 @@ static void update_follows(tarn_store *store, const char *repo) {
 static int read_repo(tarn_store *store, const char *repo, const char *checkout, const tarn_index_options *options,
                      tarn_index_summary *summary) {
     tarn_branch_choices choices;
+    char *signature;
     int moved;
     if (options->fetch) {
         git_fetch(checkout);
@@ -632,6 +724,13 @@ static int read_repo(tarn_store *store, const char *repo, const char *checkout, 
     if (tarn_branches_choose(checkout, options->branches, 0, &choices) != 0) {
         summary->repos_failed++;
         return -1;
+    }
+    signature = refs_signature(&choices);
+    if (choices.count > 0 && failed_at(store, repo, signature)) {
+        tarn_branch_choices_free(&choices);
+        free(signature);
+        summary->repos_failed++;
+        return 0;
     }
     set_empty(store, repo, choices.count == 0);
     moved = refs_moved(store, repo, &choices);
@@ -641,14 +740,11 @@ static int read_repo(tarn_store *store, const char *repo, const char *checkout, 
     } else if (!moved) {
         refresh_fetch_times(store, repo, &choices);
         summary->repos_unchanged++;
-    } else if (read_branches(store, repo, checkout, options, summary) != 0) {
-        tarn_branch_choices_free(&choices);
-        summary->repos_failed++;
-        return -1;
     } else {
-        summary->repos_read++;
+        read_moved_branches(store, repo, checkout, options, summary, signature);
     }
     tarn_branch_choices_free(&choices);
+    free(signature);
     if (moved || tarn_index_time_changed(store, repo, checkout)) {
         refresh_working_state(store, repo, checkout, options);
     }
