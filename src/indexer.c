@@ -1,5 +1,7 @@
 #include "indexer.h"
 
+#include "emit.h"
+#include "extractor.h"
 #include "git_batch.h"
 #include "git_folder.h"
 #include "git_log.h"
@@ -9,6 +11,7 @@
 #include "text.h"
 #include "written.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -33,6 +36,10 @@ typedef struct {
     const tarn_branch_choice *choice;
     const git_tree_entry **changed;
     size_t changed_count;
+    tarn_emit *emit;
+    const git_tree *tree;
+    /** The objects of the role being read that git could not read. */
+    string_list unreadable;
 } repo_read;
 
 const char *tarn_node_key(const tarn_layout_node *node) {
@@ -70,11 +77,148 @@ static int is_vendored(const char *path) {
     return text_starts_with(path, "vendor/") || strstr(path, "/vendor/") != NULL;
 }
 
+static int is_claimed(const char *path) {
+    size_t index;
+    for (index = 0; index < tarn_extractor_count; index++) {
+        if (tarn_extractors[index]->claims(path)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int is_indexed_file(const char *path) {
     const char *name = path_base_name(path);
-    size_t length = strlen(name);
-    int markdown = length > 3 && text_equal_ignoring_case(name + length - 3, ".md");
-    return !is_vendored(path) && ((markdown && tarn_written_reads(path)) || strcmp(name, "VERSION") == 0);
+    return !is_vendored(path) && (tarn_written_reads(path) || strcmp(name, "VERSION") == 0 || is_claimed(path));
+}
+
+static int is_indexed_entry(const git_tree_entry *entry) {
+    return !entry->gitlink && is_indexed_file(entry->path);
+}
+
+static int tree_tracks_folder(const void *opaque, const char *folder) {
+    const git_tree *tree = opaque;
+    size_t length = strlen(folder);
+    size_t index;
+    for (index = 0; index < tree->count; index++) {
+        const char *path = tree->items[index].path;
+        if (strncmp(path, folder, length) == 0 && path[length] == '/') {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static const char *tree_gitlink(const void *opaque, const char *path) {
+    const git_tree *tree = opaque;
+    size_t index;
+    for (index = 0; index < tree->count; index++) {
+        if (tree->items[index].gitlink && strcmp(tree->items[index].path, path) == 0) {
+            return tree->items[index].object;
+        }
+    }
+    return NULL;
+}
+
+static unsigned long long digest_text(unsigned long long hash, const char *text) {
+    for (; *text != '\0'; text++) {
+        hash ^= (unsigned char)*text;
+        hash *= 1099511628211ULL;
+    }
+    return hash;
+}
+
+/** Three FNV-1a runs from different offsets, together as wide as a blob id, so a key reads like one. */
+typedef struct {
+    unsigned long long parts[3];
+} tree_digest;
+
+static void digest_start(tree_digest *digest) {
+    digest->parts[0] = 1469598103934665603ULL;
+    digest->parts[1] = 1099511628211ULL + 1;
+    digest->parts[2] = 14695981039346656037ULL + 2;
+}
+
+static void digest_add(tree_digest *digest, const char *text) {
+    size_t part;
+    for (part = 0; part < 3; part++) {
+        digest->parts[part] = digest_text(digest_text(digest->parts[part], text), "\n");
+    }
+}
+
+static void digest_write(const tree_digest *digest, char *out, size_t size) {
+    snprintf(out, size, "%016llx%016llx%08llx", digest->parts[0], digest->parts[1], digest->parts[2] & 0xffffffffULL);
+}
+
+/** Every folder the tree holds a file under, each once: entries of one folder are adjacent in git's order. */
+static void digest_folders(const git_tree *tree, char *out, size_t size) {
+    tree_digest digest;
+    size_t index;
+    digest_start(&digest);
+    for (index = 0; index < tree->count; index++) {
+        const char *path = tree->items[index].path;
+        const char *previous = index > 0 ? tree->items[index - 1].path : "";
+        const char *slash;
+        for (slash = strchr(path, '/'); slash != NULL; slash = strchr(slash + 1, '/')) {
+            size_t length = (size_t)(slash - path);
+            if (strncmp(previous, path, length) != 0 || previous[length] != '/') {
+                char *folder = memory_copy_bytes(path, length);
+                digest_add(&digest, folder);
+                free(folder);
+            }
+        }
+    }
+    digest_write(&digest, out, size);
+}
+
+static void digest_gitlinks(const git_tree *tree, char *out, size_t size) {
+    tree_digest digest;
+    size_t index;
+    digest_start(&digest);
+    for (index = 0; index < tree->count; index++) {
+        if (tree->items[index].gitlink) {
+            digest_add(&digest, tree->items[index].path);
+            digest_add(&digest, tree->items[index].object);
+        }
+    }
+    digest_write(&digest, out, size);
+}
+
+static unsigned tree_reads_of(const char *path) {
+    unsigned reads = 0;
+    size_t index;
+    for (index = 0; index < tarn_extractor_count; index++) {
+        if (tarn_extractors[index]->claims(path)) {
+            reads |= tarn_extractors[index]->tree_reads;
+        }
+    }
+    return reads;
+}
+
+/**
+ * Keys each file an extractor reading the tree claims by its blob and the part of the tree it declares, so the same
+ * blob read beside another tree, on another branch or after a commit that moved only folders or gitlinks, is read
+ * again rather than given facts that hold for a tree it is not in.
+ */
+static void key_tree_readers(git_tree *tree) {
+    char folders[GIT_COMMIT_LENGTH + 1];
+    char gitlinks[GIT_COMMIT_LENGTH + 1];
+    size_t index;
+    digest_folders(tree, folders, sizeof folders);
+    digest_gitlinks(tree, gitlinks, sizeof gitlinks);
+    for (index = 0; index < tree->count; index++) {
+        git_tree_entry *entry = &tree->items[index];
+        unsigned reads = entry->gitlink ? 0 : tree_reads_of(entry->path);
+        tree_digest digest;
+        if (reads == 0) {
+            continue;
+        }
+        digest_start(&digest);
+        digest_add(&digest, entry->object);
+        digest_add(&digest, (reads & TARN_READS_FOLDERS) ? folders : "");
+        digest_add(&digest, (reads & TARN_READS_GITLINKS) ? gitlinks : "");
+        digest_write(&digest, entry->blob, sizeof entry->blob);
+    }
 }
 
 static int compare_stored(const void *left, const void *right) {
@@ -166,15 +310,37 @@ static void index_written(repo_read *read, const git_tree_entry *entry, const ch
     tarn_written_index(read->store, &source);
 }
 
+static void run_extractors(repo_read *read, const git_tree_entry *entry, const char *content, size_t length) {
+    tarn_source source;
+    size_t index;
+    source.repo = read->repo;
+    source.path = entry->path;
+    source.content = content;
+    source.length = length;
+    source.tree = read->tree;
+    for (index = 0; index < tarn_extractor_count; index++) {
+        const tarn_extractor *extractor = tarn_extractors[index];
+        if (!extractor->claims(entry->path)) {
+            continue;
+        }
+        source.tracks_folder = (extractor->tree_reads & TARN_READS_FOLDERS) ? tree_tracks_folder : NULL;
+        source.gitlink = (extractor->tree_reads & TARN_READS_GITLINKS) ? tree_gitlink : NULL;
+        tarn_emit_begin(read->emit, read->repo, entry->path, entry->blob, extractor->name);
+        extractor->extract(&source, read->emit);
+        read->summary->unread[index] += tarn_emit_unread_count(read->emit);
+    }
+}
+
 static void read_blob(void *context, const char *blob, const char *content, size_t length) {
     repo_read *read = context;
     size_t index;
     read->summary->blobs_read++;
     for (index = 0; index < read->changed_count; index++) {
         const git_tree_entry *entry = read->changed[index];
-        if (strcmp(entry->blob, blob) == 0) {
+        if (strcmp(entry->object, blob) == 0) {
             store_file_row(read, entry, content, length);
             index_written(read, entry, content, length);
+            run_extractors(read, entry, content, length);
         }
     }
 }
@@ -183,7 +349,7 @@ static void forget_files_gone(repo_read *read, const stored_files *stored, const
     size_t index;
     for (index = 0; index < stored->count; index++) {
         const git_tree_entry *entry = find_in_tree(tree, stored->items[index].path);
-        if (entry == NULL || !is_indexed_file(entry->path) || strcmp(entry->blob, stored->items[index].blob) != 0) {
+        if (entry == NULL || !is_indexed_entry(entry) || strcmp(entry->blob, stored->items[index].blob) != 0) {
             tarn_store_file_forget(read->store, read->repo, read->choice->role, stored->items[index].path);
         }
     }
@@ -209,7 +375,7 @@ static void collect_changed(repo_read *read, const stored_files *stored, const g
     for (index = 0; index < tree->count; index++) {
         const git_tree_entry *entry = &tree->items[index];
         const stored_file *known = find_stored(stored, entry->path);
-        if (!is_indexed_file(entry->path) || (known != NULL && strcmp(known->blob, entry->blob) == 0)) {
+        if (!is_indexed_entry(entry) || (known != NULL && strcmp(known->blob, entry->blob) == 0)) {
             continue;
         }
         if (tarn_store_content_shared(read->store, read->repo, entry->path, entry->blob)) {
@@ -217,8 +383,8 @@ static void collect_changed(repo_read *read, const stored_files *stored, const g
             continue;
         }
         read->changed[read->changed_count++] = entry;
-        if (!string_list_contains(blobs, entry->blob)) {
-            string_list_push(blobs, entry->blob);
+        if (!string_list_contains(blobs, entry->object)) {
+            string_list_push(blobs, entry->object);
         }
     }
 }
@@ -232,7 +398,10 @@ static int read_changed_files(repo_read *read, const git_tree *tree) {
     load_stored_files(read->store, read->repo, read->choice->role, &stored);
     forget_files_gone(read, &stored, tree);
     collect_changed(read, &stored, tree, &blobs);
-    result = git_blobs_read(read->checkout, &blobs, input_path, read_blob, read);
+    read->emit = tarn_emit_open(read->store);
+    result = git_blobs_read(read->checkout, &blobs, input_path, read_blob, read, &read->unreadable);
+    tarn_emit_close(read->emit);
+    read->emit = NULL;
     free(read->changed);
     read->changed = NULL;
     string_list_free(&blobs);
@@ -302,8 +471,8 @@ static int refs_moved(tarn_store *store, const char *repo, const tarn_branch_cho
 
 static void forget_role(tarn_store *store, const char *repo, const char *role) {
     char *statement = sqlite3_mprintf("DELETE FROM branch_read WHERE repo = %Q AND role = %Q; DELETE FROM file WHERE "
-                                      "repo = %Q AND role = %Q",
-                                      repo, role, repo, role);
+                                      "repo = %Q AND role = %Q; DELETE FROM unreadable WHERE repo = %Q AND role = %Q",
+                                      repo, role, repo, role, repo, role);
     tarn_store_execute(store, statement);
     sqlite3_free(statement);
     tarn_store_content_collect(store, repo);
@@ -328,17 +497,48 @@ static void forget_roles_gone(tarn_store *store, const char *repo, const tarn_br
     }
 }
 
+/** Replaces the role's list of objects git could not read with the one this read found. */
+static int store_unreadable(repo_read *read) {
+    char *forget = sqlite3_mprintf("DELETE FROM unreadable WHERE repo = %Q AND role = %Q", read->repo,
+                                   read->choice->role);
+    size_t index;
+    int result = tarn_store_execute(read->store, forget);
+    sqlite3_free(forget);
+    for (index = 0; result == 0 && index < read->unreadable.count; index++) {
+        sqlite3_stmt *statement = prepare(read->store, "INSERT OR IGNORE INTO unreadable(repo, role, object) VALUES "
+                                                       "(?, ?, ?)");
+        bind_text(statement, 1, read->repo);
+        bind_text(statement, 2, read->choice->role);
+        bind_text(statement, 3, read->unreadable.items[index]);
+        result = finish(statement);
+    }
+    return result;
+}
+
 static int read_role(repo_read *read) {
     git_tree tree;
+    size_t index;
     int result;
     if (role_is_current(read->store, read->repo, read->choice)) {
         return store_branch_read(read->store, read->repo, read->choice);
     }
     if (git_tree_read(read->checkout, read->choice->commit, &tree) != 0) {
+        git_tree_free(&tree);
         return -1;
     }
+    key_tree_readers(&tree);
+    string_list_init(&read->unreadable);
+    for (index = 0; index < tree.unreadable.count; index++) {
+        string_list_push(&read->unreadable, tree.unreadable.items[index]);
+    }
+    read->tree = &tree;
     result = read_changed_files(read, &tree);
+    read->tree = NULL;
     git_tree_free(&tree);
+    if (result == 0) {
+        result = store_unreadable(read);
+    }
+    string_list_free(&read->unreadable);
     return result == 0 ? store_branch_read(read->store, read->repo, read->choice) : -1;
 }
 
@@ -359,6 +559,8 @@ static int read_branches(tarn_store *store, const char *repo, const char *checko
     read.checkout = checkout;
     read.changed = NULL;
     read.changed_count = 0;
+    read.emit = NULL;
+    read.tree = NULL;
     forget_roles_gone(store, repo, &choices);
     for (index = 0; index < choices.count && result == 0; index++) {
         read.choice = &choices.items[index];
@@ -424,6 +626,67 @@ static void refresh_working_state(tarn_store *store, const char *repo, const cha
     finish(statement);
 }
 
+/** Each role and the commit it would be read at, so a read that failed is tried again only once one of them moves. */
+static char *refs_signature(const tarn_branch_choices *choices) {
+    char *signature = memory_copy_string("");
+    size_t index;
+    for (index = 0; index < choices->count; index++) {
+        char *longer = sqlite3_mprintf("%s%s=%s;", signature, choices->items[index].role, choices->items[index].commit);
+        free(signature);
+        signature = memory_copy_string(longer);
+        sqlite3_free(longer);
+    }
+    return signature;
+}
+
+static int failed_at(tarn_store *store, const char *repo, const char *signature) {
+    sqlite3_stmt *query = prepare(store, "SELECT 1 FROM repo WHERE key = ? AND failed_refs = ?");
+    int failed;
+    bind_text(query, 1, repo);
+    bind_text(query, 2, signature);
+    failed = query != NULL && sqlite3_step(query) == SQLITE_ROW;
+    sqlite3_finalize(query);
+    return failed;
+}
+
+static void set_failed_refs(tarn_store *store, const char *repo, const char *signature) {
+    sqlite3_stmt *statement = prepare(store, "UPDATE repo SET failed_refs = ?2 WHERE key = ?1");
+    bind_text(statement, 1, repo);
+    bind_text(statement, 2, signature);
+    finish(statement);
+}
+
+static size_t unreadable_count(tarn_store *store, const char *repo) {
+    sqlite3_stmt *query = prepare(store, "SELECT count(DISTINCT object) FROM unreadable WHERE repo = ?");
+    size_t count = 0;
+    bind_text(query, 1, repo);
+    if (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        count = (size_t)sqlite3_column_int64(query, 0);
+    }
+    sqlite3_finalize(query);
+    return count;
+}
+
+/**
+ * Reads the roles whose refs moved inside a savepoint: a read git fails is undone, leaving the facts of the last read
+ * that succeeded, and the refs it failed at are remembered so the next run does not start git for it again.
+ */
+static void read_moved_branches(tarn_store *store, const char *repo, const char *checkout,
+                                const tarn_index_options *options, tarn_index_summary *summary, const char *signature) {
+    tarn_store_execute(store, "SAVEPOINT repo_read");
+    if (read_branches(store, repo, checkout, options, summary) != 0) {
+        tarn_store_execute(store, "ROLLBACK TO repo_read");
+        tarn_store_execute(store, "RELEASE repo_read");
+        set_failed_refs(store, repo, signature);
+        summary->repos_failed++;
+        return;
+    }
+    tarn_store_execute(store, "RELEASE repo_read");
+    set_failed_refs(store, repo, NULL);
+    summary->objects_unreadable += unreadable_count(store, repo);
+    summary->repos_read++;
+}
+
 static void set_empty(tarn_store *store, const char *repo, int empty) {
     sqlite3_stmt *statement = prepare(store, "UPDATE repo SET empty = ?2 WHERE key = ?1");
     bind_text(statement, 1, repo);
@@ -453,6 +716,7 @@ static void update_follows(tarn_store *store, const char *repo) {
 static int read_repo(tarn_store *store, const char *repo, const char *checkout, const tarn_index_options *options,
                      tarn_index_summary *summary) {
     tarn_branch_choices choices;
+    char *signature;
     int moved;
     if (options->fetch) {
         git_fetch(checkout);
@@ -460,6 +724,13 @@ static int read_repo(tarn_store *store, const char *repo, const char *checkout, 
     if (tarn_branches_choose(checkout, options->branches, 0, &choices) != 0) {
         summary->repos_failed++;
         return -1;
+    }
+    signature = refs_signature(&choices);
+    if (choices.count > 0 && failed_at(store, repo, signature)) {
+        tarn_branch_choices_free(&choices);
+        free(signature);
+        summary->repos_failed++;
+        return 0;
     }
     set_empty(store, repo, choices.count == 0);
     moved = refs_moved(store, repo, &choices);
@@ -469,14 +740,11 @@ static int read_repo(tarn_store *store, const char *repo, const char *checkout, 
     } else if (!moved) {
         refresh_fetch_times(store, repo, &choices);
         summary->repos_unchanged++;
-    } else if (read_branches(store, repo, checkout, options, summary) != 0) {
-        tarn_branch_choices_free(&choices);
-        summary->repos_failed++;
-        return -1;
     } else {
-        summary->repos_read++;
+        read_moved_branches(store, repo, checkout, options, summary, signature);
     }
     tarn_branch_choices_free(&choices);
+    free(signature);
     if (moved || tarn_index_time_changed(store, repo, checkout)) {
         refresh_working_state(store, repo, checkout, options);
     }
@@ -492,9 +760,9 @@ static int store_repo_row(tarn_store *store, const tarn_layout *layout, const ta
     const tarn_remote *remote = tarn_remotes_primary(&node->remotes);
     sqlite3_stmt *statement =
         prepare(store, "INSERT INTO repo(key, name, org, parent, host, account, remote_url, account_differs, "
-                       "vendored) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT(key) DO UPDATE SET name = "
-                       "?2, org = ?3, parent = ?4, host = ?5, account = ?6, remote_url = ?7, account_differs = ?8, "
-                       "vendored = ?9");
+                       "vendored, remote_name) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) ON CONFLICT(key) DO "
+                       "UPDATE SET name = ?2, org = ?3, parent = ?4, host = ?5, account = ?6, remote_url = ?7, "
+                       "account_differs = ?8, vendored = ?9, remote_name = ?10");
     bind_text(statement, 1, tarn_node_key(node));
     bind_text(statement, 2, node->name);
     bind_text(statement, 3, owner_key(layout, node->owner));
@@ -504,6 +772,7 @@ static int store_repo_row(tarn_store *store, const tarn_layout *layout, const ta
     bind_text(statement, 7, remote != NULL ? remote->url : NULL);
     bind_text(statement, 8, node->account_differs);
     bind_number(statement, 9, node->vendored);
+    bind_text(statement, 10, remote != NULL ? remote->repo_name : NULL);
     return finish(statement);
 }
 
@@ -521,9 +790,10 @@ static int store_locations(tarn_store *store, const tarn_layout_node *node) {
     return result;
 }
 
-static int store_orgs(tarn_store *store, const tarn_layout *layout) {
+static int store_orgs(tarn_store *store, const tarn_layout *layout, int replace_all) {
     size_t index;
-    int result = tarn_store_execute(store, "BEGIN IMMEDIATE") == 0 && tarn_store_execute(store, "DELETE FROM org") == 0
+    int result = tarn_store_execute(store, "BEGIN IMMEDIATE") == 0 &&
+                         (!replace_all || tarn_store_execute(store, "DELETE FROM org") == 0)
                      ? 0
                      : -1;
     for (index = 0; result == 0 && index < layout->count; index++) {
@@ -532,7 +802,8 @@ static int store_orgs(tarn_store *store, const tarn_layout *layout) {
         if (node->kind == LAYOUT_REPO) {
             continue;
         }
-        statement = prepare(store, "INSERT INTO org(key, name, kind, reason, parent) VALUES (?, ?, ?, ?, ?)");
+        statement =
+            prepare(store, "INSERT OR REPLACE INTO org(key, name, kind, reason, parent) VALUES (?, ?, ?, ?, ?)");
         bind_text(statement, 1, tarn_node_key(node));
         bind_text(statement, 2, node->name);
         bind_text(statement, 3, tarn_layout_kind_name(node->kind));
@@ -612,7 +883,7 @@ int tarn_index_root(tarn_store *store, const tarn_layout *layout, const tarn_ind
                     tarn_index_summary *summary) {
     size_t index;
     memset(summary, 0, sizeof *summary);
-    if (store_orgs(store, layout) != 0 || tarn_store_set_meta(store, "root", layout->root) != 0) {
+    if (store_orgs(store, layout, 1) != 0 || tarn_store_set_meta(store, "root", layout->root) != 0) {
         return -1;
     }
     forget_repos_gone(store, layout);
@@ -623,6 +894,14 @@ int tarn_index_root(tarn_store *store, const tarn_layout *layout, const tarn_ind
         }
     }
     return 0;
+}
+
+int tarn_index_placed_repo(tarn_store *store, const tarn_layout *layout, size_t repo,
+                           const tarn_index_options *options, tarn_index_summary *summary) {
+    if (store_orgs(store, layout, 0) != 0) {
+        return -1;
+    }
+    return index_layout_repo(store, layout, &layout->nodes[repo], options, summary);
 }
 
 static char *stored_location(tarn_store *store, const char *repo) {

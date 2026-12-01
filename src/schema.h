@@ -8,7 +8,12 @@ typedef struct {
     const char *kind;
     const char *extractor;
     const char *columns;
+    /** A kind of one column posted at most once per name and file, its names interned in `name`. */
+    int posting;
 } tarn_fact_kind;
+
+/** Whether one extractor alone emits the kind, so its rows store no extractor and its view names it. */
+int tarn_fact_kind_has_one_extractor(const tarn_fact_kind *kind);
 
 extern const tarn_fact_kind tarn_fact_kinds[];
 extern const size_t tarn_fact_kind_count;
@@ -17,7 +22,8 @@ extern const size_t tarn_fact_kind_count;
 extern const char *const tarn_repo_tables[];
 /**
  * The tables read from a file's content, each row keyed by `repo`, `file` and `blob` rather than by role, so a file
- * identical at both branches is read and stored once and each role's `file` row points at it.
+ * identical at both branches is read and stored once and each role's `file` row points at it. The fact rows are keyed
+ * the same way through the `content` table's id, in `fact_<name>_data`, read through the view `fact_<name>`.
  */
 extern const char *const tarn_content_tables[];
 

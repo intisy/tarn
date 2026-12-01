@@ -1,3 +1,7 @@
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "directory.h"
 #include "freshen.h"
 #include "indexer.h"
@@ -10,7 +14,14 @@
 #include "test_git.h"
 
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <time.h>
+#ifdef _WIN32
+#include <io.h>
+#define make_writable(path) _chmod(path, _S_IREAD | _S_IWRITE)
+#else
+#define make_writable(path) chmod(path, 0644)
+#endif
 
 typedef struct {
     char *seed;
@@ -456,6 +467,127 @@ static void remote_url_without_userinfo(const char *work_folder) {
     free_fixture(&made);
 }
 
+static void vendor_folder_in_a_repo_not_indexed(const char *work_folder) {
+    fixture made;
+    tarn_store *store = open_store(work_folder);
+    tarn_index_options options;
+    make_fixture(work_folder, &made);
+    commit_file(made.seed, "vendor/lib/README.md", "# Lib\n\nSomeone else's notes.\n", "vendor a lib");
+    commit_file(made.seed, "src/vendor/deep/notes.md", "# Deep\n\nVendored deeper.\n", "vendor deeper");
+    run_git(made.seed, "push", "-q", "origin", "development");
+    run_git(made.app, "fetch", "-q", NULL, NULL);
+    options = default_options(&made);
+    index_root(store, &made, &options);
+    expect_answer(store, "SELECT count(*) FROM file WHERE repo = 'org/app' AND role = 'development'", "3");
+    expect_answer(store, "SELECT count(*) FROM file WHERE path LIKE 'vendor/%' OR path LIKE '%/vendor/%'", "0");
+    expect_answer(store, "SELECT count(*) FROM section WHERE file LIKE 'vendor/%' OR file LIKE '%/vendor/%'", "0");
+    tarn_store_close(store);
+    free_fixture(&made);
+}
+
+/** `org/app` alone, without a remote, holding two C files and a README in one commit. */
+static void make_solo_fixture(const char *work_folder, fixture *made) {
+    memset(made, 0, sizeof *made);
+    made->work = path_join(work_folder, "work");
+    made->root = path_join(work_folder, "root");
+    made->app = path_join(made->root, "org/app");
+    directory_make_all(made->work);
+    directory_make_all(made->app);
+    free(git_in(made->app, "init", "-q", "-b", "main", NULL));
+    run_git(made->app, "config", "core.autocrlf", "false", NULL);
+    write_file(made->app, "src/alpha.c", "int alpha_symbol;\n");
+    write_file(made->app, "lib/gamma.c", "int gamma_symbol;\n");
+    commit_file(made->app, "docs/README.md", "# App\n\nThe app.\n", "the fixture");
+}
+
+/** Truncates the loose object id names to nothing, as a disk that lost it mid-write leaves it. */
+static void empty_object(const fixture *made, const char *id) {
+    char relative[64];
+    char *path;
+    FILE *file;
+    snprintf(relative, sizeof relative, ".git/objects/%.2s/%s", id, id + 2);
+    path = path_join(made->app, relative);
+    EXPECT_TRUE(make_writable(path) == 0);
+    file = fopen(path, "wb");
+    EXPECT_TRUE(file != NULL);
+    if (file != NULL) {
+        fclose(file);
+    }
+    free(path);
+}
+
+static void empty_object_at(const fixture *made, const char *revision) {
+    char *id = git_in(made->app, "rev-parse", revision, NULL);
+    if (id != NULL) {
+        empty_object(made, id);
+    }
+    free(id);
+}
+
+static const char symbols_sql[] = "SELECT group_concat(identifier) FROM (SELECT identifier FROM fact_references WHERE "
+                                  "identifier LIKE '%\\_symbol' ESCAPE '\\' ORDER BY identifier)";
+
+static void unreadable_blob_skipped_and_counted(const char *work_folder) {
+    fixture made;
+    tarn_store *store = open_store(work_folder);
+    tarn_index_options options;
+    make_solo_fixture(work_folder, &made);
+    empty_object_at(&made, "HEAD:src/alpha.c");
+    options = default_options(&made);
+    index_root(store, &made, &options);
+    expect_answer(store, symbols_sql, "gamma_symbol");
+    expect_answer(store, "SELECT first_line FROM file WHERE repo = 'org/app' AND path = 'docs/README.md'", "# App");
+    expect_answer(store, "SELECT count(DISTINCT object) FROM unreadable WHERE repo = 'org/app'", "1");
+    tarn_store_close(store);
+    free_fixture(&made);
+}
+
+static void unreadable_tree_skipped_and_counted(const char *work_folder) {
+    fixture made;
+    tarn_store *store = open_store(work_folder);
+    tarn_index_options options;
+    make_solo_fixture(work_folder, &made);
+    empty_object_at(&made, "HEAD:lib");
+    options = default_options(&made);
+    index_root(store, &made, &options);
+    expect_answer(store, symbols_sql, "alpha_symbol");
+    expect_answer(store, "SELECT first_line FROM file WHERE repo = 'org/app' AND path = 'docs/README.md'", "# App");
+    expect_answer(store, "SELECT count(DISTINCT object) FROM unreadable WHERE repo = 'org/app'", "1");
+    tarn_store_close(store);
+    free_fixture(&made);
+}
+
+/** A repo git cannot read at all is tried again only once its refs move, not on every run that changed nothing. */
+static void failed_repo_not_retried_until_its_refs_move(const char *work_folder) {
+    fixture made;
+    tarn_store *store = open_store(work_folder);
+    tarn_index_options options;
+    tarn_index_summary summary;
+    char *tree;
+    char *commit;
+    long before;
+    make_solo_fixture(work_folder, &made);
+    tree = git_in(made.app, "rev-parse", "HEAD^{tree}", NULL);
+    empty_object_at(&made, "HEAD");
+    options = default_options(&made);
+    summary = index_root(store, &made, &options);
+    EXPECT_TRUE(summary.repos_failed == 1);
+    expect_answer(store, "SELECT count(*) FROM repo WHERE key = 'org/app'", "1");
+    before = process_run_count();
+    summary = index_root(store, &made, &options);
+    EXPECT_TRUE(summary.repos_failed == 1);
+    EXPECT_TRUE(process_run_count() == before);
+    commit = git_in(made.app, "commit-tree", tree != NULL ? tree : "", "-m", "start again", NULL);
+    run_git(made.app, "update-ref", "refs/heads/main", commit != NULL ? commit : "", NULL);
+    summary = index_root(store, &made, &options);
+    EXPECT_TRUE(summary.repos_failed == 0 && summary.repos_read == 1);
+    expect_answer(store, symbols_sql, "alpha_symbol,gamma_symbol");
+    free(commit);
+    free(tree);
+    tarn_store_close(store);
+    free_fixture(&made);
+}
+
 static const test_case cases[] = {
     {"branch-choice", branch_choice},
     {"without-a-remote", without_a_remote},
@@ -474,6 +606,10 @@ static const test_case cases[] = {
     {"unborn-head-is-empty", unborn_head_is_empty},
     {"fetch-refreshes-fetch-time", fetch_refreshes_fetch_time},
     {"remote-url-without-userinfo", remote_url_without_userinfo},
+    {"vendor-folder-in-a-repo-not-indexed", vendor_folder_in_a_repo_not_indexed},
+    {"unreadable-blob-skipped-and-counted", unreadable_blob_skipped_and_counted},
+    {"unreadable-tree-skipped-and-counted", unreadable_tree_skipped_and_counted},
+    {"failed-repo-not-retried-until-its-refs-move", failed_repo_not_retried_until_its_refs_move},
 };
 
 int main(int argument_count, char **arguments) {

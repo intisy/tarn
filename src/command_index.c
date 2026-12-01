@@ -14,7 +14,7 @@
 static const char usage[] = "usage: tarn index [--fetch] [--root <folder>] [--branch local|remote] [--repo <folder or "
                             "repo>] [--json]\n"
                             "--root is remembered for every later command; --repo indexes the one repo holding a "
-                            "folder, or named by its key.\n";
+                            "folder, or named by its key; a new clone under the root is placed by its org's folders.\n";
 
 typedef struct {
     int fetch;
@@ -107,19 +107,48 @@ static char *known_repo(tarn_store *store, const char *root, const char *working
     return found;
 }
 
+static void write_unread_json(const tarn_index_summary *summary) {
+    size_t index;
+    fputs(", \"unread\": {", stdout);
+    for (index = 0; index < tarn_extractor_count; index++) {
+        printf("%s\"%s\": %zu", index > 0 ? ", " : "", tarn_extractors[index]->name, summary->unread[index]);
+    }
+    fputs("}", stdout);
+}
+
+/** The constructs an extractor could not read, only for the extractors that met one. */
+static void write_unread_text(const tarn_index_summary *summary) {
+    size_t index;
+    const char *separator = "; could not read: ";
+    for (index = 0; index < tarn_extractor_count; index++) {
+        if (summary->unread[index] > 0) {
+            printf("%s%s %zu", separator, tarn_extractors[index]->name, summary->unread[index]);
+            separator = ", ";
+        }
+    }
+}
+
 static void write_summary(const index_command *parsed, const char *root, const tarn_index_summary *summary) {
     if (parsed->json) {
         fputs("{\"command\": \"index\", \"root\": ", stdout);
         answer_write_json_string(root, stdout);
         printf(", \"repos_read\": %zu, \"repos_unchanged\": %zu, \"repos_failed\": %zu, \"repos_empty\": %zu, "
-               "\"repos_vendored\": %zu, \"blobs_read\": %zu}\n",
+               "\"repos_vendored\": %zu, \"blobs_read\": %zu, \"objects_unreadable\": %zu",
                summary->repos_read, summary->repos_unchanged, summary->repos_failed, summary->repos_empty,
-               summary->repos_vendored, summary->blobs_read);
+               summary->repos_vendored, summary->blobs_read, summary->objects_unreadable);
+        write_unread_json(summary);
+        fputs("}\n", stdout);
         return;
     }
-    printf("indexed %s: %zu repos read, %zu unchanged, %zu failed, %zu empty, %zu vendored, %zu blobs read\n", root,
+    printf("indexed %s: %zu repos read, %zu unchanged, %zu failed, %zu empty, %zu vendored, %zu blobs read", root,
            summary->repos_read, summary->repos_unchanged, summary->repos_failed, summary->repos_empty,
            summary->repos_vendored, summary->blobs_read);
+    if (summary->objects_unreadable > 0) {
+        printf(", %zu %s unreadable", summary->objects_unreadable,
+               summary->objects_unreadable == 1 ? "object" : "objects");
+    }
+    write_unread_text(summary);
+    fputs("\n", stdout);
 }
 
 static void fill_options(const index_command *parsed, const tarn_place_paths *places, tarn_index_options *options) {
@@ -150,15 +179,84 @@ static int index_root(const index_command *parsed, const tarn_place_paths *place
     return result;
 }
 
+/** The folder relative to the root, as a new string, or NULL when it lies outside the root. */
+static char *relative_to_root(const char *root, const char *working, const char *named) {
+    char *absolute = tarn_absolute_path(working, named);
+    size_t root_length = strlen(root);
+    char *relative = NULL;
+    if (strncmp(absolute, root, root_length) == 0 && absolute[root_length] == '/') {
+        relative = memory_copy_string(absolute + root_length + 1);
+    }
+    free(absolute);
+    return relative;
+}
+
+/** The repo node of a layout whose location holds the folder, the deepest one, or LAYOUT_NO_PARENT. */
+static size_t placed_repo(const tarn_layout *layout, const char *relative) {
+    size_t found = LAYOUT_NO_PARENT;
+    size_t found_length = 0;
+    size_t index;
+    for (index = 0; index < layout->count; index++) {
+        const tarn_layout_node *node = &layout->nodes[index];
+        size_t location;
+        for (location = 0; node->kind == LAYOUT_REPO && location < node->locations.count; location++) {
+            const char *path = node->locations.items[location];
+            if (location_holds(path, relative) && (found == LAYOUT_NO_PARENT || strlen(path) > found_length)) {
+                found = index;
+                found_length = strlen(path);
+            }
+        }
+    }
+    return found;
+}
+
+/**
+ * A folder under the root the index does not know yet, a new clone, is placed by reading its org alone by the folder
+ * convention, so neither the hook nor a read command walks every other org to find it.
+ */
+static int index_new_clone(const index_command *parsed, const tarn_place_paths *places, tarn_store *store,
+                           const char *root, const char *working) {
+    char *relative = relative_to_root(root, working, parsed->repo);
+    char *org = relative != NULL ? memory_copy_bytes(relative, strcspn(relative, "/")) : NULL;
+    tarn_layout layout;
+    tarn_index_options options;
+    tarn_index_summary summary;
+    size_t repo = LAYOUT_NO_PARENT;
+    int result = EXIT_BAD_USAGE;
+    int read = org != NULL && tarn_layout_read_org(root, org, &layout) == 0;
+    if (read) {
+        repo = placed_repo(&layout, relative);
+    }
+    if (repo == LAYOUT_NO_PARENT) {
+        fprintf(stderr, "tarn: %s is not a repo under the root %s\n", parsed->repo, root);
+    } else {
+        fill_options(parsed, places, &options);
+        memset(&summary, 0, sizeof summary);
+        result = tarn_index_placed_repo(store, &layout, repo, &options, &summary) == 0 ? 0 : EXIT_REFUSED;
+        if (result == 0) {
+            write_summary(parsed, root, &summary);
+        }
+    }
+    if (read) {
+        tarn_layout_free(&layout);
+    }
+    free(org);
+    free(relative);
+    return result;
+}
+
 static int index_one_repo(const index_command *parsed, const tarn_place_paths *places, tarn_store *store,
                           const char *working) {
     char *root = tarn_store_meta(store, "root");
     char *repo = root != NULL ? known_repo(store, root, working, parsed->repo) : NULL;
     tarn_index_options options;
     tarn_index_summary summary;
-    int result = EXIT_BAD_USAGE;
-    if (repo == NULL) {
-        fprintf(stderr, "tarn: the index knows no repo %s; run tarn index to read the root again\n", parsed->repo);
+    int result;
+    if (root == NULL) {
+        fputs("tarn: the index knows no root; run tarn index --root <folder> first\n", stderr);
+        result = EXIT_BAD_USAGE;
+    } else if (repo == NULL) {
+        result = index_new_clone(parsed, places, store, root, working);
     } else {
         fill_options(parsed, places, &options);
         memset(&summary, 0, sizeof summary);

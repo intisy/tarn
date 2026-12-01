@@ -1,5 +1,6 @@
 scope: all orgs, 5 repos, branch development else default, 5 at local refs
 read as  files written  words files writing
-shape  files written  the fact kind writes-file is not built yet
+shape  files written  1 writes-file fact, read from CMake only; C, TypeScript and shell are not extracted yet
+  fact  acme/engine  writes-file  ${CMAKE_BINARY_DIR}/version.h  resolution=computed  branch=main  commit_id=<commit>  extractor=cmake  acme/engine/CMakeLists.txt:1
 section  1  acme/beta/tool/docs/README.md:1  docs/README.md  current
 section  2  acme/engine/docs/source/src/README.md:1  docs/source/src/README.md  current
