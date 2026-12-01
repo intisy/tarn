@@ -459,3 +459,29 @@ if(TARN_BASH)
 else()
     message(WARNING "bash was not found, so the hook tests are not registered")
 endif()
+
+add_executable(kinds_test kinds_test.c test_assert.c)
+target_link_libraries(kinds_test PRIVATE tarn_objects)
+tarn_strict_warnings(kinds_test)
+foreach(case IN ITEMS unknown-kind-refused unread-counted-per-source every-kind-has-its-extractor
+        fact-tables-keyed-by-content)
+    tarn_test_case(kinds ${case})
+endforeach()
+
+if(CMAKE_CONFIGURATION_TYPES)
+    set(TARN_KIND_CONFIG $<CONFIG>)
+else()
+    set(TARN_KIND_CONFIG ${CMAKE_BUILD_TYPE})
+endif()
+add_test(NAME kinds/a-kind-is-one-file-and-one-line
+    COMMAND ${CMAKE_COMMAND}
+        -DSOURCE=${PROJECT_SOURCE_DIR}
+        -DFIXTURE=${CMAKE_CURRENT_SOURCE_DIR}/kinds/fixture.c
+        -DWORK=${TARN_TEMPORARY}/tarn-kind-${TARN_BUILD_DIGEST}
+        -DGENERATOR=${CMAKE_GENERATOR}
+        -DCONFIG=${TARN_KIND_CONFIG}
+        -DC_COMPILER=${CMAKE_C_COMPILER}
+        -DC_FLAGS=${CMAKE_C_FLAGS}
+        -DLINKER_FLAGS=${CMAKE_EXE_LINKER_FLAGS}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_kind_added.cmake)
+set_tests_properties(kinds/a-kind-is-one-file-and-one-line PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}" TIMEOUT 1200)

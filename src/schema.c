@@ -53,7 +53,7 @@ static const char fixed_tables[] =
     "CREATE INDEX faq_by_content ON faq(repo, file, blob);\n"
     "CREATE TABLE gap(asked_at INTEGER, question TEXT, scope TEXT);\n";
 
-static const char common_fact_columns[] = "repo TEXT, branch TEXT, commit_id TEXT, file TEXT, line INTEGER, extractor TEXT";
+static const char common_fact_columns[] = "repo TEXT, file TEXT, blob TEXT, line INTEGER, extractor TEXT";
 
 static void append(char **script, size_t *length, const char *text) {
     size_t added = strlen(text);
@@ -82,12 +82,42 @@ static void append_kind_columns(char **script, size_t *length, const char *colum
 }
 
 static void append_fact_table(char **script, size_t *length, const tarn_fact_kind *kind) {
+    char *first = memory_copy_bytes(kind->columns, strcspn(kind->columns, " "));
     append(script, length, "CREATE TABLE fact_");
     append(script, length, kind->name);
     append(script, length, "(");
     append(script, length, common_fact_columns);
     append_kind_columns(script, length, kind->columns);
-    append(script, length, ");\n");
+    append(script, length, ");\nCREATE INDEX fact_");
+    append(script, length, kind->name);
+    append(script, length, "_by_content ON fact_");
+    append(script, length, kind->name);
+    append(script, length, "(repo, file, blob);\n");
+    if (first[0] != '\0') {
+        append(script, length, "CREATE INDEX fact_");
+        append(script, length, kind->name);
+        append(script, length, "_by_object ON fact_");
+        append(script, length, kind->name);
+        append(script, length, "(");
+        append(script, length, first);
+        append(script, length, ");\n");
+    }
+    free(first);
+}
+
+void tarn_content_table_names(string_list *names) {
+    size_t index;
+    string_list_init(names);
+    for (index = 0; tarn_content_tables[index] != NULL; index++) {
+        string_list_push(names, tarn_content_tables[index]);
+    }
+    for (index = 0; index < tarn_fact_kind_count; index++) {
+        char *table = memory_allocate(strlen(tarn_fact_kinds[index].name) + 6);
+        strcpy(table, "fact_");
+        strcat(table, tarn_fact_kinds[index].name);
+        string_list_push(names, table);
+        free(table);
+    }
 }
 
 char *tarn_schema_script(void) {

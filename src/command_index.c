@@ -107,19 +107,44 @@ static char *known_repo(tarn_store *store, const char *root, const char *working
     return found;
 }
 
+static void write_unread_json(const tarn_index_summary *summary) {
+    size_t index;
+    fputs(", \"unread\": {", stdout);
+    for (index = 0; index < tarn_extractor_count; index++) {
+        printf("%s\"%s\": %zu", index > 0 ? ", " : "", tarn_extractors[index]->name, summary->unread[index]);
+    }
+    fputs("}", stdout);
+}
+
+/** The constructs an extractor could not read, only for the extractors that met one. */
+static void write_unread_text(const tarn_index_summary *summary) {
+    size_t index;
+    const char *separator = "; could not read: ";
+    for (index = 0; index < tarn_extractor_count; index++) {
+        if (summary->unread[index] > 0) {
+            printf("%s%s %zu", separator, tarn_extractors[index]->name, summary->unread[index]);
+            separator = ", ";
+        }
+    }
+}
+
 static void write_summary(const index_command *parsed, const char *root, const tarn_index_summary *summary) {
     if (parsed->json) {
         fputs("{\"command\": \"index\", \"root\": ", stdout);
         answer_write_json_string(root, stdout);
         printf(", \"repos_read\": %zu, \"repos_unchanged\": %zu, \"repos_failed\": %zu, \"repos_empty\": %zu, "
-               "\"repos_vendored\": %zu, \"blobs_read\": %zu}\n",
+               "\"repos_vendored\": %zu, \"blobs_read\": %zu",
                summary->repos_read, summary->repos_unchanged, summary->repos_failed, summary->repos_empty,
                summary->repos_vendored, summary->blobs_read);
+        write_unread_json(summary);
+        fputs("}\n", stdout);
         return;
     }
-    printf("indexed %s: %zu repos read, %zu unchanged, %zu failed, %zu empty, %zu vendored, %zu blobs read\n", root,
+    printf("indexed %s: %zu repos read, %zu unchanged, %zu failed, %zu empty, %zu vendored, %zu blobs read", root,
            summary->repos_read, summary->repos_unchanged, summary->repos_failed, summary->repos_empty,
            summary->repos_vendored, summary->blobs_read);
+    write_unread_text(summary);
+    fputs("\n", stdout);
 }
 
 static void fill_options(const index_command *parsed, const tarn_place_paths *places, tarn_index_options *options) {

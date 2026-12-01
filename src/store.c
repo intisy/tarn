@@ -193,35 +193,37 @@ static int delete_repo_rows(tarn_store *store, const char *table, const char *re
 }
 
 int tarn_store_content_collect(tarn_store *store, const char *repo) {
+    string_list tables;
     size_t index;
-    for (index = 0; tarn_content_tables[index] != NULL; index++) {
+    int result = 0;
+    tarn_content_table_names(&tables);
+    for (index = 0; result == 0 && index < tables.count; index++) {
+        const char *table = tables.items[index];
         char *statement = sqlite3_mprintf("DELETE FROM \"%w\" WHERE repo = %Q AND NOT EXISTS (SELECT 1 FROM file WHERE "
                                           "file.repo = \"%w\".repo AND file.path = \"%w\".file AND file.blob = "
                                           "\"%w\".blob)",
-                                          tarn_content_tables[index], repo, tarn_content_tables[index],
-                                          tarn_content_tables[index], tarn_content_tables[index]);
-        int deleted = tarn_store_execute(store, statement);
+                                          table, repo, table, table, table);
+        result = tarn_store_execute(store, statement);
         sqlite3_free(statement);
-        if (deleted != 0) {
-            return -1;
-        }
     }
-    return 0;
+    string_list_free(&tables);
+    return result;
 }
 
 /** Deletes the content rows of one file at one blob, which the caller has found no role still points at. */
 static int forget_content(tarn_store *store, const char *repo, const char *file, const char *blob) {
+    string_list tables;
     size_t index;
-    for (index = 0; tarn_content_tables[index] != NULL; index++) {
+    int result = 0;
+    tarn_content_table_names(&tables);
+    for (index = 0; result == 0 && index < tables.count; index++) {
         char *statement = sqlite3_mprintf("DELETE FROM \"%w\" WHERE repo = %Q AND file = %Q AND blob = %Q",
-                                          tarn_content_tables[index], repo, file, blob);
-        int deleted = tarn_store_execute(store, statement);
+                                          tables.items[index], repo, file, blob);
+        result = tarn_store_execute(store, statement);
         sqlite3_free(statement);
-        if (deleted != 0) {
-            return -1;
-        }
     }
-    return 0;
+    string_list_free(&tables);
+    return result;
 }
 
 static char *stored_blob(tarn_store *store, const char *repo, const char *role, const char *file) {
