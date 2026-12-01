@@ -37,9 +37,10 @@ void hosts_listing_free(host_listing *listing);
 #define HOSTS_FILE_RATE_LIMITED (-3)
 
 /**
- * One file of a repo's default branch, raw, into content as a new string. Returns HOSTS_FILE_READ; HOSTS_FILE_ABSENT
- * when the host answers that it has none (404); HOSTS_FILE_RATE_LIMITED when it refuses for a rate limit, which says
- * nothing about the file; HOSTS_CURL_MISSING; or -1 with status set for any other refusal.
+ * One file of a repo's default branch, raw, into content as a new string, a moved repo's redirect followed. Returns
+ * HOSTS_FILE_READ; HOSTS_FILE_RATE_LIMITED when the host refuses for a rate limit, which says nothing about the file;
+ * HOSTS_FILE_ABSENT when it answers any other 4xx, that it has none or will not give it; HOSTS_CURL_MISSING; or -1
+ * with status set when it failed (a server error) or could not be reached.
  */
 int hosts_github_file(const char *account, const char *name, const char *path, const char *token, char **content,
                       int *status);
