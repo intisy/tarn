@@ -1,8 +1,6 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  tasks  words tasks name engine  names acme/engine
-task  AC-1  open  Make the engine fast  acme/docs/TASKS.md:5
-task  AC-2  done  Retire the old engine  acme/docs/TASKS.md:11
-section  1  acme/docs/TASKS.md:11  AC-2 Retire the old engine  record
+read as  sections  words tasks name engine
+section  1  acme/docs/TASKS.md:14  AC-2 Retire the old engine  record
 section  2  acme/docs/TASKS.md:5  AC-1 Make the engine fast  record
 section  3  solo/tool/docs/README.md:1  docs/README.md  current
 section  4  acme/engine/docs/README.md:1  engine  current

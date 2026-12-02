@@ -1,0 +1,4 @@
+scope: all orgs, 8 repos, branch development else default, 8 at local refs
+read as  sections  words uses run function
+section  1  acme/docs/guide/hosts.md:1  Hosts  current
+section  2  acme/engine/docs/README.md:1  engine  current

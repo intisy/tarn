@@ -138,15 +138,21 @@ Every other language is not read, and these are named in every answer about refe
    `changed <repo|folder|file> [since <day|commit>]`, `reads-env [<variable>]`, `tasks <repo|org>` and
    `what-is <name>`.
    - `reads-env` answers a question that names a secret, token, key, credential or variable and a verb of passing,
-     reading, using or needing, or that names a variable in capitals or by the distinctive parts of its name (`deploy
-     token` names `DEPLOY_TOKEN`; `token` or `key` alone names nothing): each fact with the workflow or action the same
-     job or step `uses:`, `<repo> passes <variable> to <uses>`.
-   - `tasks` (the words say queue, tasks, open, blocked, active or pending, and name a repo or org) answers as `show`
-     does: the queue of the repo named, else of each repo of the org named that holds a `TASKS.md`, with its counts and
-     its open tasks; otherwise the tasks naming the repo.
-   - A shape's facts are in the answer only when the question names its subject: `who-writes` a target some fact
-     writes, `pins` a repo or an object. A how or why question that names no exact subject (a variable, or a word
-     holding a slash or a dot) runs no shape at all: its answer is a section.
+     reading, using or needing, or that names a variable: in capitals, when some fact reads that very name, or, beside
+     a secret noun, by the distinctive parts of its name (`cloudflare api token` names `CLOUDFLARE_API_TOKEN`; `token`
+     or `key` alone names nothing). Each fact comes with the workflow or action the same job or step `uses:`,
+     `<repo> passes <variable> to <uses>`.
+   - `tasks` answers as `show` does when the words say queue, open, blocked, active or pending and name a repo or org:
+     every open, active and blocked task of the queues that hold their tasks, a repo's own `TASKS.md`, else that of
+     the repos beside it in its folder, else that of its org's docs tree, and every queue of an org named. Otherwise
+     it lists the tasks naming the repo.
+   - A shape's facts are in the answer only when the question names its subject as something the index holds:
+     `who-writes` a target some fact writes, `pins` a repo or an object, `uses` and `who-calls` a name some code file
+     posts and that the question writes as code (in backticks or quotes, or with an underscore, a digit or an inner
+     capital), so `back` in prose names no symbol. A how or why question that names no exact subject (a variable, or a
+     word holding a slash or a dot) runs no shape at all: its answer is a section.
+   - A word that is an ordinary name (`host`, `library`, `core`, `tool` and the like, listed in `src/command_ask.c`)
+     names a repo only when the question also gives the repo's key or org, or writes the name as code.
    - A name several repos share (a folder name such as `core`) names one of them only when the question gives its
      whole key or names the org of exactly one; otherwise the reading says the name is ambiguous and lists the
      candidates, and no shape answers for any of them.
@@ -172,8 +178,10 @@ Every other language is not read, and these are named in every answer about refe
    the replacement its status line names; an archived file ranks below all. At most two sections of one doc are
    listed, each at its own heading, and each carries its tarn kind (`record` set in JSON for a record). A matching FAQ
    entry is never an answer: of each doc its links lead to, the section holding the question's rarest words is (each
-   word it holds, in its heading or body, counting by its rarity over the whole index), its score breaking a tie, and a link in the entry's `Today` half is the measurement's provenance and is not
-   followed. A question with no fact and no good section goes to the local gap log that
+   word it holds counting by its rarity over the whole index, and once more when its heading holds it), its score
+   breaking a tie, and after it the best section whose heading holds a question word the first's heading does not,
+   which answers another part of the question. A link in the entry's `Today` half is the measurement's provenance and
+   is not followed. A question with no fact and no good section goes to the local gap log that
    `tarn gaps` lists.
 4. A queue's tasks belong to the repo that holds the queue and to every repo their text names, so `show`, `map` and the
    `tasks` shape count them for both.

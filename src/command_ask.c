@@ -42,7 +42,8 @@ typedef enum {
     NEEDS_ENTITY,
     NEEDS_REPO,
     NEEDS_REPO_OR_ORG,
-    NEEDS_REPO_OR_OBJECT
+    NEEDS_REPO_OR_OBJECT,
+    NEEDS_SYMBOL
 } shape_needs;
 
 /**
@@ -66,6 +67,7 @@ static const char *const workflows[] = {"workflow", "workflows", ".yml", NULL};
 static const char *const pinning[] = {"pin", "pins", "pinned", "pinning", NULL};
 static const char *const tasks_words[] = {"task", "tasks", "queue", "queues", "open", "blocked", "active",
                                           "pending", NULL};
+static const char *const queue_words[] = {"queue", "queues", "open", "blocked", "active", "pending", NULL};
 static const char *const using_words[] = {"use",        "uses",       "using",       "used",      "consume",
                                           "consumes",   "consuming",  "consumer",    "consumers", "reference",
                                           "references", "referencing", "mention",    "mentions",  NULL};
@@ -83,6 +85,18 @@ static const char *const passing[] = {"pass",  "passes", "passed",  "passing", "
                                       NULL};
 static const char *const explaining_words[] = {"how", "why", NULL};
 /** The parts of a variable's name that say what kind of value it holds, not whose: they name no variable alone. */
+/**
+ * Names so ordinary in English that a word of a question is read as a repo of that name only when the question also
+ * gives the repo's key or org, or writes the name as code: "the host" means a host, not `spisor/archive/host`.
+ */
+static const char *const ordinary_names[] = {
+    "host",     "library", "core",    "back",     "docs",    "records",   "interface", "runtime", "engine",
+    "workflows", "standard", "dashboard", "loader", "proxy",  "app",       "apps",      "api",     "cli",
+    "common",   "shared",  "tools",   "utils",    "server",  "client",    "web",       "site",    "data",
+    "config",   "plugin",  "plugins", "test",     "tests",   "build",     "main",      "kit",     "lib",
+    "examples", "scripts", "assets",  "templates", "archive", "source",   "store",     "home",    "notes",
+    "parts",    "tool",    "game",    "bot",      "mods",    "website",   "backend",   "frontend", NULL};
+
 static const char *const generic_parts[] = {"token", "key", "secret", "api", "id", "account", "password", "var",
                                             "env", "url", "name", NULL};
 
@@ -92,10 +106,10 @@ static const ask_shape shapes[] = {
     {"files written", writing, files, "writes-file", ANSWER_FILES, NEEDS_NOTHING},
     {"files read", reading_words, files, "reads-file", ANSWER_FILES, NEEDS_NOTHING},
     {"who-calls", calling, workflows, "calls-workflow", ANSWER_FACTS, NEEDS_NOTHING},
-    {"who-calls", calling, NULL, "references", ANSWER_REFERENCES, NEEDS_NOTHING},
+    {"who-calls", calling, NULL, "references", ANSWER_REFERENCES, NEEDS_SYMBOL},
     {"changed", changing, NULL, NULL, ANSWER_CHANGED, NEEDS_ENTITY},
     {"explains", explaining, NULL, NULL, ANSWER_EXPLAINS, NEEDS_ENTITY},
-    {"uses", using_words, NULL, "references", ANSWER_REFERENCES, NEEDS_NOTHING},
+    {"uses", using_words, NULL, "references", ANSWER_REFERENCES, NEEDS_SYMBOL},
     {"pinned-by", NULL, NULL, "pins", ANSWER_PINNED_BY, NEEDS_REPO},
     {"pins", pinning, NULL, "pins", ANSWER_PINS, NEEDS_REPO_OR_OBJECT},
     {"tasks", tasks_words, NULL, NULL, ANSWER_TASKS, NEEDS_REPO_OR_ORG},
@@ -260,6 +274,53 @@ static int asks_pinned_by(const ask_reading *reading) {
            !has_any(&reading->words, asking_the_subject);
 }
 
+static char *symbol_asked(const char *question, const ask_reading *reading, const char *const *group);
+static int is_question_word(const char *word);
+
+/**
+ * Whether the question writes a name as code: in backticks or quotes, or spelt with an underscore, a digit or a
+ * capital after its first letter (`runtime_state_path`, `processRun`).
+ */
+static int written_as_code(const char *question, const char *name) {
+    size_t length = strlen(name);
+    const char *at = strstr(question, name);
+    size_t index;
+    for (index = 0; index < length; index++) {
+        if (name[index] == '_' || isdigit((unsigned char)name[index]) ||
+            (index > 0 && isupper((unsigned char)name[index]))) {
+            return 1;
+        }
+    }
+    while (at != NULL) {
+        char before = at > question ? at[-1] : ' ';
+        char after = at[length];
+        if (strchr("`'\"", before) != NULL && before == after) {
+            return 1;
+        }
+        at = strstr(at + 1, name);
+    }
+    return 0;
+}
+
+/** Whether a name, or a name holding it as an underscore-separated part, is posted by some code file. */
+static int symbol_is_posted(read_context *context, const char *symbol) {
+    sqlite3_stmt *query = read_prepare(context, "SELECT 1 FROM name WHERE text = ?1 OR text GLOB ?1 || '_*' OR text GLOB "
+                                                "'*_' || ?1 OR text GLOB '*_' || ?1 || '_*' LIMIT 1");
+    int posted;
+    sqlite3_bind_text(query, 1, symbol, -1, SQLITE_STATIC);
+    posted = query != NULL && sqlite3_step(query) == SQLITE_ROW;
+    sqlite3_finalize(query);
+    return posted;
+}
+
+/** Whether the shape's words are followed by a name written as code that some file posts. */
+static int names_a_symbol(read_context *context, const ask_reading *reading, const ask_shape *shape) {
+    char *symbol = symbol_asked(reading->question, reading, shape->first);
+    int named = symbol != NULL && written_as_code(reading->question, symbol) && symbol_is_posted(context, symbol);
+    free(symbol);
+    return named;
+}
+
 /** Whether a `writes-file` fact in scope has the object word in its target. */
 static int object_is_written(read_context *context, const ask_reading *reading) {
     const char *object = shape_object(reading);
@@ -285,6 +346,9 @@ static int needs_met(read_context *context, ask_reading *reading, const ask_shap
     }
     if (shape->needs == NEEDS_WRITTEN_OBJECT) {
         return object_is_written(context, reading);
+    }
+    if (shape->needs == NEEDS_SYMBOL) {
+        return names_a_symbol(context, reading, shape);
     }
     if (shape->needs == NEEDS_REPO_OR_OBJECT) {
         return reading->repos.count > 0 || strcmp(shape_object(reading), "?") != 0;
@@ -411,7 +475,6 @@ static void find_variables(read_context *context, ask_reading *reading) {
                                                 "f.variable");
     size_t best_distinctive = 0;
     size_t best_total = 0;
-    string_list_init(&reading->variables);
     while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
         const char *variable = (const char *)sqlite3_column_text(query, 0);
         size_t distinctive = 0;
@@ -448,6 +511,17 @@ static void find_variables(read_context *context, ask_reading *reading) {
     sqlite3_finalize(query);
 }
 
+/** Whether some `reads-env` fact in scope names the variable. */
+static int variable_is_read(read_context *context, const char *variable) {
+    sqlite3_stmt *query = read_prepare(context, "SELECT 1 FROM fact_reads_env f JOIN scope_file c ON c.repo = f.repo AND "
+                                                "c.file = f.file AND c.blob = f.blob WHERE f.variable = ?1 LIMIT 1");
+    int read;
+    sqlite3_bind_text(query, 1, variable, -1, SQLITE_STATIC);
+    read = query != NULL && sqlite3_step(query) == SQLITE_ROW;
+    sqlite3_finalize(query);
+    return read;
+}
+
 /** The repo's org and account, into new strings the caller frees, either NULL when the index has none. */
 static void repo_owner(read_context *context, const char *repo, char **org, char **account) {
     sqlite3_stmt *query = read_prepare(context, "SELECT org, account FROM repo WHERE key = ?");
@@ -482,6 +556,38 @@ static int in_named_org(read_context *context, const ask_reading *reading, const
     free(org);
     free(account);
     return inside;
+}
+
+static int is_ordinary_name(const char *name) {
+    size_t index;
+    for (index = 0; ordinary_names[index] != NULL; index++) {
+        if (text_equal_ignoring_case(ordinary_names[index], name)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static const char *last_part(const char *key);
+
+/**
+ * Keeps a repo named only by an ordinary word when the question also gives its key, names its org, or writes the
+ * name as code.
+ */
+static void drop_ordinary_names(read_context *context, ask_reading *reading) {
+    string_list kept;
+    size_t index;
+    string_list_init(&kept);
+    for (index = 0; index < reading->repos.count; index++) {
+        const char *key = reading->repos.items[index];
+        const char *name = last_part(key);
+        if (!is_ordinary_name(name) || string_list_contains(&reading->words, key) ||
+            in_named_org(context, reading, key) || written_as_code(reading->question, name)) {
+            string_list_push(&kept, key);
+        }
+    }
+    string_list_free(&reading->repos);
+    reading->repos = kept;
 }
 
 static const char *last_part(const char *key) {
@@ -595,10 +701,18 @@ static void read_question(read_context *context, const char *question, ask_readi
                "SELECT key, name, (SELECT count(*) FROM org o WHERE lower(o.name) = lower(org.name)) FROM org WHERE "
                "kind IN ('org', 'sub-org') ORDER BY key",
                &reading->words, &reading->orgs);
+    drop_ordinary_names(context, reading);
     settle_shared_names(context, reading);
     reading->since = since_word(&reading->words);
     reading->variable = variable_asked(question);
-    find_variables(context, reading);
+    if (reading->variable != NULL && !variable_is_read(context, reading->variable)) {
+        free(reading->variable);
+        reading->variable = NULL;
+    }
+    string_list_init(&reading->variables);
+    if (has_any(&reading->words, secret_words)) {
+        find_variables(context, reading);
+    }
     reading->shape = choose_shape(context, reading);
     reading->what_is = reading->shape == NULL && reading->repos.count > 0 && reading->words.count >= 2 &&
                        strcmp(reading->words.items[0], "what") == 0 &&
@@ -982,12 +1096,12 @@ static int in_group(const char *word, const char *const *group) {
  * The symbol a references shape asks about, spelt as the question spells it, since identifiers are compared by case:
  * the first word after the shape's own word that is neither a question word nor another of the shape's words.
  */
-static char *symbol_asked(const char *question, const ask_reading *reading) {
+static char *symbol_asked(const char *question, const ask_reading *reading, const char *const *group) {
     size_t index;
     int after = 0;
     for (index = 0; index < reading->words.count; index++) {
         const char *word = reading->words.items[index];
-        if (in_group(word, reading->shape->first)) {
+        if (in_group(word, group)) {
             after = 1;
         } else if (after && !is_question_word(word)) {
             size_t length = strlen(word);
@@ -1021,7 +1135,7 @@ static const char references_sql[] =
  * for `processes`), once per file with the line it first appears on and the names it posts.
  */
 static int answer_references(read_context *context, const char *question, const ask_reading *reading) {
-    char *symbol = symbol_asked(question, reading);
+    char *symbol = symbol_asked(question, reading, reading->shape->first);
     sqlite3_stmt *query;
     answer_item *item;
     char *note;
@@ -1109,7 +1223,7 @@ static int answer_shape(read_context *context, const ask_reading *reading) {
     }
     switch (shape->answer) {
     case ANSWER_TASKS:
-        if (shape_queue(context, &reading->repos, &reading->orgs)) {
+        if (has_any(&reading->words, queue_words) && shape_queue(context, &reading->repos, &reading->orgs)) {
             return 1;
         }
         return answer_tasks(context, reading);
@@ -1186,29 +1300,28 @@ static char *section_key(const ranked_section *section) {
     return sqlite3_mprintf("%s/%s:%lld", section->repo, section->file, section->line);
 }
 
-/** The section of the doc a target names, or of its folder's README, that best matches the question's words. */
+/** The sections of the doc a target names, or of its folder's README, that answer the question's words. */
 static void add_target_section(read_context *context, const ask_reading *reading, const doc_key *key, size_t *rank,
                                string_list *listed) {
-    ranked_section best;
-    char *name;
-    answer_item *item;
-    if (!tarn_rank_best_in_doc(context, &reading->terms, key->repo, key->file, &best)) {
-        return;
+    ranked_section best[RANK_SECTIONS_PER_LINKED_DOC];
+    size_t count = tarn_rank_best_in_doc(context, &reading->terms, key->repo, key->file, best);
+    size_t index;
+    for (index = 0; index < count; index++) {
+        char *name = section_key(&best[index]);
+        if (!string_list_contains(listed, name)) {
+            answer_item *item = answer_add_item(&context->answer, "section", 1);
+            answer_add_number(item, "rank", (long long)++*rank, ANSWER_SHOW_VALUE);
+            answer_add_text(item, "name", name, ANSWER_SHOW_VALUE);
+            answer_add_text(item, "title", best[index].title, ANSWER_SHOW_VALUE);
+            add_kind_fields(item, best[index].kind);
+            answer_add_text(item, "via", "faq", ANSWER_SHOW_NAMED);
+            answer_add_text(item, "repo", best[index].repo, ANSWER_SHOW_HIDDEN);
+            answer_add_text(item, "file", best[index].file, ANSWER_SHOW_HIDDEN);
+            string_list_push(listed, name);
+        }
+        sqlite3_free(name);
+        tarn_ranked_section_free(&best[index]);
     }
-    name = section_key(&best);
-    if (!string_list_contains(listed, name)) {
-        item = answer_add_item(&context->answer, "section", 1);
-        answer_add_number(item, "rank", (long long)++*rank, ANSWER_SHOW_VALUE);
-        answer_add_text(item, "name", name, ANSWER_SHOW_VALUE);
-        answer_add_text(item, "title", best.title, ANSWER_SHOW_VALUE);
-        add_kind_fields(item, best.kind);
-        answer_add_text(item, "via", "faq", ANSWER_SHOW_NAMED);
-        answer_add_text(item, "repo", best.repo, ANSWER_SHOW_HIDDEN);
-        answer_add_text(item, "file", best.file, ANSWER_SHOW_HIDDEN);
-        string_list_push(listed, name);
-    }
-    sqlite3_free(name);
-    tarn_ranked_section_free(&best);
 }
 
 static void follow_faq_targets(read_context *context, const ask_reading *reading, sqlite3_stmt *entry, size_t *rank,

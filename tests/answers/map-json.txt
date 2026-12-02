@@ -4,7 +4,7 @@
   {"kind": "org", "depth": 0, "key": "acme", "reason": "family"},
   {"kind": "sub-org", "depth": 1, "key": "acme/beta", "reason": "account-name"},
   {"kind": "repo", "depth": 2, "key": "acme/beta/tool", "purpose_missing": 1},
-  {"kind": "repo", "depth": 1, "key": "acme/docs", "purpose": "The acme org.", "follows_tarn": "1", "open_tasks": 1},
+  {"kind": "repo", "depth": 1, "key": "acme/docs", "purpose": "The acme org.", "follows_tarn": "1", "open_tasks": 2},
   {"kind": "repo", "depth": 1, "key": "acme/engine", "purpose": "The acme engine, written in C.", "follows_tarn": "1", "open_tasks": 1},
   {"kind": "group", "depth": 1, "key": "acme/shared", "reason": "group"},
   {"kind": "repo", "depth": 2, "key": "acme/shared/lib", "purpose": "Shared helpers for the engine.", "open_tasks": 1},
