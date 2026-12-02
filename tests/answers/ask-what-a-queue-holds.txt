@@ -1,4 +1,4 @@
-scope: all orgs, 7 repos, branch development else default, 7 at local refs
+scope: all orgs, 8 repos, branch development else default, 8 at local refs
 read as  tasks  words acme queue hold  orgs acme
 queue  acme/docs  1 open, 1 closed
   task  AC-1  open  Make the engine fast  acme/docs/TASKS.md:5
@@ -7,8 +7,8 @@ section  2  kit/README.md:1  kit  current
 section  3  acme/engine/docs/queue.md:1  Event queue  current
 section  4  acme/docs/TASKS.md:1  Queue  record
 section  5  acme/docs/TASKS.md:5  AC-1 Make the engine fast  record
-section  6  acme/docs/guide/timers.md:5  Timeouts  current
-section  7  acme/engine/docs/README.md:1  engine  current
-section  8  acme/docs/guide/sinks.md:9  Budget  current
-section  9  acme/docs/records/<date>-review.md:1  Review  record
-section  10  acme/shared/lib/docs/README.md:1  docs/README.md  current
+section  6  acme/engine/docs/README.md:1  engine  current
+section  7  acme/docs/guide/timers.md:5  Timeouts  current
+section  8  acme/docs/guide/frames.md:5  Sending  current
+section  9  acme/shared/lib/docs/README.md:1  docs/README.md  current
+section  10  acme/docs/guide/sinks.md:9  Budget  current

@@ -1,0 +1,6 @@
+scope: all orgs, 8 repos, branch development else default, 8 at local refs
+read as  sections  words writes notes txt
+section  1  solo/notes/README.md:1  notes  current
+section  2  acme/beta/tool/docs/README.md:1  docs/README.md  current
+section  3  acme/engine/notes/scratch.md:1  Scratch  other
+section  4  acme/docs/specs/<date>-flush-design.md:5  Flush window  record
