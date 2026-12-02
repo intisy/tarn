@@ -342,24 +342,58 @@ static int add_queue(read_context *context, const char *repo) {
     return open + closed > 0;
 }
 
-int shape_queue(read_context *context, const string_list *repos, const string_list *orgs) {
-    sqlite3_stmt *query = read_prepare(context, "SELECT DISTINCT s.repo FROM scope_file s JOIN repo r ON r.key = s.repo "
-                                                "WHERE (s.file = 'TASKS.md' OR s.file GLOB '*/TASKS.md') AND (s.repo = ?1 "
-                                                "OR (?2 AND (r.org = ?1 OR r.org GLOB ?1 || '/*'))) ORDER BY s.repo");
-    const string_list *names = repos->count > 0 ? repos : orgs;
-    size_t index;
+#define QUEUE_FILE_CONDITION "(s.file = 'TASKS.md' OR s.file GLOB '*/TASKS.md')"
+
+/** Each repo in scope holding a queue that the statement's one parameter selects, into queues once each. */
+static int collect_queues(read_context *context, const char *sql, const char *name, string_list *queues) {
+    sqlite3_stmt *query = read_prepare(context, sql);
     int found = 0;
-    for (index = 0; query != NULL && index < names->count; index++) {
-        sqlite3_reset(query);
-        sqlite3_bind_text(query, 1, names->items[index], -1, SQLITE_STATIC);
-        sqlite3_bind_int(query, 2, repos->count == 0);
-        while (sqlite3_step(query) == SQLITE_ROW) {
-            char *repo = memory_copy_string((const char *)sqlite3_column_text(query, 0));
-            found |= add_queue(context, repo);
-            free(repo);
+    sqlite3_bind_text(query, 1, name, -1, SQLITE_STATIC);
+    while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        const char *repo = (const char *)sqlite3_column_text(query, 0);
+        found = 1;
+        if (!string_list_contains(queues, repo)) {
+            string_list_push(queues, repo);
         }
     }
     sqlite3_finalize(query);
+    return found;
+}
+
+/**
+ * The queues that hold a repo's tasks: its own, else those of the repos beside it in its folder (a project's docs
+ * repo), else those of its org's docs trees.
+ */
+static void queues_of_repo(read_context *context, const char *repo, string_list *queues) {
+    if (collect_queues(context, "SELECT DISTINCT s.repo FROM scope_file s WHERE s.repo = ?1 AND " QUEUE_FILE_CONDITION,
+                       repo, queues) ||
+        collect_queues(context, "SELECT DISTINCT s.repo FROM scope_file s JOIN repo q ON q.key = s.repo JOIN repo r ON "
+                                "r.key = ?1 WHERE q.parent IS r.parent AND " QUEUE_FILE_CONDITION " ORDER BY s.repo",
+                       repo, queues)) {
+        return;
+    }
+    collect_queues(context, "SELECT DISTINCT s.repo FROM scope_file s JOIN repo q ON q.key = s.repo JOIN repo r ON r.key "
+                            "= ?1 WHERE q.org IS r.org AND s.org_tree AND " QUEUE_FILE_CONDITION " ORDER BY s.repo",
+                   repo, queues);
+}
+
+int shape_queue(read_context *context, const string_list *repos, const string_list *orgs) {
+    string_list queues;
+    size_t index;
+    int found = 0;
+    string_list_init(&queues);
+    for (index = 0; index < repos->count; index++) {
+        queues_of_repo(context, repos->items[index], &queues);
+    }
+    for (index = 0; index < orgs->count; index++) {
+        collect_queues(context, "SELECT DISTINCT s.repo FROM scope_file s JOIN repo r ON r.key = s.repo WHERE (r.org = ?1 "
+                                "OR r.org GLOB ?1 || '/*' OR r.parent = ?1) AND " QUEUE_FILE_CONDITION " ORDER BY s.repo",
+                       orgs->items[index], &queues);
+    }
+    for (index = 0; index < queues.count; index++) {
+        found |= add_queue(context, queues.items[index]);
+    }
+    string_list_free(&queues);
     return found;
 }
 

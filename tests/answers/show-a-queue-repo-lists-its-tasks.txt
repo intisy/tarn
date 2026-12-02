@@ -6,6 +6,7 @@ repo  acme/docs  org acme  follows tarn 1  main at <commit> (local branch)
   doc  acme/docs/RULES.md  Rules
   doc  acme/docs/guide/frames.md  Frames
   doc  acme/docs/guide/hosts.md  Hosts
+  doc  acme/docs/guide/links.md  Links
   doc  acme/docs/guide/sinks.md  Sink watermark
   doc  acme/docs/guide/timers.md  Timers
   facts  calls-workflow  0
@@ -15,4 +16,5 @@ repo  acme/docs  org acme  follows tarn 1  main at <commit> (local branch)
   facts  reads-file  0
   facts  references  0
   task  AC-1  open  Make the engine fast  acme/docs/TASKS.md:5
+  task  AC-3  blocked  Write the release notes  acme/docs/TASKS.md:9
   change  <commit>  <date>  tarn-test  the fixture
