@@ -1,5 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  sections  words every limit kept
+read as  sections  words every limit kept  instead none: no typed shape fits these words
 faq  Where are the limits kept?  acme/docs/FAQ.md:10
   section  1  acme/docs/RULES.md:3  Limits  current  via faq
 section  2  acme/docs/records/<date>-review.md:1  Review  record

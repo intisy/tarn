@@ -30,10 +30,23 @@ and the rules read from git and the index.
 ## The repos snapshot
 
 Rules 4 and 5, and the `org-repos` block of `generated.md`, depend on facts outside the tree: which repos are
-private, which follow the standard, and what each is for. The checker never calls the network to learn them.
-`tarn hosts --account <owner> --snapshot <file>` writes a snapshot of them from the provider's API, and the docs
-workflow hands it over as `tarn check --snapshot <file> --repository <owner>/<name>`, where the second names the repo
-being checked.
+private, which follow the standard, and what each is for. tarn never calls a provider's API to learn them (spisor rev
+305). The org's repos come from naula: `tarn check` runs `naula repos <org> --json`, an optional external program
+found as git is, which lists each account of the org with the user's own git credentials; the org is the folder a
+root holds the checked repo under, else the account of its primary remote. A listed repo whose checkout the root
+holds gives its version file and purpose sentence; one not on disk counts as `not` and has no purpose, since tarn
+reads no host's files. `--snapshot <file> --repository <owner>/<name>` gives the same facts as a file instead, the
+second naming the repo being checked. Without either, or with `--quick`, which runs no program, the rules that need
+the org's repos are skipped and the report says why in one line, `warned .:0 org-unlisted`; naula listing an
+account with no credential is warned `org-listed-anonymously`, since its private repos are missing. Where the checks
+that need private access run is wherever someone runs `tarn check` with naula and their own access; the docs workflow
+holds no credential and runs the anonymous checks alone.
+
+Whether a linked repo exists and is public needs no listing: an anonymous `git ls-remote` of its URL answers it on
+any host, with no secret. git is run as tarn runs every program, from absolute `PATH` entries, from a folder inside
+no repo, with every credential helper, askpass program and extra header switched off, `GIT_TERMINAL_PROMPT=0`, and
+20 seconds to answer. The checked repo is public when its own primary remote answers, unless the listing says
+otherwise.
 
 1. The snapshot is a text file of one line per repo, `<owner>/<name> <public|private> <follows|not|archived>`, then
    ` - <purpose>` when the repo's purpose sentence is known (see `folder-readme.md` rule 10), and nothing else: no
@@ -55,18 +68,21 @@ being checked.
    of the word. Names are compared ignoring case, as GitHub does. Fenced code blocks and inline code are read too,
    since a name in code is published all the same; only the link rules skip code.
 4. In a repo the snapshot marks `public`, naming a repo it marks `private` is refused as `public-names-private`, once
-   per repo per line. A private repo may name any repo.
+   per repo per line. A private repo may name any repo. In a public repo, a link into
+   `https://github.com/<owner>/<name>` that the snapshot does not list is asked of its host with the anonymous
+   `git ls-remote` above: one that does not answer is refused as `public-names-private` (private or gone), and one that
+   gives no answer either way is warned `link-unchecked`, once per repo.
 5. A link whose target is `https://github.com/<owner>/<name>` (or `http://`, with or without `www.`, in any case),
    with anything after it, a clone URL's `.git` ending the name included, into a repo the snapshot marks `not` is
    refused as `link-into-nonstandard`. A link into a repo marked `follows`, into the repo being checked, and into
    anything the snapshot does not list (an outside site) passes, and so do the lines of an `org-repos` block (see
    `generated.md`), whose job is to list the repos that do not follow yet. Links inside fenced or inline code are not
    links and are skipped.
-   A known limit: the snapshot lists the repos of the checked repo's owner only, so a link into a repo
-   of another owner passes whether or not that repo follows, since the checker never calls the network to find out.
+   A known limit: the snapshot lists the repos of the checked repo's org only, so a link into a repo of another org
+   passes whether or not that repo follows, since an anonymous probe tells existence and nothing more.
 6. The rules read every file the descent walk reads: each README and prose file of the tree.
-7. Without a snapshot both rules are skipped, an `org-repos` block is left as it is, and the report says so in one
-   line, `warned .:0 snapshot-absent`.
+7. Without the org's repos, rule 4 on names and rule 5 are skipped, an `org-repos` block is left as it is, and the
+   report says so in one line, `warned .:0 org-unlisted`; the link probe of rule 4 still runs.
 
 ## Size budget
 

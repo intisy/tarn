@@ -1,6 +1,5 @@
 #include "org_repos.h"
 
-#include "hosts.h"
 #include "memory.h"
 #include "snapshot.h"
 #include "text.h"
@@ -75,7 +74,7 @@ static char *plain_purpose(const char *purpose) {
     char *plain = memory_allocate(strlen(purpose) * 2 + 1);
     size_t length = 0;
     const char *scan;
-    hosts_strip_controls(stripped);
+    text_strip_controls(stripped);
     for (scan = stripped; *scan != '\0'; scan++) {
         if (*scan == '<' || *scan == '[' || *scan == ']') {
             plain[length++] = '\\';

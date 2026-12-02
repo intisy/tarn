@@ -33,7 +33,8 @@ Blocks inside a doc that the checker writes, never a person.
 4. The checker skips fenced code blocks and inline code when it reads markers and lines.
 5. The checker regenerates each block and compares it with the file. A `source-children` block is regenerated from
    the source folder, and a difference is refused as `generated-block-stale` at the block's first line. An `org-repos`
-   block is regenerated from the repos snapshot when one is given and left as it is when none is. It goes stale when
+   block is regenerated from the repos snapshot when the org's repos were had (from naula or a snapshot file) and
+   left as it is when they were not. It goes stale when
    the org changes, or a repo's purpose sentence does, which no push to the docs repo can see, so its difference is
    warned and never refused: a repo the snapshot gives for the block (rule 2) that the block lacks is
    `org-misses-repo` at the block's first line, and a line naming a repo the snapshot does not list at all is

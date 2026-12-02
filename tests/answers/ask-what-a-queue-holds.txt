@@ -1,8 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  tasks  words acme queue hold  orgs acme
-queue  acme/docs  2 open, 1 closed
-  task  AC-1  open  Make the engine fast  acme/docs/TASKS.md:5
-  task  AC-3  blocked  Write the release notes  acme/docs/TASKS.md:9
+read as  sections  words acme queue hold  orgs acme  unrouted: no repo key or name written as code names the subject  instead tarn ask "tasks acme"
 section  1  acme/docs/README.md:1  acme  current
 section  2  kit/README.md:1  kit  current
 section  3  acme/engine/docs/queue.md:1  Event queue  current

@@ -1,7 +1,8 @@
 name: Check docs
 
-# The checker never calls the network, so `tarn hosts` lists the owner's repos into a snapshot file it reads.
-# A caller grants contents: read, and issues: write for warn mode.
+# The job holds no credential and passes none: it runs the anonymous checks alone, a link a public tree makes into a
+# repo asked of its host with an anonymous git ls-remote. Checks that need the org's repos run wherever someone runs
+# `tarn check` with naula and their own access. A caller grants contents: read, and issues: write for warn mode.
 on:
   workflow_call:
     inputs:
@@ -19,15 +20,6 @@ on:
         required: false
         type: string
         default: ''
-      app-client-id:
-        description: 'The client id of the tarn-reader GitHub App; with app-key it lists the owner''s private repos'
-        required: false
-        type: string
-        default: ''
-    secrets:
-      app-key:
-        description: 'The tarn-reader App''s private key; without it the job token sees public repos only'
-        required: false
 
 jobs:
   docs:
@@ -80,54 +72,17 @@ jobs:
           cmake --build "$RUNNER_TEMP/tarn-build" --target tarn --parallel
           echo "TARN=$RUNNER_TEMP/tarn-build/tarn" >> "$GITHUB_ENV"
 
-      - name: Warn that private repos are unseen
-        id: app
-        shell: bash
-        env:
-          HAS_APP: ${{ secrets.app-key != '' && inputs.app-client-id != '' }}
-        run: |
-          echo "given=$HAS_APP" >> "$GITHUB_OUTPUT"
-          if [ "$HAS_APP" != true ]; then
-            echo "::warning::No tarn-reader App was given, so the snapshot holds public repos only and no private repo can be checked for."
-          fi
-
-      - name: Mint the App's read-only token
-        id: token
-        if: ${{ steps.app.outputs.given == 'true' }}
-        uses: actions/create-github-app-token@v3
-        with:
-          client-id: ${{ inputs.app-client-id }}
-          private-key: ${{ secrets.app-key }}
-          owner: ${{ github.repository_owner }}
-          permission-contents: read
-          permission-metadata: read
-
-      - name: Write the repos snapshot
-        shell: bash
-        env:
-          TARN_TOKEN: ${{ steps.token.outputs.token || github.token }}
-          OWNER: ${{ github.repository_owner }}
-        run: |
-          set -euo pipefail
-          export TARN_CACHE="$RUNNER_TEMP/tarn-cache" TARN_STATE="$RUNNER_TEMP/tarn-state"
-          mkdir -p "$TARN_CACHE" "$TARN_STATE"
-          snapshot="$RUNNER_TEMP/repos.snapshot"
-          "$TARN" hosts --account "$OWNER" --snapshot "$snapshot"
-          echo "TARN_SNAPSHOT=$snapshot" >> "$GITHUB_ENV"
-          echo "The snapshot lists $(wc -l < "$snapshot") repos."
-
       - name: Check
         if: ${{ inputs.mode == 'check' }}
         shell: bash
-        run: '"$TARN" check --snapshot "$TARN_SNAPSHOT" --repository "$GITHUB_REPOSITORY" repository'
+        run: '"$TARN" check repository'
 
       - name: Collect the findings
         if: ${{ inputs.mode == 'warn' }}
         shell: bash
         run: |
           set -euo pipefail
-          "$TARN" check --warn-only --snapshot "$TARN_SNAPSHOT" --repository "$GITHUB_REPOSITORY" repository \
-            > "$RUNNER_TEMP/findings.txt"
+          "$TARN" check --warn-only repository > "$RUNNER_TEMP/findings.txt"
           cat "$RUNNER_TEMP/findings.txt"
 
       - name: Keep the Docs drift issue

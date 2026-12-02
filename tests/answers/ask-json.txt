@@ -1,7 +1,7 @@
 {"command": "ask",
  "scope": {"kind": "scope", "description": "all orgs", "repo_count": 8, "repos": "8 repos", "branch": "development else default", "local_ref_count": 8, "local_refs": "8 at local refs", "question": "how does the host drain the event queue"},
  "items": [
-  {"kind": "read as", "depth": 0, "shape": "sections", "words": "host drain event queue"},
+  {"kind": "read as", "depth": 0, "shape": "sections", "words": "host drain event queue", "instead": ""},
   {"kind": "faq", "depth": 0, "question": "How does a timeout fire when the host drains the queue?", "at": "acme/docs/FAQ.md:18"},
   {"kind": "section", "depth": 1, "rank": 1, "name": "acme/docs/guide/timers.md:5", "title": "Timeouts", "tarn_kind": "current", "record": 0, "via": "faq", "repo": "acme/docs", "file": "guide/timers.md", "section_rank": 2},
   {"kind": "section", "depth": 0, "rank": 2, "name": "acme/engine/docs/queue.md:1", "title": "Event queue", "tarn_kind": "current", "record": 0, "repo": "acme/engine", "file": "docs/queue.md", "score": "9.7201", "excerpt": "The host drains the event queue on its own thread.", "section_rank": 1},
