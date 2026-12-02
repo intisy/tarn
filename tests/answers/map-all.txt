@@ -1,4 +1,4 @@
-scope: all orgs, 7 repos, branch development else default, 7 at local refs
+scope: all orgs, 8 repos, branch development else default, 8 at local refs
 org  acme  by family
   sub-org  acme/beta  by account-name
     repo  acme/beta/tool  (no purpose sentence)
@@ -11,3 +11,4 @@ org  kit  by family
   repo  kit/parts  The parts, scripted in Python.
 org  solo  by family
   repo  solo/notes  (no purpose sentence)  no remote
+  repo  solo/tool  The solo tool, a second repo named tool.

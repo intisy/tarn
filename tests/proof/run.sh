@@ -1,8 +1,8 @@
 #!/bin/sh
 # usage: tests/proof/run.sh <tarn executable> <output folder>
 # The proof grades tarn's output verbatim, never a composed answer (intisy/docs tarn two spec section 13). It indexes
-# the root first, fetched, with the proof's own records left out: they quote every question verbatim, and a search
-# that finds the question it was asked proves nothing.
+# the root first, fetched, with the proof's own records and version 1's proof records left out: they quote every
+# question verbatim, and a search that finds the question it was asked proves nothing.
 set -u
 tarn=$1
 out=$2
@@ -31,6 +31,7 @@ commits() {
 }
 
 "$tarn" index --fetch --exclude '*/records/*tarn-two-proof*' --exclude '*/plans/*tarn-two-holdout*' \
+    --exclude '*/records/*the-proof*' \
     > "$out/index.log" 2>&1
 echo "index exit: $?" >> "$out/index.log"
 : > "$out/commands.tsv"

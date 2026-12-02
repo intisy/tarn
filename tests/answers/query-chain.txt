@@ -1,4 +1,4 @@
-scope: all orgs, 7 repos, branch development else default, 7 at local refs
+scope: all orgs, 8 repos, branch development else default, 8 at local refs
 acme  contains* (1 step)  acme/beta  kind=sub-org
 acme  contains* (1 step)  acme/docs  kind=repo
 acme  contains* (1 step)  acme/engine  kind=repo

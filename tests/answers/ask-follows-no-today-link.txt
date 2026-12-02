@@ -1,9 +1,9 @@
 {"command": "ask",
- "scope": {"kind": "scope", "description": "all orgs", "repo_count": 7, "repos": "7 repos", "branch": "development else default", "local_ref_count": 7, "local_refs": "7 at local refs", "question": "where are the limits kept"},
+ "scope": {"kind": "scope", "description": "all orgs", "repo_count": 8, "repos": "8 repos", "branch": "development else default", "local_ref_count": 8, "local_refs": "8 at local refs", "question": "where are the limits kept"},
  "items": [
   {"kind": "read as", "depth": 0, "shape": "sections", "words": "limits kept"},
   {"kind": "faq", "depth": 0, "question": "Where are the limits kept?", "at": "acme/docs/FAQ.md:10"},
   {"kind": "section", "depth": 1, "rank": 1, "name": "acme/docs/RULES.md:3", "title": "Limits", "tarn_kind": "current", "record": 0, "via": "faq", "repo": "acme/docs", "file": "RULES.md", "section_rank": 1},
-  {"kind": "section", "depth": 0, "rank": 2, "name": "acme/docs/records/<date>-review.md:1", "title": "Review", "tarn_kind": "record", "record": 1, "repo": "acme/docs", "file": "records/<date>-review.md", "score": "3.1481", "excerpt": "The host drains the event queue and checks each deadline. Limits are kept in seconds.", "section_rank": 2},
-  {"kind": "section", "depth": 0, "rank": 3, "name": "acme/docs/guide/sinks.md:9", "title": "Budget", "tarn_kind": "current", "record": 0, "repo": "acme/docs", "file": "guide/sinks.md", "score": "1.3006", "excerpt": "Each sink has a budget of bytes it may hold before it stops taking more, and the watermark that sets that budget is chosen from the queue length when the sink o...", "section_rank": 3}
+  {"kind": "section", "depth": 0, "rank": 2, "name": "acme/docs/records/<date>-review.md:1", "title": "Review", "tarn_kind": "record", "record": 1, "repo": "acme/docs", "file": "records/<date>-review.md", "score": "3.3292", "excerpt": "The host drains the event queue and checks each deadline. Limits are kept in seconds.", "section_rank": 2},
+  {"kind": "section", "depth": 0, "rank": 3, "name": "acme/docs/guide/sinks.md:9", "title": "Budget", "tarn_kind": "current", "record": 0, "repo": "acme/docs", "file": "guide/sinks.md", "score": "1.3761", "excerpt": "Each sink has a budget of bytes it may hold before it stops taking more, and the watermark that sets that budget is chosen from the queue length when the sink o...", "section_rank": 3}
  ]}

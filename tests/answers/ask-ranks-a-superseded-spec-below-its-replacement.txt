@@ -1,4 +1,4 @@
-scope: all orgs, 7 repos, branch development else default, 7 at local refs
+scope: all orgs, 8 repos, branch development else default, 8 at local refs
 read as  sections  words tick counter
 section  1  acme/docs/specs/<date>-new-ticks-design.md:5  Design  record
 section  2  acme/docs/specs/<date>-old-ticks-design.md:1  Old ticks  superseded

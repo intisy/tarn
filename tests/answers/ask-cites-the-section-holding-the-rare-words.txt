@@ -1,0 +1,13 @@
+scope: all orgs, 8 repos, branch development else default, 8 at local refs
+read as  sections  words host queue event frame checksum seal
+faq  How does a frame get its checksum seal?  acme/docs/FAQ.md:26
+  section  1  acme/docs/guide/frames.md:9  Sealing  current  via faq
+section  2  acme/engine/docs/queue.md:1  Event queue  current
+section  3  acme/docs/guide/frames.md:5  Sending  current
+section  4  acme/docs/guide/timers.md:5  Timeouts  current
+section  5  acme/docs/records/<date>-review.md:1  Review  record
+section  6  acme/docs/TASKS.md:1  Queue  record
+section  7  acme/engine/docs/lanes.md:1  Lanes  current
+section  8  acme/docs/guide/hosts.md:1  Hosts  current
+section  9  acme/docs/records/<date>-lanes.md:1  Lanes  record
+section  10  acme/engine/notes/scratch.md:1  Scratch  other
