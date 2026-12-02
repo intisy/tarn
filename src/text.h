@@ -49,4 +49,10 @@ int text_is_org_repos_line(const char *line, int *inside);
 /** Finds the next link at or after *position, skipping inline code; returns 0 when there is none. */
 int markdown_next_link(const char *line, size_t *position, markdown_link *out);
 
+/**
+ * Removes every control character from text read from outside the tree, C0, DEL and C1 alike, so printing it cannot
+ * move the cursor or change the terminal.
+ */
+void text_strip_controls(char *text);
+
 #endif

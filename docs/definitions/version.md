@@ -41,10 +41,12 @@ next.
 ## Adopting
 
 `tarn adopt repo --standard-ref <commit> [--write] [<repo root>]` and
-`tarn adopt org --standard-ref <commit> --snapshot <file> --repository <owner>/<name> [--write] [<repo root>]`
+`tarn adopt org --standard-ref <commit> [--snapshot <file> --repository <owner>/<name>] [--write] [<repo root>]`
 start a tree in one step. `<commit>` is the full 40-character `intisy/tarn` commit the workflow caller pins, since
-everything is pinned by commit while publishing is halted. `org` fills its `org-repos` block from the repos snapshot,
-so it requires `--snapshot` and `--repository`; `repo` refuses them, since nothing it writes reads them. A first
+everything is pinned by commit while publishing is halted. `org` fills its `org-repos` block from the org's repos as
+`tarn check` gets them (see `category.md`), from naula, or from `--snapshot` and `--repository` when they are given;
+when neither gives them it leaves the block empty and prints `org-unlisted: the org-repos block is left empty until
+naula can list the org`. `repo` refuses `--snapshot` and `--repository`, since nothing it writes reads them. A first
 argument `adopt` always means this command, so a repo root of that name is checked as `./adopt`.
 
 1. `adopt repo` plans `docs/VERSION` (`tarn 2`), `docs/README.md`, a `README.md` for every descent folder already
@@ -62,10 +64,9 @@ argument `adopt` always means this command, so a repo root of that name is check
    it keeps carries a refusal that an outside change caused (a repo turned private, a target that stopped
    following), which no push to this repo would show. The caller grants `contents: read` at the top and
    `issues: write` on the warn job alone, the one job that keeps that issue.
-   Both jobs pass the `tarn-reader` GitHub App, its client id from the `TARN_APP_CLIENT_ID` variable and its key
-   from the `TARN_APP_KEY` secret, from which `check-docs.yml` mints a short-lived read-only token to list the
-   owner's private repos with; without them the job token sees public repos only, so a private repo would be
-   missing from its own snapshot. It never passes `secrets: inherit`, which would hand every secret to the called workflow.
+   Neither job passes a secret or a variable: `check-docs.yml` holds no credential and runs the anonymous checks
+   alone (see `category.md`, "The repos snapshot"), so nothing a fork or a stranger runs can reach a private repo
+   through it. It never passes `secrets: inherit`, which would hand every secret to the called workflow.
 4. It prints one line per planned file, in the order above: `create <path>` for a file it writes, `keep <path>` for
    one that exists already under any case, which it never opens for writing. `adopt org` then prints
    `does-not-follow <owner>/<name>` for each repo its `org-repos` block marks as not following, sorted by name.
@@ -81,6 +82,6 @@ argument `adopt` always means this command, so a repo root of that name is check
    four cases it prints no plan and writes nothing; on a failed write it has printed the plan, and the files after the
    one that failed are not written.
 7. An adopted tree with nothing kept passes `tarn check` with only warnings: `prose-to-write` for each placeholder,
-   `purpose-missing` until the top README's first sentence is written, and `snapshot-absent` when it is checked
-   without a snapshot.
+   `purpose-missing` until the top README's first sentence is written, and `org-unlisted` when the org's repos
+   cannot be had.
 

@@ -1,5 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  sections  words timeout fire host drains queue
+read as  sections  words timeout fire host drains queue  instead none: no typed shape fits these words
 faq  How does a timeout fire when the host drains the queue?  acme/docs/FAQ.md:18
   section  1  acme/docs/guide/timers.md:5  Timeouts  current  via faq
 section  2  acme/engine/docs/queue.md:1  Event queue  current

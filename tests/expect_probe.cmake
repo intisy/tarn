@@ -1,0 +1,35 @@
+# With no org listing, a public tree's link into a repo is asked of its host anonymously: a repo that answers passes,
+# one that does not is refused as private or gone. The checked repo is public because its own remote answers. git's
+# global configuration points https://github.com/ at local bare repos, so the case reaches no network.
+# PROGRAM is tarn, TREE the tree to copy, WORK an empty folder.
+file(REMOVE_RECURSE "${WORK}")
+file(MAKE_DIRECTORY "${WORK}/remotes/someone")
+file(COPY "${TREE}/" DESTINATION "${WORK}/self")
+file(APPEND "${WORK}/self/docs/guide.md"
+    "\nIt builds on [answering](https://github.com/someone/answering) and [silent](https://github.com/someone/silent).\n")
+foreach(remote IN ITEMS self answering)
+    execute_process(COMMAND git init -q --bare "${WORK}/remotes/someone/${remote}" RESULT_VARIABLE result)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "git init --bare ${remote} failed")
+    endif()
+endforeach()
+execute_process(COMMAND git init -q WORKING_DIRECTORY "${WORK}/self")
+execute_process(COMMAND git remote add origin https://github.com/someone/self WORKING_DIRECTORY "${WORK}/self")
+if(WORK MATCHES "^/")
+    set(remotes "file://${WORK}/remotes/")
+else()
+    set(remotes "file:///${WORK}/remotes/")
+endif()
+file(WRITE "${WORK}/gitconfig" "[url \"${remotes}\"]\n\tinsteadOf = https://github.com/\n")
+set(ENV{GIT_CONFIG_GLOBAL} "${WORK}/gitconfig")
+execute_process(COMMAND "${PROGRAM}" check "${WORK}/self" RESULT_VARIABLE result OUTPUT_VARIABLE output
+    ERROR_VARIABLE errors)
+if(NOT "${result}" STREQUAL "1")
+    message(FATAL_ERROR "tarn check exited ${result}, expected 1\n${output}${errors}")
+endif()
+if(NOT output MATCHES "refused docs/guide.md:[0-9]+ public-names-private links into someone/silent, which does not answer")
+    message(FATAL_ERROR "the link into a repo that does not answer was not refused\n${output}")
+endif()
+if(output MATCHES "someone/answering" OR output MATCHES "link-unchecked")
+    message(FATAL_ERROR "a link into a repo that answers was reported\n${output}")
+endif()

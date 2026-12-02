@@ -39,8 +39,9 @@ typedef struct {
 } byte_buffer;
 
 #define SNAPSHOT_ABSENT                                                                                              \
-    "warned .:0 snapshot-absent no repos snapshot was given, so public-names-private and link-into-nonstandard "   \
-    "were skipped and org-repos blocks were left as they are\n"
+    "warned .:0 org-unlisted tarn cannot name the org of a repo with no remote outside a root, so "      \
+    "public-names-private on names in the text and link-into-nonstandard were skipped and org-repos blocks "  \
+    "were left as they are\n"
 #define PURPOSE_MISSING(path) \
     "warned " path ":1 purpose-missing the opening paragraph has no purpose sentence, which org-repos blocks and " \
     "tarn map show for this tree\n"
@@ -191,7 +192,8 @@ static const caller_line caller_lines[] = {
     {"      mode: check\n", 1},
     {"      mode: warn\n", 1},
     {"      default-branch: ${{ github.ref_name }}\n", 1},
-    {"      app-client-id: ${{ vars.TARN_APP_CLIENT_ID }}\n    secrets:\n      app-key: ${{ secrets.TARN_APP_KEY }}\n", 2},
+    {"secrets", 0},
+    {"TARN_", 0},
     {"inherit", 0},
 };
 

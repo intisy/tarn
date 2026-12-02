@@ -136,6 +136,10 @@ typedef struct {
     string_list variables;
     /** Each name several repos share that neither identity nor the question's org decided, with its candidates. */
     string_list ambiguous;
+    /** Why the words were read as the shape: the cue that made it unmistakable, NULL when none did. */
+    char *cue;
+    /** The shape the words' verbs fit when no unmistakable cue let ask run it, NULL when none fits. */
+    const ask_shape *suggested;
 } ask_reading;
 
 /** The question's words in lower case, with dots, slashes and hyphens kept so names such as `merge.yml` survive. */
@@ -413,18 +417,94 @@ static int names_exact_subject(const ask_reading *reading) {
     return reading->variable != NULL || reading->variables.count > 0 || strcmp(shape_object(reading), "?") != 0;
 }
 
+static char *formatted(const char *format, const char *value);
+
+/** Whether the words open with the shape's name, word by word, as `files written` is typed. */
+static int typed_first(const string_list *words, const char *name) {
+    size_t index = 0;
+    const char *at = name;
+    while (*at != '\0') {
+        size_t length = strcspn(at, " ");
+        if (index >= words->count || strlen(words->items[index]) != length ||
+            strncmp(words->items[index], at, length) != 0) {
+            return 0;
+        }
+        index++;
+        at += length + (at[length] == ' ');
+    }
+    return 1;
+}
+
+/**
+ * What makes a question's subject unmistakable, as a sentence, or NULL: a repo's whole key, or a name written as code
+ * (in backticks or quotes, an identifier's spelling, or a file or path with a dot or a slash). A plain word that happens
+ * to be a repo's name, an org's name or a part of a variable's name is not one: read as a shape it gave confident wrong
+ * facts (spisor rev 305).
+ */
+static char *unmistakable_cue(const ask_reading *reading) {
+    size_t index;
+    size_t repo;
+    for (index = 0; index < reading->words.count; index++) {
+        const char *word = reading->words.items[index];
+        char *spelt = spelt_as_asked(reading->question, word);
+        char *cue = NULL;
+        for (repo = 0; strchr(word, '/') != NULL && cue == NULL && repo < reading->repos.count; repo++) {
+            size_t length = strlen(reading->repos.items[repo]);
+            if (starts_ignoring_case(word, reading->repos.items[repo], length) &&
+                (word[length] == '\0' || word[length] == '/')) {
+                cue = formatted("the repo key %s", spelt);
+            }
+        }
+        if (cue == NULL && written_as_code(reading->question, spelt)) {
+            cue = formatted("%s written as code", spelt);
+        } else if (cue == NULL && (strchr(word, '.') != NULL || strchr(word, '/') != NULL)) {
+            cue = formatted("the file or path %s", spelt);
+        }
+        free(spelt);
+        if (cue != NULL) {
+            return cue;
+        }
+    }
+    return NULL;
+}
+
+static char *formatted(const char *format, const char *value) {
+    char *made = sqlite3_mprintf(format, value);
+    char *copy = memory_copy_string(made);
+    sqlite3_free(made);
+    return copy;
+}
+
 /**
  * A shape typed by its name as the first word; else none for a how or why question that names no exact subject, whose
  * answer is a section and never a list of facts; else the first shape whose words the question holds and whose
- * subject it names.
+ * subject it names, run only when an unmistakable cue names that subject and otherwise left as the suggestion.
  */
+static const ask_shape *fitting_shape(read_context *context, ask_reading *reading);
+
 static const ask_shape *choose_shape(read_context *context, ask_reading *reading) {
     size_t index;
+    const ask_shape *fitting;
     for (index = 0; reading->words.count > 0 && index < SHAPE_COUNT; index++) {
-        if (strcmp(reading->words.items[0], shapes[index].name) == 0 && needs_met(context, reading, &shapes[index])) {
+        if (typed_first(&reading->words, shapes[index].name) && needs_met(context, reading, &shapes[index])) {
+            reading->cue = formatted("the shape %s typed first", shapes[index].name);
             return &shapes[index];
         }
     }
+    fitting = fitting_shape(context, reading);
+    if (fitting == NULL) {
+        return NULL;
+    }
+    reading->cue = unmistakable_cue(reading);
+    if (reading->cue == NULL) {
+        reading->suggested = fitting;
+        return NULL;
+    }
+    return fitting;
+}
+
+static const ask_shape *fitting_shape(read_context *context, ask_reading *reading) {
+    size_t index;
     if (has_any(&reading->words, explaining_words) && !names_exact_subject(reading)) {
         return NULL;
     }
@@ -720,6 +800,7 @@ static void read_question(read_context *context, const char *question, ask_readi
 }
 
 static void free_reading(ask_reading *reading) {
+    free(reading->cue);
     free(reading->variable);
     string_list_free(&reading->variables);
     string_list_free(&reading->ambiguous);
@@ -746,6 +827,76 @@ static char *joined_list(const string_list *list, const char *separator) {
         strcat(text, list->items[index]);
     }
     return text;
+}
+
+/** The first of a list, NULL when it is empty. */
+static const char *first_item(const string_list *list) {
+    return list->count > 0 ? list->items[0] : NULL;
+}
+
+static const char *object_or_null(const ask_reading *reading) {
+    const char *object = shape_object(reading);
+    return strcmp(object, "?") != 0 ? object : NULL;
+}
+
+/** What a shape is asked about, as a caller would type it after the shape's name; NULL for a shape asked of nothing. */
+static char *shape_subject(const ask_reading *reading, const ask_shape *shape) {
+    const char *subject = NULL;
+    if (shape->needs == NEEDS_ENTITY && reading->has_entity == 1) {
+        return reading->entity.path != NULL ? formatted("%s", reading->entity.key) : memory_copy_string(reading->entity.key);
+    }
+    if (shape->needs == NEEDS_SYMBOL) {
+        return symbol_asked(reading->question, reading, shape->first);
+    }
+    if (shape->needs == NEEDS_REPO) {
+        subject = first_item(&reading->repos);
+    } else if (shape->needs == NEEDS_REPO_OR_ORG) {
+        subject = first_item(&reading->repos) != NULL ? first_item(&reading->repos) : first_item(&reading->orgs);
+    } else if (shape->needs == NEEDS_REPO_OR_OBJECT) {
+        subject = first_item(&reading->repos) != NULL ? first_item(&reading->repos) : object_or_null(reading);
+    } else if (shape->answer == ANSWER_READS_ENV) {
+        subject = reading->variable != NULL ? reading->variable : first_item(&reading->variables);
+    } else if (shape->needs != NEEDS_NOTHING || shape->answer == ANSWER_FACTS) {
+        subject = object_or_null(reading);
+    }
+    return subject != NULL ? memory_copy_string(subject) : NULL;
+}
+
+/** The command a caller can type to ask exactly this, which ask runs as the shape it names. */
+static char *typed_command(const ask_reading *reading, const ask_shape *shape) {
+    char *subject = shape_subject(reading, shape);
+    char *path = shape->needs == NEEDS_ENTITY && reading->has_entity == 1 ? reading->entity.path : NULL;
+    const char *since = shape->answer == ANSWER_CHANGED ? reading->since : NULL;
+    char *made = sqlite3_mprintf("tarn ask \"%s%s%s%s%s%s%s\"", shape->name, subject != NULL ? " " : "",
+                                 subject != NULL ? subject : "", path != NULL ? "/" : "", path != NULL ? path : "",
+                                 since != NULL ? " since " : "", since != NULL ? since : "");
+    char *copy = memory_copy_string(made);
+    sqlite3_free(made);
+    free(subject);
+    return copy;
+}
+
+/**
+ * How the question was routed, and the exact command a caller can type instead: a shape runs only on a cue that leaves
+ * no doubt, so a question whose verbs fit a shape without one is answered from sections and names the shape to type.
+ */
+static void add_routing(answer_item *item, const ask_reading *reading) {
+    const ask_shape *shape = reading->shape != NULL ? reading->shape : reading->suggested;
+    char *instead = shape != NULL ? typed_command(reading, shape)
+                    : reading->what_is ? formatted("tarn ask \"what-is %s\"", first_item(&reading->repos))
+                                       : NULL;
+    char *text;
+    if (reading->shape != NULL && reading->cue != NULL) {
+        text = sqlite3_mprintf("by %s", reading->cue);
+        answer_add_shown(item, "cue", reading->cue, text);
+        sqlite3_free(text);
+    } else if (reading->suggested != NULL) {
+        answer_add_shown(item, "cue", "none", "unrouted: no repo key or name written as code names the subject");
+    }
+    text = sqlite3_mprintf("instead %s", instead != NULL ? instead : "none: no typed shape fits these words");
+    answer_add_shown(item, "instead", instead != NULL ? instead : "", text);
+    sqlite3_free(text);
+    free(instead);
 }
 
 static void add_reading_item(read_context *context, const ask_reading *reading) {
@@ -789,6 +940,7 @@ static void add_reading_item(read_context *context, const ask_reading *reading) 
         answer_add_shown(item, "since", reading->since, text);
         sqlite3_free(text);
     }
+    add_routing(item, reading);
     free(terms);
     free(named);
     free(orgs);

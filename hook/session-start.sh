@@ -55,7 +55,7 @@ find_program() {
 }
 
 print_findings() {
-    findings=$("$1" check --quick "$2" 2>&1 | grep -v ' snapshot-absent ')
+    findings=$("$1" check --quick "$2" 2>&1 | grep -v ' org-unlisted ')
     [ -z "$findings" ] && return
     printf '%s\n' "$findings" | head -n "$line_limit"
     total=$(printf '%s\n' "$findings" | wc -l | tr -d ' ')

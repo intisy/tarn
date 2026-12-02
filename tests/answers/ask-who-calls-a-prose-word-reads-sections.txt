@@ -1,5 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  sections  words calls run engine
+read as  sections  words calls run engine  instead none: no typed shape fits these words
 section  1  acme/engine/docs/README.md:1  engine  current
 section  2  acme/docs/guide/hosts.md:1  Hosts  current
 section  3  acme/shared/lib/docs/README.md:1  docs/README.md  current

@@ -1,5 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  tasks  words open acme engine  names acme/engine
+read as  tasks  words open acme engine  names acme/engine  by the repo key acme/engine  instead tarn ask "tasks acme/engine"
 queue  acme/docs  2 open, 1 closed
   task  AC-1  open  Make the engine fast  acme/docs/TASKS.md:5
   task  AC-3  blocked  Write the release notes  acme/docs/TASKS.md:9

@@ -21,7 +21,9 @@ For a question about a project, ask `tarn` before opening any file:
 
 1. Run `tarn ask --json "<the question in its own words>"`. Its `scope` says which orgs and repos answered, at which
    branch, and how old the last fetch is; carry that with every fact you use. `read as` says which shape the words
-   were read as. A `shape` item counts what its shape found and says what it does not read (the languages the
+   were read as, the cue that let it run one, and `instead`, the typed command for the same question: plain words
+   run a shape only with a repo's whole key or a name written as code, so when `read as` says `unrouted`, run the
+   `instead` command for the facts. A `shape` item counts what its shape found and says what it does not read (the languages the
    identifier index leaves out, or that file writes and reads come from CMake only); the `fact` items under it (or
    `file` items, for `uses`), and items of kind `task` and `purpose`, are facts: use them as given, with where they
    were read (`at`). A `faq` item is an FAQ entry the question matches, with the sections it links to under it.

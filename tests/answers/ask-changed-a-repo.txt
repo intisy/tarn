@@ -1,5 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  changed  words changed acme engine  names acme/engine  about acme/engine
+read as  changed  words changed acme engine  names acme/engine  about acme/engine  by the shape changed typed first  instead tarn ask "changed acme/engine"
 shape  changed  2 changes to acme/engine, newest first, at most 10
   change  <commit>  <date>  tarn-test  stop the engine
   change  <commit>  <date>  tarn-test  the fixture

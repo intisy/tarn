@@ -1,5 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  sections  words host check deadline
+read as  sections  words host check deadline  instead none: no typed shape fits these words
 section  1  acme/docs/guide/timers.md:5  Timeouts  current
 section  2  acme/docs/records/<date>-review.md:1  Review  record
 section  3  acme/docs/guide/hosts.md:1  Hosts  current
