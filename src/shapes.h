@@ -34,8 +34,9 @@ int shape_explains(read_context *context, const tarn_target *target);
 int shape_changed(read_context *context, const tarn_target *target, const char *since, size_t limit);
 
 /**
- * A queue question: for each repo named that holds a `TASKS.md`, else each repo of an org named that does, a `queue`
- * item with its counts and its open tasks, as `show` lists them. Returns 1 when a queue answered.
+ * A queue question: the queues holding the tasks of each repo named (its own, else its folder's, else its org's docs
+ * tree's) and of each org named, each a `queue` item with its counts and every open, active and blocked task, as
+ * `show` lists them. Returns 1 when a queue answered.
  */
 int shape_queue(read_context *context, const string_list *repos, const string_list *orgs);
 /**
