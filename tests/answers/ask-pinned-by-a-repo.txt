@@ -1,4 +1,4 @@
-scope: all orgs, 7 repos, branch development else default, 7 at local refs
+scope: all orgs, 8 repos, branch development else default, 8 at local refs
 read as  pinned-by  words pins acme engine  names acme/engine
 shape  pinned-by  2 pins naming acme/engine; 1 computed pin in scope names no repo
   fact  acme/shared/lib  pins  acme/engine  pinned=<commit>  path=engine  resolution=exact  branch=main  commit_id=<commit>  extractor=package_pins  acme/shared/lib/package.json:1  matched_by remote

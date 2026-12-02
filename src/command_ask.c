@@ -35,7 +35,15 @@ typedef enum {
 } shape_answer;
 
 /** What a shape needs the words to name before it can be read: nothing, a path or place, or an indexed entity. */
-typedef enum { NEEDS_NOTHING, NEEDS_OBJECT, NEEDS_ENTITY, NEEDS_REPO, NEEDS_REPO_OR_ORG } shape_needs;
+typedef enum {
+    NEEDS_NOTHING,
+    NEEDS_OBJECT,
+    NEEDS_WRITTEN_OBJECT,
+    NEEDS_ENTITY,
+    NEEDS_REPO,
+    NEEDS_REPO_OR_ORG,
+    NEEDS_REPO_OR_OBJECT
+} shape_needs;
 
 /**
  * A shape the words can be read as: its name, which typed as the first word selects it, the words that select it, any
@@ -56,8 +64,8 @@ static const char *const files[] = {"file", "files", "path", "paths", NULL};
 static const char *const calling[] = {"call", "calls", "calling", "called", "caller", "callers", NULL};
 static const char *const workflows[] = {"workflow", "workflows", ".yml", NULL};
 static const char *const pinning[] = {"pin", "pins", "pinned", "pinning", NULL};
-static const char *const tasks_words[] = {"task", "tasks", "queue", NULL};
-static const char *const queue_words[] = {"queue", NULL};
+static const char *const tasks_words[] = {"task", "tasks", "queue", "queues", "open", "blocked", "active",
+                                          "pending", NULL};
 static const char *const using_words[] = {"use",        "uses",       "using",       "used",      "consume",
                                           "consumes",   "consuming",  "consumer",    "consumers", "reference",
                                           "references", "referencing", "mention",    "mentions",  NULL};
@@ -66,12 +74,21 @@ static const char *const changing[] = {"changed", "history", NULL};
 static const char *const explaining[] = {"explain",  "explains",   "explained", "explaining", "documents",
                                          "documented", "describes", "described", NULL};
 static const char *const asking_the_subject[] = {"does", "do", "did", NULL};
-static const char *const secret_words[] = {"secret", "secrets", "variable", "variables", "env", NULL};
-static const char *const passing[] = {"pass", "passes", "passed", "passing", "read", "reads", "reading", NULL};
+static const char *const secret_words[] = {"secret",      "secrets",  "variable", "variables", "env",
+                                           "token",       "tokens",   "key",      "keys",      "credential",
+                                           "credentials", "password", "passwords", NULL};
+static const char *const passing[] = {"pass",  "passes", "passed",  "passing", "read",     "reads",     "reading",
+                                      "use",   "uses",   "using",   "used",    "consume",  "consumes",  "need",
+                                      "needs", "take",   "takes",   "receive", "receives", "provide",   "provides",
+                                      NULL};
+static const char *const explaining_words[] = {"how", "why", NULL};
+/** The parts of a variable's name that say what kind of value it holds, not whose: they name no variable alone. */
+static const char *const generic_parts[] = {"token", "key", "secret", "api", "id", "account", "password", "var",
+                                            "env", "url", "name", NULL};
 
 static const ask_shape shapes[] = {
-    {"reads-env", secret_words, NULL, "reads-env", ANSWER_READS_ENV, NEEDS_NOTHING},
-    {"who-writes", writing, NULL, "writes-file", ANSWER_WHO_WRITES, NEEDS_OBJECT},
+    {"reads-env", secret_words, passing, "reads-env", ANSWER_READS_ENV, NEEDS_NOTHING},
+    {"who-writes", writing, NULL, "writes-file", ANSWER_WHO_WRITES, NEEDS_WRITTEN_OBJECT},
     {"files written", writing, files, "writes-file", ANSWER_FILES, NEEDS_NOTHING},
     {"files read", reading_words, files, "reads-file", ANSWER_FILES, NEEDS_NOTHING},
     {"who-calls", calling, workflows, "calls-workflow", ANSWER_FACTS, NEEDS_NOTHING},
@@ -80,7 +97,7 @@ static const ask_shape shapes[] = {
     {"explains", explaining, NULL, NULL, ANSWER_EXPLAINS, NEEDS_ENTITY},
     {"uses", using_words, NULL, "references", ANSWER_REFERENCES, NEEDS_NOTHING},
     {"pinned-by", NULL, NULL, "pins", ANSWER_PINNED_BY, NEEDS_REPO},
-    {"pins", pinning, NULL, "pins", ANSWER_PINS, NEEDS_NOTHING},
+    {"pins", pinning, NULL, "pins", ANSWER_PINS, NEEDS_REPO_OR_OBJECT},
     {"tasks", tasks_words, NULL, NULL, ANSWER_TASKS, NEEDS_REPO_OR_ORG},
 };
 
@@ -101,6 +118,10 @@ typedef struct {
     const char *since;
     /** The variable the question names in capitals, NULL when it names none. */
     char *variable;
+    /** The variables in scope the question's words name by their distinctive parts, best first. */
+    string_list variables;
+    /** Each name several repos share that neither identity nor the question's org decided, with its candidates. */
+    string_list ambiguous;
 } ask_reading;
 
 /** The question's words in lower case, with dots, slashes and hyphens kept so names such as `merge.yml` survive. */
@@ -239,9 +260,34 @@ static int asks_pinned_by(const ask_reading *reading) {
            !has_any(&reading->words, asking_the_subject);
 }
 
+/** Whether a `writes-file` fact in scope has the object word in its target. */
+static int object_is_written(read_context *context, const ask_reading *reading) {
+    const char *object = shape_object(reading);
+    sqlite3_stmt *query;
+    char *spelt;
+    int found;
+    if (strcmp(object, "?") == 0) {
+        return 0;
+    }
+    spelt = spelt_as_asked(reading->question, object);
+    query = read_prepare(context, "SELECT 1 FROM fact_writes_file f JOIN scope_file c ON c.repo = f.repo AND c.file = "
+                                  "f.file AND c.blob = f.blob WHERE instr(f.target, ?1) > 0 LIMIT 1");
+    sqlite3_bind_text(query, 1, spelt, -1, SQLITE_STATIC);
+    found = query != NULL && sqlite3_step(query) == SQLITE_ROW;
+    sqlite3_finalize(query);
+    free(spelt);
+    return found;
+}
+
 static int needs_met(read_context *context, ask_reading *reading, const ask_shape *shape) {
     if (shape->needs == NEEDS_OBJECT) {
         return strcmp(shape_object(reading), "?") != 0;
+    }
+    if (shape->needs == NEEDS_WRITTEN_OBJECT) {
+        return object_is_written(context, reading);
+    }
+    if (shape->needs == NEEDS_REPO_OR_OBJECT) {
+        return reading->repos.count > 0 || strcmp(shape_object(reading), "?") != 0;
     }
     if (shape->needs == NEEDS_REPO) {
         return reading->repos.count > 0;
@@ -294,7 +340,20 @@ static char *variable_asked(const char *question) {
     return NULL;
 }
 
-/** A shape typed by its name as the first word, else the first whose words the question holds and whose needs it meets. */
+/**
+ * Whether the question names, beyond the words that pick a shape, an exact subject one could look up: a variable in
+ * capitals, a variable named by its distinctive parts, or a word holding a slash or a dot that names a file, path or
+ * workflow.
+ */
+static int names_exact_subject(const ask_reading *reading) {
+    return reading->variable != NULL || reading->variables.count > 0 || strcmp(shape_object(reading), "?") != 0;
+}
+
+/**
+ * A shape typed by its name as the first word; else none for a how or why question that names no exact subject, whose
+ * answer is a section and never a list of facts; else the first shape whose words the question holds and whose
+ * subject it names.
+ */
 static const ask_shape *choose_shape(read_context *context, ask_reading *reading) {
     size_t index;
     for (index = 0; reading->words.count > 0 && index < SHAPE_COUNT; index++) {
@@ -302,13 +361,16 @@ static const ask_shape *choose_shape(read_context *context, ask_reading *reading
             return &shapes[index];
         }
     }
-    if (has_any(&reading->words, passing) && reading->variable != NULL) {
+    if (has_any(&reading->words, explaining_words) && !names_exact_subject(reading)) {
+        return NULL;
+    }
+    if (has_any(&reading->words, passing) && (reading->variable != NULL || reading->variables.count > 0)) {
         return shape_answering(ANSWER_READS_ENV);
     }
     for (index = 0; index < SHAPE_COUNT; index++) {
         if (shapes[index].first != NULL && has_any(&reading->words, shapes[index].first) &&
             has_any(&reading->words, shapes[index].second) && needs_met(context, reading, &shapes[index])) {
-            if (shapes[index].answer == ANSWER_PINS && asks_pinned_by(reading)) {
+            if (shapes[index].answer == ANSWER_PINS && reading->repos.count > 0 && asks_pinned_by(reading)) {
                 return shape_answering(ANSWER_PINNED_BY);
             }
             return &shapes[index];
@@ -326,6 +388,171 @@ static const char *since_word(const string_list *words) {
         }
     }
     return NULL;
+}
+
+static int is_generic_part(const char *part) {
+    size_t index;
+    for (index = 0; generic_parts[index] != NULL; index++) {
+        if (strcmp(generic_parts[index], part) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/**
+ * The variables in scope whose distinctive parts the words name: each variable is split at its underscores, a part
+ * that only says what kind of value it is (`token`, `key`) names nothing alone, and the variables naming the most
+ * distinctive parts, then the most parts of any kind, are kept.
+ */
+static void find_variables(read_context *context, ask_reading *reading) {
+    sqlite3_stmt *query = read_prepare(context, "SELECT DISTINCT f.variable FROM fact_reads_env f JOIN scope_file c ON "
+                                                "c.repo = f.repo AND c.file = f.file AND c.blob = f.blob ORDER BY "
+                                                "f.variable");
+    size_t best_distinctive = 0;
+    size_t best_total = 0;
+    string_list_init(&reading->variables);
+    while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        const char *variable = (const char *)sqlite3_column_text(query, 0);
+        size_t distinctive = 0;
+        size_t total = 0;
+        const char *at = variable;
+        while (*at != '\0') {
+            size_t length = strcspn(at, "_");
+            char part[64];
+            size_t index;
+            if (length > 0 && length < sizeof part) {
+                for (index = 0; index < length; index++) {
+                    part[index] = (char)tolower((unsigned char)at[index]);
+                }
+                part[length] = '\0';
+                if (string_list_contains(&reading->words, part)) {
+                    total++;
+                    distinctive += !is_generic_part(part);
+                }
+            }
+            at += length + (at[length] == '_');
+        }
+        if (distinctive == 0 || distinctive < best_distinctive ||
+            (distinctive == best_distinctive && total < best_total)) {
+            continue;
+        }
+        if (distinctive > best_distinctive || total > best_total) {
+            string_list_free(&reading->variables);
+            string_list_init(&reading->variables);
+            best_distinctive = distinctive;
+            best_total = total;
+        }
+        string_list_push(&reading->variables, variable);
+    }
+    sqlite3_finalize(query);
+}
+
+/** The repo's org and account, into new strings the caller frees, either NULL when the index has none. */
+static void repo_owner(read_context *context, const char *repo, char **org, char **account) {
+    sqlite3_stmt *query = read_prepare(context, "SELECT org, account FROM repo WHERE key = ?");
+    *org = NULL;
+    *account = NULL;
+    sqlite3_bind_text(query, 1, repo, -1, SQLITE_STATIC);
+    if (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        if (sqlite3_column_text(query, 0) != NULL) {
+            *org = memory_copy_string((const char *)sqlite3_column_text(query, 0));
+        }
+        if (sqlite3_column_text(query, 1) != NULL) {
+            *account = memory_copy_string((const char *)sqlite3_column_text(query, 1));
+        }
+    }
+    sqlite3_finalize(query);
+}
+
+/** Whether a repo belongs to an org the question names: its org is that org or under it, or its account is named so. */
+static int in_named_org(read_context *context, const ask_reading *reading, const char *repo) {
+    char *org;
+    char *account;
+    size_t index;
+    int inside = 0;
+    repo_owner(context, repo, &org, &account);
+    for (index = 0; !inside && index < reading->orgs.count; index++) {
+        const char *named = reading->orgs.items[index];
+        const char *slash = strrchr(named, '/');
+        size_t length = strlen(named);
+        inside = (org != NULL && strncmp(org, named, length) == 0 && (org[length] == '\0' || org[length] == '/')) ||
+                 (account != NULL && text_equal_ignoring_case(account, slash != NULL ? slash + 1 : named));
+    }
+    free(org);
+    free(account);
+    return inside;
+}
+
+static const char *last_part(const char *key) {
+    const char *slash = strrchr(key, '/');
+    return slash != NULL ? slash + 1 : key;
+}
+
+/**
+ * Settles each name several named repos share: a repo the question names by its whole key wins, else the one repo of
+ * an org the question names; when neither decides, none of them is kept and the name goes to `ambiguous` with its
+ * candidates, so no shape answers for a repo the question did not pick.
+ */
+static void settle_shared_names(read_context *context, ask_reading *reading) {
+    string_list kept;
+    size_t index;
+    string_list_init(&kept);
+    string_list_init(&reading->ambiguous);
+    for (index = 0; index < reading->repos.count; index++) {
+        const char *key = reading->repos.items[index];
+        string_list sharing;
+        size_t other;
+        size_t exact = 0;
+        size_t owned = 0;
+        const char *chosen = NULL;
+        string_list_init(&sharing);
+        for (other = 0; other < reading->repos.count; other++) {
+            if (text_equal_ignoring_case(last_part(reading->repos.items[other]), last_part(key))) {
+                string_list_push(&sharing, reading->repos.items[other]);
+            }
+        }
+        for (other = 0; sharing.count > 1 && other < sharing.count; other++) {
+            if (string_list_contains(&reading->words, sharing.items[other])) {
+                exact++;
+                chosen = sharing.items[other];
+            }
+        }
+        if (sharing.count > 1 && exact != 1) {
+            chosen = NULL;
+            for (other = 0; other < sharing.count; other++) {
+                if (in_named_org(context, reading, sharing.items[other])) {
+                    owned++;
+                    chosen = sharing.items[other];
+                }
+            }
+            if (owned != 1) {
+                chosen = NULL;
+            }
+        }
+        if (sharing.count == 1 || (chosen != NULL && strcmp(chosen, key) == 0)) {
+            if (!string_list_contains(&kept, key)) {
+                string_list_push(&kept, key);
+            }
+        } else if (chosen == NULL) {
+            char *candidates = sqlite3_mprintf("%s", sharing.items[0]);
+            char *entry;
+            for (other = 1; other < sharing.count; other++) {
+                char *longer = sqlite3_mprintf("%s, %s", candidates, sharing.items[other]);
+                sqlite3_free(candidates);
+                candidates = longer;
+            }
+            entry = sqlite3_mprintf("%s (%s)", last_part(key), candidates);
+            if (!string_list_contains(&reading->ambiguous, entry)) {
+                string_list_push(&reading->ambiguous, entry);
+            }
+            sqlite3_free(entry);
+            sqlite3_free(candidates);
+        }
+        string_list_free(&sharing);
+    }
+    string_list_free(&reading->repos);
+    reading->repos = kept;
 }
 
 /**
@@ -368,8 +595,10 @@ static void read_question(read_context *context, const char *question, ask_readi
                "SELECT key, name, (SELECT count(*) FROM org o WHERE lower(o.name) = lower(org.name)) FROM org WHERE "
                "kind IN ('org', 'sub-org') ORDER BY key",
                &reading->words, &reading->orgs);
+    settle_shared_names(context, reading);
     reading->since = since_word(&reading->words);
     reading->variable = variable_asked(question);
+    find_variables(context, reading);
     reading->shape = choose_shape(context, reading);
     reading->what_is = reading->shape == NULL && reading->repos.count > 0 && reading->words.count >= 2 &&
                        strcmp(reading->words.items[0], "what") == 0 &&
@@ -378,6 +607,8 @@ static void read_question(read_context *context, const char *question, ask_readi
 
 static void free_reading(ask_reading *reading) {
     free(reading->variable);
+    string_list_free(&reading->variables);
+    string_list_free(&reading->ambiguous);
     tarn_target_free(&reading->entity);
     string_list_free(&reading->words);
     string_list_free(&reading->terms);
@@ -423,6 +654,13 @@ static void add_reading_item(read_context *context, const ask_reading *reading) 
         text = sqlite3_mprintf("orgs %s", orgs);
         answer_add_shown(item, "orgs", orgs, text);
         sqlite3_free(text);
+    }
+    if (reading->ambiguous.count > 0) {
+        char *ambiguous = joined_list(&reading->ambiguous, "; ");
+        text = sqlite3_mprintf("ambiguous %s", ambiguous);
+        answer_add_shown(item, "ambiguous", ambiguous, text);
+        sqlite3_free(text);
+        free(ambiguous);
     }
     if (reading->shape != NULL && reading->shape->needs == NEEDS_ENTITY) {
         char *entity = reading->entity.path != NULL ? sqlite3_mprintf("%s/%s", reading->entity.key, reading->entity.path)
@@ -847,6 +1085,19 @@ static int answer_entity_shape(read_context *context, const ask_reading *reading
     return shape_changed(context, entity, reading->since, limit) > 0;
 }
 
+/** `reads-env` about the variable the question names in capitals, else each it names by its parts. */
+static int answer_reads_env(read_context *context, const ask_reading *reading) {
+    size_t index;
+    int answered = 0;
+    if (reading->variable != NULL || reading->variables.count == 0) {
+        return shape_reads_env(context, reading->variable != NULL ? reading->variable : "?");
+    }
+    for (index = 0; index < reading->variables.count; index++) {
+        answered |= shape_reads_env(context, reading->variables.items[index]);
+    }
+    return answered;
+}
+
 /** Runs the shape the words were read as; returns 1 when it answered with facts. */
 static int answer_shape(read_context *context, const ask_reading *reading) {
     const ask_shape *shape = reading->shape;
@@ -858,12 +1109,12 @@ static int answer_shape(read_context *context, const ask_reading *reading) {
     }
     switch (shape->answer) {
     case ANSWER_TASKS:
-        if (has_any(&reading->words, queue_words) && shape_queue(context, &reading->repos, &reading->orgs)) {
+        if (shape_queue(context, &reading->repos, &reading->orgs)) {
             return 1;
         }
         return answer_tasks(context, reading);
     case ANSWER_READS_ENV:
-        return shape_reads_env(context, reading->variable != NULL ? reading->variable : "?");
+        return answer_reads_env(context, reading);
     case ANSWER_REFERENCES:
         return answer_references(context, reading->question, reading);
     case ANSWER_FILES:

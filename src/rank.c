@@ -4,6 +4,7 @@
 #include "written.h"
 #include "sqlite3.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -325,17 +326,48 @@ int tarn_rank_sections(read_context *context, const string_list *terms, const ra
     return 0;
 }
 
-/** How many of the terms a section holds, each matched through the index, so stems and case count as the search does. */
-static size_t terms_held(read_context *context, const string_list *terms, long long section) {
+/** How many sections of the whole index hold a term, through the index so stems and case count as the search does. */
+static long long sections_holding(read_context *context, const char *term) {
+    sqlite3_stmt *query = read_prepare(context, "SELECT count(*) FROM section_search WHERE section_search MATCH ?1");
+    char *quoted = sqlite3_mprintf("\"%w\"", term);
+    long long count = 0;
+    sqlite3_bind_text(query, 1, quoted, -1, SQLITE_TRANSIENT);
+    if (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        count = sqlite3_column_int64(query, 0);
+    }
+    sqlite3_finalize(query);
+    sqlite3_free(quoted);
+    return count;
+}
+
+/** Each term's rarity over the whole index, `log(1 + sections / sections holding it)`, into weights. */
+static void term_rarities(read_context *context, const string_list *terms, double *weights) {
+    sqlite3_stmt *query = read_prepare(context, "SELECT count(*) FROM section");
+    double total = 1.0;
+    size_t index;
+    if (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
+        total = (double)sqlite3_column_int64(query, 0);
+    }
+    sqlite3_finalize(query);
+    for (index = 0; index < terms->count; index++) {
+        long long holding = sections_holding(context, terms->items[index]);
+        weights[index] = log(1.0 + total / (double)(holding > 0 ? holding : 1));
+    }
+}
+
+/** The sum of the rarities of the terms a section holds, in its heading or its body. */
+static double rarity_held(read_context *context, const string_list *terms, const double *weights, long long section) {
     sqlite3_stmt *query = read_prepare(context, "SELECT 1 FROM section_search WHERE rowid = ?1 AND section_search MATCH ?2");
-    size_t held = 0;
+    double held = 0.0;
     size_t index;
     for (index = 0; query != NULL && index < terms->count; index++) {
         char *term = sqlite3_mprintf("\"%w\"", terms->items[index]);
         sqlite3_reset(query);
         sqlite3_bind_int64(query, 1, section);
         sqlite3_bind_text(query, 2, term, -1, SQLITE_TRANSIENT);
-        held += sqlite3_step(query) == SQLITE_ROW;
+        if (sqlite3_step(query) == SQLITE_ROW) {
+            held += weights[index];
+        }
         sqlite3_free(term);
     }
     sqlite3_finalize(query);
@@ -343,9 +375,10 @@ static size_t terms_held(read_context *context, const string_list *terms, long l
 }
 
 /**
- * @implNote The section holding the most of the question's words wins, and the search's score only breaks a tie: by
- * score alone a doc's opening, short and titled with the doc's own subject, outranked the later section that answers
- * (proof run 2, weivel-04, 06, 07 and 12).
+ * @implNote The section holding the question's rarest words wins: each word it holds counts by its rarity over the
+ * whole index, and the search's score only breaks a tie. By score alone a doc's opening, short and titled with the
+ * doc's own subject, outranked the section that answers (proof run 2); by a plain count of words held, a neighbour
+ * holding more of the common words did (proof run 3, weivel-04, 06, 07, 10, 11 and 12).
  */
 int tarn_rank_best_in_doc(read_context *context, const string_list *terms, const char *repo, const char *file,
                           ranked_section *best) {
@@ -357,18 +390,20 @@ int tarn_rank_best_in_doc(read_context *context, const string_list *terms, const
                  "ON m.id = s.id WHERE s.repo = ?1 AND (s.file = ?2 OR s.file = ?2 || '/README.md') ORDER BY s.file = ?2 "
                  "DESC, m.score IS NULL, m.score, s.line");
     ranked_sections candidates = {NULL, 0};
-    size_t most = 0;
+    double *weights = memory_allocate((terms->count + 1) * sizeof *weights);
+    double most = 0.0;
     size_t chosen = 0;
     size_t index;
+    term_rarities(context, terms, weights);
     sqlite3_bind_text(query, 1, repo, -1, SQLITE_STATIC);
     sqlite3_bind_text(query, 2, file, -1, SQLITE_STATIC);
     sqlite3_bind_text(query, 3, expression, -1, SQLITE_STATIC);
     while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
-        size_t held;
+        double held;
         if (candidates.count > 0 && strcmp((const char *)sqlite3_column_text(query, 1), candidates.items[0].file) != 0) {
             break;
         }
-        held = terms_held(context, terms, sqlite3_column_int64(query, 6));
+        held = rarity_held(context, terms, weights, sqlite3_column_int64(query, 6));
         take_section(&candidates, query, 0.0);
         if (held > most) {
             most = held;
@@ -377,6 +412,7 @@ int tarn_rank_best_in_doc(read_context *context, const string_list *terms, const
     }
     sqlite3_finalize(query);
     free(expression);
+    free(weights);
     if (candidates.count == 0) {
         return 0;
     }

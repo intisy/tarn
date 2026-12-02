@@ -137,11 +137,19 @@ Every other language is not read, and these are named in every answer about refe
    `uses <name>`, `pins <repo>`, `pinned-by <repo>`, `explains <repo|folder|file>`,
    `changed <repo|folder|file> [since <day|commit>]`, `reads-env [<variable>]`, `tasks <repo|org>` and
    `what-is <name>`.
-   - `reads-env` answers a question about a secret or variable (one that says secret or variable, or names one in
-     capitals and asks who passes or reads it): each fact with the workflow or action the same job or step `uses:`,
-     `<repo> passes <variable> to <uses>`.
-   - `tasks` about a queue (the words say queue) answers as `show` does: the queue of the repo named, else of each repo
-     of the org named that holds a `TASKS.md`, with its counts and its open tasks; otherwise the tasks naming the repo.
+   - `reads-env` answers a question that names a secret, token, key, credential or variable and a verb of passing,
+     reading, using or needing, or that names a variable in capitals or by the distinctive parts of its name (`deploy
+     token` names `DEPLOY_TOKEN`; `token` or `key` alone names nothing): each fact with the workflow or action the same
+     job or step `uses:`, `<repo> passes <variable> to <uses>`.
+   - `tasks` (the words say queue, tasks, open, blocked, active or pending, and name a repo or org) answers as `show`
+     does: the queue of the repo named, else of each repo of the org named that holds a `TASKS.md`, with its counts and
+     its open tasks; otherwise the tasks naming the repo.
+   - A shape's facts are in the answer only when the question names its subject: `who-writes` a target some fact
+     writes, `pins` a repo or an object. A how or why question that names no exact subject (a variable, or a word
+     holding a slash or a dot) runs no shape at all: its answer is a section.
+   - A name several repos share (a folder name such as `core`) names one of them only when the question gives its
+     whole key or names the org of exactly one; otherwise the reading says the name is ambiguous and lists the
+     candidates, and no shape answers for any of them.
    - `who-writes` is `files written` about one target, and names CMake as the one language it covers.
    - `pinned-by` lists every pin naming the repo by `<account>/<name>`, or, for a pin of a sibling folder, which names
      no account, by the folder's name, which any repo of that name would match and the answer says; a computed pin
@@ -163,8 +171,8 @@ Every other language is not read, and these are named in every answer about refe
    A superseded record (its status line says so, `records.md` rule 6) loses the same margin to a record and ranks below
    the replacement its status line names; an archived file ranks below all. At most two sections of one doc are
    listed, each at its own heading, and each carries its tarn kind (`record` set in JSON for a record). A matching FAQ
-   entry is never an answer: of each doc its links lead to, the section holding the most of the question's words is,
-   its score breaking a tie, and a link in the entry's `Today` half is the measurement's provenance and is not
+   entry is never an answer: of each doc its links lead to, the section holding the question's rarest words is (each
+   word it holds, in its heading or body, counting by its rarity over the whole index), its score breaking a tie, and a link in the entry's `Today` half is the measurement's provenance and is not
    followed. A question with no fact and no good section goes to the local gap log that
    `tarn gaps` lists.
 4. A queue's tasks belong to the repo that holds the queue and to every repo their text names, so `show`, `map` and the

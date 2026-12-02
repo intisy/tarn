@@ -1,5 +1,5 @@
 {"command": "map",
- "scope": {"kind": "scope", "description": "all orgs", "repo_count": 7, "repos": "7 repos", "branch": "development else default", "local_ref_count": 7, "local_refs": "7 at local refs"},
+ "scope": {"kind": "scope", "description": "all orgs", "repo_count": 8, "repos": "8 repos", "branch": "development else default", "local_ref_count": 8, "local_refs": "8 at local refs"},
  "items": [
   {"kind": "org", "depth": 0, "key": "acme", "reason": "family"},
   {"kind": "sub-org", "depth": 1, "key": "acme/beta", "reason": "account-name"},
@@ -12,5 +12,6 @@
   {"kind": "repo", "depth": 1, "key": "kit", "purpose_missing": 1},
   {"kind": "repo", "depth": 1, "key": "kit/parts", "purpose": "The parts, scripted in Python."},
   {"kind": "org", "depth": 0, "key": "solo", "reason": "family"},
-  {"kind": "repo", "depth": 1, "key": "solo/notes", "purpose_missing": 1, "no_remote": 1}
+  {"kind": "repo", "depth": 1, "key": "solo/notes", "purpose_missing": 1, "no_remote": 1},
+  {"kind": "repo", "depth": 1, "key": "solo/tool", "purpose": "The solo tool, a second repo named tool."}
  ]}
