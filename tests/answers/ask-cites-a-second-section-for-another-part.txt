@@ -1,5 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  sections  words process reach another over relay
+read as  sections  words process reach another over relay  instead none: no typed shape fits these words
 faq  How does a process reach another process?  acme/docs/FAQ.md:30
   section  1  acme/docs/guide/links.md:9  What is missing  current  via faq
   section  2  acme/docs/guide/links.md:5  Process to process  current  via faq

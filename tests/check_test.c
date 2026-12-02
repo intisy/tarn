@@ -21,8 +21,9 @@ typedef struct {
 } snapshot_case;
 
 #define SNAPSHOT_ABSENT                                                                                              \
-    "warned .:0 snapshot-absent no repos snapshot was given, so public-names-private and link-into-nonstandard "   \
-    "were skipped and org-repos blocks were left as they are\n"
+    "warned .:0 org-unlisted tarn cannot name the org of a repo with no remote outside a root, so "      \
+    "public-names-private on names in the text and link-into-nonstandard were skipped and org-repos blocks "  \
+    "were left as they are\n"
 #define NAMES_SECRET(line)                                                                                           \
     "refused docs/guide.md:" line " public-names-private names intisy/secret, which the snapshot marks private, " \
     "in a public docs tree\n"

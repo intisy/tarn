@@ -1,6 +1,8 @@
 #include "boundary.h"
 
 #include "memory.h"
+#include "org_facts.h"
+#include "probe.h"
 #include "snapshot.h"
 
 #include <ctype.h>
@@ -155,49 +157,96 @@ static size_t github_prefix_length(const char *target) {
     return 0;
 }
 
-static const snapshot_repo *linked_repo(const check_context *context, const char *target) {
-    size_t prefix = github_prefix_length(target);
-    size_t length;
-    if (prefix == 0) {
-        return NULL;
-    }
-    length = repo_name_length(target + prefix);
-    length = without_clone_suffix(target + prefix, length);
-    return length == 0 ? NULL : snapshot_find(context->snapshot, target + prefix, length);
+/** The length of the `<owner>/<name>` a GitHub link names after its prefix, or 0 for a link into none. */
+static size_t linked_name_length(const char *target, size_t prefix) {
+    size_t length = repo_name_length(target + prefix);
+    return without_clone_suffix(target + prefix, length);
 }
 
-static void check_links(const check_context *context, const char *path, const text_line *line) {
+static int is_self(const check_context *context, const char *name, size_t length) {
+    const snapshot_repo *self = context->self;
+    size_t index;
+    if (self == NULL || strlen(self->full_name) != length) {
+        return 0;
+    }
+    for (index = 0; index < length; index++) {
+        if (tolower((unsigned char)self->full_name[index]) != tolower((unsigned char)name[index])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/**
+ * In a public tree, a link into a repo the org's list does not give is asked of its host anonymously: one that does
+ * not answer a stranger is private or gone, which a public tree may not link to, and one that answers neither way is
+ * warned, never passed as checked.
+ */
+static void probe_link(const check_context *context, const char *path, size_t line, const char *name) {
+    int reported = 0;
+    int result = org_facts_probe((check_context *)context, "github.com", name, &reported);
+    if (result == PROBE_SILENT) {
+        report_add(context->out, SEVERITY_REFUSED, path, line, "public-names-private",
+                   "links into %s, which does not answer an anonymous git ls-remote, so it is private or gone, in a "
+                   "public docs tree",
+                   name);
+    } else if ((result == PROBE_UNKNOWN || result == PROBE_GIT_MISSING) && !reported) {
+        report_add(context->out, SEVERITY_WARNED, path, line, "link-unchecked",
+                   "links into %s, which an anonymous git ls-remote could not reach (%s), so whether it is public is "
+                   "unknown",
+                   name, result == PROBE_GIT_MISSING ? "git is not installed" : "no answer either way");
+    }
+}
+
+static void check_link(const check_context *context, const char *path, size_t line, const char *target,
+                       int public_tree) {
+    size_t prefix = github_prefix_length(target);
+    size_t length = prefix == 0 ? 0 : linked_name_length(target, prefix);
+    const snapshot_repo *repo;
+    char *name;
+    if (length == 0 || is_self(context, target + prefix, length)) {
+        return;
+    }
+    repo = context->snapshot != NULL ? snapshot_find(context->snapshot, target + prefix, length) : NULL;
+    if (repo != NULL && !repo->follows && repo != context->self) {
+        report_add(context->out, SEVERITY_REFUSED, path, line, "link-into-nonstandard",
+                   "links into %s, which the snapshot marks as not following tarn", repo->full_name);
+    }
+    if (repo != NULL || !public_tree) {
+        return;
+    }
+    name = memory_copy_bytes(target + prefix, length);
+    probe_link(context, path, line, name);
+    free(name);
+}
+
+static void check_links(const check_context *context, const char *path, const text_line *line, int public_tree) {
     size_t position = 0;
     markdown_link link;
     while (markdown_next_link(line->text, &position, &link)) {
         char *target = memory_copy_bytes(link.target, link.length);
-        const snapshot_repo *repo = linked_repo(context, target);
-        if (repo != NULL && !repo->follows && repo != context->self) {
-            report_add(context->out, SEVERITY_REFUSED, path, line->number, "link-into-nonstandard",
-                       "links into %s, which the snapshot marks as not following tarn", repo->full_name);
-        }
+        check_link(context, path, line->number, target, public_tree);
         free(target);
     }
 }
 
-/** @implNote Names are read in code too, since a name in a code block is published all the same; links are not. */
+/**
+ * @implNote Names are read in code too, since a name in a code block is published all the same; links are not. Names
+ * need the org's list; a link is probed where the list does not give it.
+ */
 void boundary_check(const check_context *context, const char *path, const text_document *document) {
     unsigned char *fenced;
-    int checks_names;
+    int public_tree = context->self != NULL && context->self->visibility == VISIBILITY_PUBLIC;
     int inside_org_repos = 0;
     size_t index;
-    if (context->snapshot == NULL) {
-        return;
-    }
     fenced = text_fenced_lines(document);
-    checks_names = context->self->visibility == VISIBILITY_PUBLIC;
     for (index = 0; index < document->count; index++) {
         const text_line *line = &document->lines[index];
-        if (checks_names) {
+        if (public_tree && context->snapshot != NULL) {
             check_names(context, path, line);
         }
         if (!fenced[index] && !text_is_org_repos_line(line->text, &inside_org_repos)) {
-            check_links(context, path, line);
+            check_links(context, path, line, public_tree);
         }
     }
     free(fenced);

@@ -1,7 +1,7 @@
 {"command": "ask",
  "scope": {"kind": "scope", "description": "all orgs", "repo_count": 8, "repos": "8 repos", "branch": "development else default", "local_ref_count": 8, "local_refs": "8 at local refs", "question": "who-writes generated/version.txt"},
  "items": [
-  {"kind": "read as", "depth": 0, "shape": "who-writes", "words": "writes generated version txt"},
+  {"kind": "read as", "depth": 0, "shape": "who-writes", "words": "writes generated version txt", "cue": "the shape who-writes typed first", "instead": "tarn ask \"who-writes generated/version.txt\""},
   {"kind": "shape", "depth": 0, "name": "who-writes", "note": "1 writes-file site: 1 target resolved, 0 computed; read from CMake only, the gate decided against path extractors for C, TypeScript and shell; 0 in test files left out (--tests counts them)", "covers": "CMake", "not_covered": "C, TypeScript, shell and every other language, whose writes tarn does not read; those in scope are listed as not extracted"},
   {"kind": "target", "depth": 1, "target": "generated/version.txt", "resolution": "exact", "written_by": "acme/engine", "read_by": "acme/engine"},
   {"kind": "site", "depth": 2, "at": "acme/engine/CMakeLists.txt:5"},

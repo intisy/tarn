@@ -9,7 +9,7 @@ static const char usage[] =
     "usage: tarn adopt <repo|org> --standard-ref <commit> [--write] "
     "[--snapshot <file> --repository <owner>/<name>] [<repo root>]\n";
 
-/** `--snapshot` and `--repository` are required for an org, which fills its org-repos block, and refused for a repo. */
+/** `--snapshot` and `--repository` give an org its repos in place of naula, and are refused for a repo. */
 typedef struct {
     const char *repo_root;
     const char *snapshot_path;
@@ -62,7 +62,7 @@ static int parse_adopt_command(int argument_count, char **arguments, adopt_comma
     has_snapshot = parsed->snapshot_path != NULL;
     return parsed->options.standard_ref != NULL && adopt_is_standard_ref(parsed->options.standard_ref) &&
            has_snapshot == (parsed->options.repository != NULL) &&
-           has_snapshot == (parsed->options.kind == ADOPT_ORG);
+           (!has_snapshot || parsed->options.kind == ADOPT_ORG);
 }
 
 static int report_adopt_refusal(const adopt_command *parsed, int result, const adopt_outcome *outcome) {

@@ -25,6 +25,17 @@ int process_run(const char *const *arguments, const char *input_path, process_ou
  */
 int process_run_with_input(const char *const *arguments, const char *input, size_t input_length,
                            process_output *out);
+#define PROCESS_TIMED_OUT (-2)
+
+/**
+ * Like process_run with no standard input, for a program that may wait on the network: environment holds
+ * `NAME=value` entries that replace those variables for the child alone and bare `NAME` entries that remove them
+ * (NULL-terminated, or NULL for none), its
+ * standard error is collected with its standard output, and it is killed with every process it started once it has
+ * run timeout_milliseconds. Returns the exit code, PROCESS_NOT_STARTED, or PROCESS_TIMED_OUT.
+ */
+int process_run_bounded(const char *const *arguments, const char *const *environment, long timeout_milliseconds,
+                        process_output *out);
 void process_output_free(process_output *out);
 /** How many programs this process has asked process_run to start, so a test can tell that none was. */
 long process_run_count(void);

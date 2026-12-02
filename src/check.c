@@ -4,6 +4,7 @@
 #include "directory.h"
 #include "drift.h"
 #include "generate.h"
+#include "org_facts.h"
 #include "path.h"
 #include "rule_duplicated.h"
 #include "rule_name_gone.h"
@@ -186,12 +187,6 @@ static const snapshot_repo *find_self(const check_options *options) {
     return snapshot_find(options->snapshot, options->repository, strlen(options->repository));
 }
 
-static void warn_snapshot_absent(report *out) {
-    report_add(out, SEVERITY_WARNED, "", 0, "snapshot-absent",
-               "no repos snapshot was given, so public-names-private and link-into-nonstandard were skipped and "
-               "org-repos blocks were left as they are");
-}
-
 static void run_checks(check_context *context, const check_options *options) {
     generate_blocks(context, options->write);
     walk_descent_tree(context);
@@ -202,9 +197,6 @@ static void run_checks(check_context *context, const check_options *options) {
     rule_duplicated_check(context);
     if (!options->quick) {
         rule_name_gone_check(context, options->temporary_folder);
-    }
-    if (context->snapshot == NULL) {
-        warn_snapshot_absent(context->out);
     }
 }
 
@@ -223,9 +215,18 @@ int check_tree(const char *repo_root, const check_options *options, report *out)
         return CHECK_NOT_A_FOLDER;
     }
     if (opened > 0) {
-        context.snapshot = options->snapshot;
-        context.self = self;
+        org_facts facts;
+        memset(&facts, 0, sizeof facts);
+        if (options->snapshot != NULL) {
+            context.snapshot = options->snapshot;
+            context.self = self;
+            org_facts_start_probes(&context, options->quick ? NULL : options->temporary_folder, &facts);
+        } else {
+            org_facts_gather(&context, options->quick, options->temporary_folder, &facts);
+        }
         run_checks(&context, options);
+        org_facts_report(&facts, context.out);
+        org_facts_free(&facts);
     }
     check_context_close(&context);
     return CHECK_DONE;

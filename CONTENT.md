@@ -24,4 +24,5 @@ One command starts a repo or an org docs repo on the standard: `tarn adopt repo 
 the files it would create, and `--write` creates them (the version file, README skeletons marked `to write`, and a
 thin caller of tarn's docs workflow pinned to that commit). A file
 that already exists is kept, so adopting twice changes nothing. `tarn adopt org` does the same for an org docs
-repo and fills its list of repos from a repos snapshot.
+repo and fills its list of repos from naula, which lists the org with your own git credentials; tarn itself
+calls no provider's API and holds no credential.

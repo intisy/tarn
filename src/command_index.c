@@ -4,6 +4,7 @@
 #include "indexer.h"
 #include "layout.h"
 #include "memory.h"
+#include "org_store.h"
 #include "path.h"
 #include "places.h"
 #include "store.h"
@@ -13,6 +14,7 @@
 
 static const char usage[] = "usage: tarn index [--fetch] [--root <folder>] [--branch local|remote] [--repo <folder or "
                             "repo>] [--exclude <glob> ... | --exclude-none] [--json]\n"
+                            "--fetch also lists every org's repos through naula, when it is installed.\n"
                             "--root is remembered for every later command; --repo indexes the one repo holding a "
                             "folder, or named by its key; a new clone under the root is placed by its org's folders.\n"
                             "--exclude leaves out every file whose <repo>/<path> the glob matches, remembered by the "
@@ -206,6 +208,9 @@ static int index_root(const index_command *parsed, const tarn_place_paths *place
     fill_options(parsed, places, &options);
     tarn_store_set_meta(store, "branches", parsed->branches == TARN_BRANCHES_LOCAL ? "local" : "remote");
     result = tarn_index_root(store, &layout, &options, &summary) == 0 ? 0 : EXIT_REFUSED;
+    if (result == 0 && parsed->fetch) {
+        org_store_list(store, &layout);
+    }
     if (result == 0) {
         write_summary(parsed, root, &summary);
         tarn_index_summary_free(&summary);

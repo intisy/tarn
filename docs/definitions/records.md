@@ -21,8 +21,8 @@ The `records/` folder, and the records half of an org docs tree as a whole.
 4. For a public org the records half lives in a private repo beside the public descent tree; for a private org both
    halves share one repo. The private records repo is an org docs tree like any other (a root `VERSION`, see
    `version.md`), and its README lists its records as children, so it needs no kind of its own.
-5. A public org docs tree holds no records. Checked with a repos snapshot that marks the tree's own repo `public`,
-   every record at its root is refused as `record-in-public-tree`. Without a snapshot its visibility is unknown, so
-   records pass.
+5. A public org docs tree holds no records. When the tree's own repo is public, by the repos snapshot or else by an
+   anonymous `git ls-remote` of its primary remote answering (see `category.md`), every record at its root is refused
+   as `record-in-public-tree`. When its visibility is unknown, records pass.
 6. A record is never rewritten. Where a plan or a spec is superseded, one line under its title says so and names the
    replacement; that marker is the one permitted addition, and it never touches the body.

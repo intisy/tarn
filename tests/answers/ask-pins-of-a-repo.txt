@@ -1,5 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  pins  words acme shared lib pin  names acme/shared/lib
+read as  pins  words acme shared lib pin  names acme/shared/lib  by the repo key acme/shared/lib  instead tarn ask "pins acme/shared/lib"
 shape  pins  2 pins facts
   fact  acme/shared/lib  pins  acme/engine  pinned=<commit>  path=engine  resolution=exact  branch=main  commit_id=<commit>  extractor=package_pins  acme/shared/lib/package.json:1
   fact  acme/shared/lib  pins  engine  path=${CMAKE_SOURCE_DIR}/siblings/engine  note=commit in a file tarn does not read  resolution=exact  branch=main  commit_id=<commit>  extractor=cmake  acme/shared/lib/CMakeLists.txt:1

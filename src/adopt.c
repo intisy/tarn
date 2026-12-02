@@ -3,6 +3,7 @@
 #include "check.h"
 #include "directory.h"
 #include "memory.h"
+#include "org_facts.h"
 #include "org_repos.h"
 #include "path.h"
 #include "report.h"
@@ -40,9 +41,6 @@ static const char caller_template[] =
     "    with:\n"
     "      standard-ref: <standard-ref>\n"
     "      mode: check\n"
-    "      app-client-id: ${{ vars.TARN_APP_CLIENT_ID }}\n"
-    "    secrets:\n"
-    "      app-key: ${{ secrets.TARN_APP_KEY }}\n"
     "\n"
     "  warn:\n"
     "    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}\n"
@@ -53,10 +51,7 @@ static const char caller_template[] =
     "    with:\n"
     "      standard-ref: <standard-ref>\n"
     "      mode: warn\n"
-    "      default-branch: ${{ github.ref_name }}\n"
-    "      app-client-id: ${{ vars.TARN_APP_CLIENT_ID }}\n"
-    "    secrets:\n"
-    "      app-key: ${{ secrets.TARN_APP_KEY }}\n";
+    "      default-branch: ${{ github.ref_name }}\n";
 
 typedef struct {
     char *data;
@@ -400,7 +395,9 @@ static void plan_org(const check_context *context, const char *standard_ref, ado
     collect_child_names(context, "", NULL, &names);
     string_list_sort(&names);
     child_lines_for(&names, placeholder_for, &lines);
-    org_repos_lines(context, &block);
+    if (context->snapshot != NULL) {
+        org_repos_lines(context, &block);
+    }
     plan_add(context, plan, "README.md", readme_skeleton(&lines, "org-repos", &block));
     plan_descent_subfolders(context, plan, "");
     plan_add(context, plan, ADOPT_CALLER_PATH, adopt_caller_text(standard_ref));
@@ -520,8 +517,10 @@ static int run_adoption(check_context *context, const adopt_options *options, ad
         return ADOPT_CASE_DIFFERS;
     }
     describe_plan(&plan, outcome);
-    if (context->kind == TREE_ORG) {
+    if (context->kind == TREE_ORG && context->snapshot != NULL) {
         describe_not_following(context, outcome);
+    } else if (context->kind == TREE_ORG) {
+        string_list_push(&outcome->lines, "org-unlisted: the org-repos block is left empty until naula can list the org");
     }
     if (options->write) {
         result = write_plan(context->repo_root, &plan, outcome);
@@ -543,11 +542,12 @@ int adopt_tree(const char *repo_root, const adopt_options *options, adopt_outcom
     const snapshot_repo *self = find_self(options);
     report unused;
     check_context context;
+    org_facts facts;
     int result;
     if (!directory_is_directory(repo_root)) {
         return ADOPT_NOT_A_FOLDER;
     }
-    if (kind == TREE_ORG && self == NULL) {
+    if (kind == TREE_ORG && options->snapshot != NULL && self == NULL) {
         return ADOPT_REPOSITORY_UNKNOWN;
     }
     if (check_version_decides(repo_root, kind == TREE_REPO ? TREE_ORG : TREE_REPO)) {
@@ -559,9 +559,14 @@ int adopt_tree(const char *repo_root, const adopt_options *options, adopt_outcom
     }
     report_init(&unused);
     check_context_open_as(repo_root, kind, &unused, &context);
+    memset(&facts, 0, sizeof facts);
     context.snapshot = options->snapshot;
     context.self = self;
+    if (kind == TREE_ORG && options->snapshot == NULL) {
+        org_facts_gather(&context, 0, NULL, &facts);
+    }
     result = run_adoption(&context, options, outcome);
+    org_facts_free(&facts);
     check_context_close(&context);
     report_free(&unused);
     return result;

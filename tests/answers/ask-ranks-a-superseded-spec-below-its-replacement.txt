@@ -1,5 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  sections  words tick counter
+read as  sections  words tick counter  instead none: no typed shape fits these words
 section  1  acme/docs/specs/<date>-new-ticks-design.md:5  Design  record
 section  2  acme/docs/specs/<date>-old-ticks-design.md:1  Old ticks  superseded
 section  3  acme/docs/specs/<date>-old-ticks-design.md:5  Ticks  superseded

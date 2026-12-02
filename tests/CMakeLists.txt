@@ -180,7 +180,8 @@ tarn_expect_answer(ask-splits-words-at-punctuation-beyond-ascii 0 . ask "how doe
     FRESH)
 tarn_expect_answer(ask-follows-an-faq-entry 0 . ask "how does the engine keep time without a clock" --all)
 tarn_expect_answer(ask-tasks-naming-a-repo 0 . ask "which tasks name the engine" --all)
-tarn_expect_answer(ask-files-written-reads-cmake 0 . ask "which files are we writing to" --all)
+tarn_expect_answer(ask-files-written-reads-cmake 0 . ask "files written" --all)
+tarn_expect_answer(ask-words-without-a-cue-read-sections-and-name-the-shape 0 . ask "which files are we writing to" --all)
 tarn_expect_answer(ask-who-calls-a-workflow 0 . ask "who calls merge.yml" --all)
 tarn_expect_answer(ask-who-uses-a-symbol 0 . ask "who uses engine_run" --all)
 tarn_expect_answer(ask-who-uses-a-prose-word-reads-sections 0 . ask "who uses the run function" --all)
@@ -191,7 +192,7 @@ tarn_expect_answer(ask-ranks-a-superseded-spec-below-its-replacement 0 . ask "ho
 tarn_expect_answer(ask-follows-no-today-link 0 . ask "where are the limits kept" --all --json)
 tarn_expect_answer(ask-cites-the-best-section-of-an-faq-target 0 . ask "how does a timeout fire when the host drains the queue"
     --all)
-tarn_expect_answer(ask-files-written-with-tests 0 . ask "which files are we writing to" --all --tests)
+tarn_expect_answer(ask-files-written-with-tests 0 . ask "files written" --all --tests)
 tarn_expect_answer(show-a-queue-repo-lists-its-tasks 0 . show acme/docs)
 tarn_expect_answer(query-pins-match-a-computed-expression 0 . query "? pins *place*" --all)
 tarn_expect_answer(query-pins-computed-json 0 . query "? pins *place*" --all --json)
@@ -225,7 +226,7 @@ tarn_expect_answer(ask-cites-the-section-holding-the-rare-words 0 . ask
     "how does the host queue each event frame with a checksum seal" --all)
 tarn_expect_answer(ask-a-shared-name-is-ambiguous 0 . ask "who pins tool" --all)
 tarn_expect_answer(ask-a-shared-name-settled-by-its-org 0 . ask "who pins the solo tool" --all)
-tarn_expect_answer(ask-what-is-open-for-an-org 0 . ask "what is open for acme" --all)
+tarn_expect_answer(ask-what-is-open-for-an-org 0 . ask "tasks acme" --all)
 tarn_expect_answer(ask-who-uses-a-token-named-by-its-parts 0 . ask "which repos use the deploy token" --all)
 tarn_expect_answer(ask-how-a-secret-is-passed-reads-sections 0 . ask "how does the host pass a secret to a workflow"
     --all)
@@ -350,7 +351,7 @@ add_test(NAME cli/warn-only-prints-every-finding-and-exits-zero
         -DARGUMENTS=check|--warn-only|${TARN_TREES}/missing-readme
         -DEXPECTED=0
         "-DHAS=^refused docs/guide:0 missing-readme "
-        "-DHAS_ALSO=warned \\.:0 snapshot-absent "
+        "-DHAS_ALSO=warned \\.:0 org-unlisted "
         -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_exit.cmake)
 set_tests_properties(cli/warn-only-prints-every-finding-and-exits-zero PROPERTIES FIXTURES_REQUIRED trees)
 
@@ -421,7 +422,11 @@ tarn_expect_exit(adopt-refuses-an-unknown-kind 2 adopt site --standard-ref ${TAR
 tarn_expect_exit(adopt-refuses-a-check-option 2
     adopt repo --standard-ref ${TARN_STANDARD_REF} --warn-only ${TARN_TREES}/anchor-link)
 tarn_expect_exit(adopt-refuses-a-missing-root 2 adopt repo --standard-ref ${TARN_STANDARD_REF} ${TARN_TREES}/no-such-tree)
-tarn_expect_exit(adopt-org-refuses-a-missing-snapshot 2 adopt org --standard-ref ${TARN_STANDARD_REF} ${TARN_TREES}/org-tree)
+add_test(NAME cli/adopt-org-without-naula-leaves-the-block-empty
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn>
+        "-DARGUMENTS=adopt|org|--standard-ref|${TARN_STANDARD_REF}|${TARN_TREES}/org-tree" -DEXPECTED=0
+        "-DHAS=org-unlisted: the org-repos block is left empty" -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_exit.cmake)
+set_tests_properties(cli/adopt-org-without-naula-leaves-the-block-empty PROPERTIES FIXTURES_REQUIRED trees)
 tarn_expect_exit(adopt-org-refuses-a-repository-the-snapshot-lacks 2
     adopt org --standard-ref ${TARN_STANDARD_REF} --snapshot ${TARN_SNAPSHOTS}/intisy.snapshot --repository intisy/nobody
     ${TARN_TREES}/org-tree)
@@ -588,13 +593,26 @@ foreach(case IN ITEMS workflow-uses-with-ref-and-inputs workflow-env-keys cmake-
     set_tests_properties(extract/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
 endforeach()
 
-add_executable(stub_curl stub_curl.c)
-set_target_properties(stub_curl PROPERTIES OUTPUT_NAME curl RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/stub-curl)
-tarn_strict_warnings(stub_curl)
-add_test(NAME hosts/list-what-is-not-on-disk
-    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DSTUB=$<TARGET_FILE_DIR:stub_curl>
-        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/hosts -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_hosts.cmake)
-set_tests_properties(hosts/list-what-is-not-on-disk PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}" TIMEOUT 600)
+add_executable(stub_program stub_program.c)
+set_target_properties(stub_program PROPERTIES OUTPUT_NAME tarn-stub RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/stub-program)
+tarn_strict_warnings(stub_program)
+
+add_executable(stub_naula stub_naula.c)
+set_target_properties(stub_naula PROPERTIES OUTPUT_NAME naula RUNTIME_OUTPUT_DIRECTORY $<1:${CMAKE_CURRENT_BINARY_DIR}/stub-naula>)
+tarn_strict_warnings(stub_naula)
+add_test(NAME check/org-listing-comes-from-naula
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DSTUB=$<TARGET_FILE_DIR:stub_naula>
+        -DTREE=${TARN_TREES}/boundary-public-names-private -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/org-listing
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_org_listing.cmake)
+set_tests_properties(check/org-listing-comes-from-naula PROPERTIES FIXTURES_REQUIRED trees)
+add_test(NAME index/org-listing-comes-from-naula
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DSTUB=$<TARGET_FILE_DIR:stub_naula>
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/index-listing -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_index_listing.cmake)
+set_tests_properties(index/org-listing-comes-from-naula PROPERTIES TIMEOUT 300)
+add_test(NAME check/link-asked-of-its-host-anonymously
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DTREE=${TARN_TREES}/anchor-link
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/probe -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_probe.cmake)
+set_tests_properties(check/link-asked-of-its-host-anonymously PROPERTIES FIXTURES_REQUIRED trees)
 
 add_test(NAME index/unreadable-object-marked
     COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/index/unreadable
@@ -604,9 +622,10 @@ add_executable(process_test process_test.c test_assert.c)
 target_link_libraries(process_test PRIVATE tarn_objects)
 tarn_strict_warnings(process_test)
 foreach(case IN ITEMS working-folder-never-searched relative-path-entry-never-searched
-        absolute-entry-after-them-is-searched pathext-honoured batch-file-refuses-what-cmd-would-expand)
+        absolute-entry-after-them-is-searched pathext-honoured batch-file-refuses-what-cmd-would-expand
+        bounded-kills-at-its-timeout bounded-replaces-and-removes-variables bounded-collects-standard-error)
     tarn_test_case(process ${case})
-    set_tests_properties(process/${case} PROPERTIES ENVIRONMENT "TARN_STUB_PROGRAM=$<TARGET_FILE:stub_curl>")
+    set_tests_properties(process/${case} PROPERTIES ENVIRONMENT "TARN_STUB_PROGRAM=$<TARGET_FILE:stub_program>")
 endforeach()
 
 add_test(NAME cli/check-never-runs-git-from-the-working-folder

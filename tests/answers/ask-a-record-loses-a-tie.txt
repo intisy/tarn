@@ -1,5 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  sections  words lane carry
+read as  sections  words lane carry  instead none: no typed shape fits these words
 section  1  acme/engine/docs/lanes.md:1  Lanes  current
 section  2  acme/docs/records/<date>-lanes.md:1  Lanes  record
 section  3  acme/docs/guide/frames.md:1  Frames  current

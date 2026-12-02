@@ -1,5 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  explains  words docs explain acme engine src  about acme/engine/src
+read as  explains  words docs explain acme engine src  about acme/engine/src  by the file or path acme/engine/src  instead tarn ask "explains acme/engine/src"
 shape  explains  acme/engine/src
   section  acme/engine/docs/source/src/README.md:1  docs/source/src/README.md  current  via source doc
   section  acme/shared/lib/docs/README.md:1  docs/README.md  current  via link  at acme/shared/lib/docs/README.md:1

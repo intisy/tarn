@@ -1,5 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  changed  words changed acme engine since yesterday  names acme/engine  about acme/engine  since yesterday
+read as  changed  words changed acme engine since yesterday  names acme/engine  about acme/engine  since yesterday  by the shape changed typed first  instead tarn ask "changed acme/engine since yesterday"
 shape  changed  since reads a day (YYYY-MM-DD) or a commit id
 section  1  acme/docs/README.md:1  acme  current
 section  2  acme/engine/docs/README.md:1  engine  current

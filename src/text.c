@@ -281,3 +281,18 @@ int markdown_next_link(const char *line, size_t *position, markdown_link *out) {
     *position = scan;
     return 0;
 }
+
+void text_strip_controls(char *text) {
+    unsigned char *from = (unsigned char *)text;
+    unsigned char *to = (unsigned char *)text;
+    while (*from != '\0') {
+        if (*from < 0x20 || *from == 0x7f) {
+            from++;
+        } else if (from[0] == 0xc2 && from[1] >= 0x80 && from[1] <= 0x9f) {
+            from += 2;
+        } else {
+            *to++ = *from++;
+        }
+    }
+    *to = '\0';
+}
