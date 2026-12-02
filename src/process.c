@@ -360,15 +360,179 @@ static int run_process(const char *const *arguments, const char *input_path, con
     return result;
 }
 
+/** The length of an environment entry's name; a leading `=` (cmd.exe's per-drive folders) is part of it. */
+static size_t entry_name_length(const wchar_t *entry) {
+    const wchar_t *equals = wcschr(entry + (entry[0] == L'='), L'=');
+    return equals != NULL ? (size_t)(equals - entry) : wcslen(entry);
+}
+
+static int is_overridden(const wchar_t *entry, wchar_t *const *overrides, size_t count) {
+    size_t length = entry_name_length(entry);
+    size_t index;
+    for (index = 0; index < count; index++) {
+        if (entry_name_length(overrides[index]) == length && _wcsnicmp(entry, overrides[index], length) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** This process's environment with each of environment's variables replaced, as the block CreateProcess takes. */
+static wchar_t *environment_block(const char *const *environment) {
+    wchar_t *current = GetEnvironmentStringsW();
+    size_t count = 0;
+    size_t total = 1;
+    size_t index;
+    wchar_t **overrides;
+    wchar_t *block;
+    wchar_t *at;
+    const wchar_t *entry;
+    while (environment != NULL && environment[count] != NULL) {
+        count++;
+    }
+    overrides = memory_allocate((count + 1) * sizeof *overrides);
+    for (index = 0; index < count; index++) {
+        overrides[index] = widen(environment[index]);
+        if (overrides[index] == NULL) {
+            overrides[index] = memory_allocate(sizeof **overrides);
+            overrides[index][0] = L'\0';
+        }
+        total += wcslen(overrides[index]) + 1;
+    }
+    for (entry = current; entry != NULL && *entry != L'\0'; entry += wcslen(entry) + 1) {
+        total += is_overridden(entry, overrides, count) ? 0 : wcslen(entry) + 1;
+    }
+    block = memory_allocate(total * sizeof *block);
+    at = block;
+    for (entry = current; entry != NULL && *entry != L'\0'; entry += wcslen(entry) + 1) {
+        if (!is_overridden(entry, overrides, count)) {
+            wcscpy(at, entry);
+            at += wcslen(entry) + 1;
+        }
+    }
+    for (index = 0; index < count; index++) {
+        if (wcschr(overrides[index], L'=') != NULL) {
+            wcscpy(at, overrides[index]);
+            at += wcslen(overrides[index]) + 1;
+        }
+        free(overrides[index]);
+    }
+    *at = L'\0';
+    free(overrides);
+    if (current != NULL) {
+        FreeEnvironmentStringsW(current);
+    }
+    return block;
+}
+
+/** Reads until every writer has closed the pipe; returns 1 when the deadline came first and the job was killed. */
+static int collect_until(HANDLE job, HANDLE read_end, long timeout_milliseconds, growing_buffer *buffer) {
+    ULONGLONG deadline = GetTickCount64() + (ULONGLONG)timeout_milliseconds;
+    char chunk[65536];
+    for (;;) {
+        DWORD available = 0;
+        DWORD read = 0;
+        if (!PeekNamedPipe(read_end, NULL, 0, NULL, &available, NULL)) {
+            return 0;
+        }
+        if (available > 0) {
+            if (!ReadFile(read_end, chunk, available < sizeof chunk ? available : (DWORD)sizeof chunk, &read, NULL) ||
+                read == 0) {
+                return 0;
+            }
+            buffer_append(buffer, chunk, read);
+            continue;
+        }
+        if (GetTickCount64() >= deadline) {
+            TerminateJobObject(job, 1);
+            return 1;
+        }
+        Sleep(10);
+    }
+}
+
+/** @implNote The job holds every process the program starts, so a timeout kills a helper git started as well. */
+static int start_bounded(const wchar_t *program, wchar_t *line, wchar_t *block, HANDLE input,
+                         long timeout_milliseconds, process_output *out) {
+    SECURITY_ATTRIBUTES attributes = {sizeof attributes, NULL, TRUE};
+    STARTUPINFOW startup;
+    PROCESS_INFORMATION process;
+    HANDLE read_end;
+    HANDLE write_end;
+    HANDLE job = CreateJobObjectW(NULL, NULL);
+    growing_buffer buffer = {NULL, 0, 0};
+    DWORD exit_code = 0;
+    int timed_out;
+    if (job == NULL) {
+        return PROCESS_NOT_STARTED;
+    }
+    if (!CreatePipe(&read_end, &write_end, &attributes, 0)) {
+        CloseHandle(job);
+        return PROCESS_NOT_STARTED;
+    }
+    SetHandleInformation(read_end, HANDLE_FLAG_INHERIT, 0);
+    memset(&startup, 0, sizeof startup);
+    startup.cb = sizeof startup;
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = input;
+    startup.hStdOutput = write_end;
+    startup.hStdError = write_end;
+    if (!CreateProcessW(program, line, NULL, NULL, TRUE,
+                        CREATE_NO_WINDOW | CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT, block, NULL, &startup,
+                        &process)) {
+        CloseHandle(read_end);
+        CloseHandle(write_end);
+        CloseHandle(job);
+        return PROCESS_NOT_STARTED;
+    }
+    AssignProcessToJobObject(job, process.hProcess);
+    ResumeThread(process.hThread);
+    CloseHandle(write_end);
+    timed_out = collect_until(job, read_end, timeout_milliseconds, &buffer);
+    CloseHandle(read_end);
+    WaitForSingleObject(process.hProcess, INFINITE);
+    GetExitCodeProcess(process.hProcess, &exit_code);
+    CloseHandle(process.hProcess);
+    CloseHandle(process.hThread);
+    CloseHandle(job);
+    finish_output(&buffer, out);
+    return timed_out ? PROCESS_TIMED_OUT : (int)exit_code;
+}
+
+static int run_bounded(const char *const *arguments, const char *const *environment, long timeout_milliseconds,
+                       process_output *out) {
+    wchar_t *program = find_on_path(arguments[0]);
+    char *batch = program != NULL ? batch_path(program) : NULL;
+    wchar_t *line = program != NULL && batch == NULL ? command_line(arguments, NULL) : NULL;
+    wchar_t *block = line != NULL ? environment_block(environment) : NULL;
+    HANDLE input = open_inheritable("NUL", 0);
+    int result = PROCESS_NOT_STARTED;
+    out->data = NULL;
+    out->length = 0;
+    if (block != NULL && input != INVALID_HANDLE_VALUE) {
+        result = start_bounded(program, line, block, input, timeout_milliseconds, out);
+    }
+    if (input != INVALID_HANDLE_VALUE) {
+        CloseHandle(input);
+    }
+    free(block);
+    free(line);
+    free(batch);
+    free(program);
+    return result;
+}
+
 #else
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 extern char **environ;
@@ -510,6 +674,144 @@ static int run_process(const char *const *arguments, const char *input_path, con
     return wait_for(child);
 }
 
+
+static int is_overridden(const char *entry, const char *const *environment) {
+    size_t length = strcspn(entry, "=");
+    size_t index;
+    for (index = 0; environment != NULL && environment[index] != NULL; index++) {
+        if (strcspn(environment[index], "=") == length && strncmp(entry, environment[index], length) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/** This process's environment with each of environment's variables replaced; the strings are borrowed. */
+static char **child_environment(const char *const *environment) {
+    size_t count = 0;
+    size_t made = 0;
+    size_t index;
+    char **variables;
+    while (environ[count] != NULL) {
+        count++;
+    }
+    for (index = 0; environment != NULL && environment[index] != NULL; index++) {
+        count++;
+    }
+    variables = memory_allocate((count + 1) * sizeof *variables);
+    for (index = 0; environ[index] != NULL; index++) {
+        if (!is_overridden(environ[index], environment)) {
+            variables[made++] = environ[index];
+        }
+    }
+    for (index = 0; environment != NULL && environment[index] != NULL; index++) {
+        if (strchr(environment[index], '=') != NULL) {
+            variables[made++] = (char *)environment[index];
+        }
+    }
+    variables[made] = NULL;
+    return variables;
+}
+
+static long elapsed_milliseconds(const struct timespec *start) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (long)(now.tv_sec - start->tv_sec) * 1000 + (now.tv_nsec - start->tv_nsec) / 1000000;
+}
+
+/** Reads until every writer has closed the pipe; returns 1 when the deadline came first and the group was killed. */
+static int collect_until(pid_t child, int read_end, long timeout_milliseconds, growing_buffer *buffer) {
+    struct timespec start;
+    char chunk[65536];
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    for (;;) {
+        long left = timeout_milliseconds - elapsed_milliseconds(&start);
+        struct pollfd poller;
+        int ready;
+        if (left <= 0) {
+            kill(-child, SIGKILL);
+            return 1;
+        }
+        poller.fd = read_end;
+        poller.events = POLLIN;
+        poller.revents = 0;
+        ready = poll(&poller, 1, left < 100 ? (int)left : 100);
+        if (ready > 0) {
+            ssize_t read_count = read(read_end, chunk, sizeof chunk);
+            if (read_count <= 0) {
+                return 0;
+            }
+            buffer_append(buffer, chunk, (size_t)read_count);
+        } else if (ready < 0 && errno != EINTR) {
+            return 0;
+        }
+    }
+}
+
+static int prepare_bounded(posix_spawn_file_actions_t *actions, posix_spawnattr_t *attributes,
+                           const int pipe_ends[2]) {
+    return posix_spawn_file_actions_addopen(actions, 0, "/dev/null", O_RDONLY, 0) != 0 ||
+           posix_spawn_file_actions_adddup2(actions, pipe_ends[1], 1) != 0 ||
+           posix_spawn_file_actions_adddup2(actions, pipe_ends[1], 2) != 0 ||
+           posix_spawn_file_actions_addclose(actions, pipe_ends[0]) != 0 ||
+           posix_spawn_file_actions_addclose(actions, pipe_ends[1]) != 0 ||
+           posix_spawnattr_setflags(attributes, POSIX_SPAWN_SETPGROUP) != 0 ||
+           posix_spawnattr_setpgroup(attributes, 0) != 0;
+}
+
+/** @implNote The child leads a process group of its own, so a timeout kills a helper git started as well. */
+static int run_bounded(const char *const *arguments, const char *const *environment, long timeout_milliseconds,
+                       process_output *out) {
+    posix_spawn_file_actions_t actions;
+    posix_spawnattr_t attributes;
+    int pipe_ends[2];
+    pid_t child;
+    growing_buffer buffer = {NULL, 0, 0};
+    char **variables;
+    int spawned;
+    int timed_out;
+    int exit_code;
+    char *program = find_on_path(arguments[0]);
+    out->data = NULL;
+    out->length = 0;
+    if (program == NULL) {
+        return PROCESS_NOT_STARTED;
+    }
+    if (pipe(pipe_ends) != 0) {
+        free(program);
+        return PROCESS_NOT_STARTED;
+    }
+    if (posix_spawn_file_actions_init(&actions) != 0) {
+        close_pair(pipe_ends);
+        free(program);
+        return PROCESS_NOT_STARTED;
+    }
+    if (posix_spawnattr_init(&attributes) != 0) {
+        posix_spawn_file_actions_destroy(&actions);
+        close_pair(pipe_ends);
+        free(program);
+        return PROCESS_NOT_STARTED;
+    }
+    variables = child_environment(environment);
+    spawned = prepare_bounded(&actions, &attributes, pipe_ends)
+                  ? -1
+                  : posix_spawn(&child, program, &actions, &attributes, (char *const *)arguments, variables);
+    free(variables);
+    free(program);
+    posix_spawn_file_actions_destroy(&actions);
+    posix_spawnattr_destroy(&attributes);
+    close(pipe_ends[1]);
+    if (spawned != 0) {
+        close(pipe_ends[0]);
+        return PROCESS_NOT_STARTED;
+    }
+    timed_out = collect_until(child, pipe_ends[0], timeout_milliseconds, &buffer);
+    close(pipe_ends[0]);
+    finish_output(&buffer, out);
+    exit_code = wait_for(child);
+    return timed_out ? PROCESS_TIMED_OUT : exit_code;
+}
+
 #endif
 
 static long processes_run = 0;
@@ -523,6 +825,12 @@ int process_run_with_input(const char *const *arguments, const char *input, size
                            process_output *out) {
     processes_run++;
     return run_process(arguments, NULL, input, input_length, out);
+}
+
+int process_run_bounded(const char *const *arguments, const char *const *environment, long timeout_milliseconds,
+                        process_output *out) {
+    processes_run++;
+    return run_bounded(arguments, environment, timeout_milliseconds, out);
 }
 
 long process_run_count(void) {

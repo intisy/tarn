@@ -17,8 +17,9 @@ typedef struct {
 } write_case;
 
 #define SNAPSHOT_ABSENT                                                                                              \
-    "warned .:0 snapshot-absent no repos snapshot was given, so public-names-private and link-into-nonstandard "   \
-    "were skipped and org-repos blocks were left as they are\n"
+    "warned .:0 org-unlisted tarn cannot name the org of a repo with no remote outside a root, so "      \
+    "public-names-private on names in the text and link-into-nonstandard were skipped and org-repos blocks "  \
+    "were left as they are\n"
 #define TO_WRITE(path, line)                                                                                         \
     "warned " path ":" line " prose-to-write the text to write is a placeholder for a person to replace\n"
 

@@ -1,5 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  sections  words writes notes txt
+read as  sections  words writes notes txt  instead none: no typed shape fits these words
 section  1  acme/docs/TASKS.md:9  AC-3 Write the release notes  record
 section  2  solo/notes/README.md:1  notes  current
 section  3  acme/beta/tool/docs/README.md:1  docs/README.md  current

@@ -1,5 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  uses  words uses run function
+read as  uses  words uses run function  by run written as code  instead tarn ask "uses run"
 shape  uses  2 files name run or a name holding it as a part; not extracted: Python, PowerShell, Lua, Rust, Go, C#, Zig, Swift, Dart, Groovy, .m
   file  acme/engine/src/engine.c:1  engine_run
   file  acme/shared/lib/lib.c:2  engine_run

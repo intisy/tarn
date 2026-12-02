@@ -9,7 +9,9 @@
 #include "test_assert.h"
 
 #include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #ifdef _WIN32
 #include <direct.h>
@@ -24,7 +26,7 @@
 #endif
 
 /**
- * Each case copies the stub curl, which appends its arguments to TARN_STUB_CURL_LOG, to where a lookup must not find
+ * Each case copies the stub program, which appends its arguments to TARN_STUB_PROGRAM_LOG, to where a lookup must not find
  * it or must, then asks process_run for it by its bare name and reads the log to tell whether it ran.
  */
 typedef struct {
@@ -43,7 +45,7 @@ static void set_variable(const char *name, const char *value) {
 static void open_probe(const char *work_folder, probe *made) {
     made->work = memory_copy_string(work_folder);
     made->log = path_join(work_folder, "ran.log");
-    set_variable("TARN_STUB_CURL_LOG", made->log);
+    set_variable("TARN_STUB_PROGRAM_LOG", made->log);
     EXPECT_TRUE(change_folder(work_folder) == 0);
 }
 
@@ -169,12 +171,78 @@ static void batch_file_refuses_what_cmd_would_expand(const char *work_folder) {
 #endif
 }
 
+/** Places the stub as `tarn-stub` alone on PATH and runs it bounded with the given arguments after its name. */
+static int run_stub_bounded(const probe *made, const char *const *rest, const char *const *environment, long timeout,
+                            process_output *output) {
+    const char *arguments[8];
+    char *folder = path_join(made->work, "bounded");
+    size_t index;
+    int code;
+    place_stub(made, "bounded", "tarn-stub" PROGRAM_SUFFIX);
+    set_variable("PATH", folder);
+    arguments[0] = "tarn-stub";
+    for (index = 0; rest[index] != NULL && index < 6; index++) {
+        arguments[index + 1] = rest[index];
+    }
+    arguments[index + 1] = NULL;
+    code = process_run_bounded(arguments, environment, timeout, output);
+    free(folder);
+    return code;
+}
+
+/** A program past its time is killed, and the run answers PROCESS_TIMED_OUT long before the program would end. */
+static void bounded_kills_at_its_timeout(const char *work_folder) {
+    probe made;
+    process_output output;
+    const char *rest[] = {"--sleep", NULL};
+    time_t started;
+    open_probe(work_folder, &made);
+    started = time(NULL);
+    EXPECT_TRUE(run_stub_bounded(&made, rest, NULL, 500, &output) == PROCESS_TIMED_OUT);
+    EXPECT_TRUE(time(NULL) - started < 30);
+    process_output_free(&output);
+    free_probe(&made);
+}
+
+/** `NAME=value` replaces a variable for the child alone and a bare `NAME` removes it. */
+static void bounded_replaces_and_removes_variables(const char *work_folder) {
+    probe made;
+    process_output output;
+    const char *rest[] = {"--say", "TARN_STUB_KEPT", "--say", "TARN_STUB_REPLACED", "--say", "TARN_STUB_REMOVED", NULL};
+    const char *environment[] = {"TARN_STUB_REPLACED=inner", "TARN_STUB_REMOVED", NULL};
+    open_probe(work_folder, &made);
+    set_variable("TARN_STUB_KEPT", "outer");
+    set_variable("TARN_STUB_REPLACED", "outer");
+    set_variable("TARN_STUB_REMOVED", "outer");
+    EXPECT_TRUE(run_stub_bounded(&made, rest, environment, 30000, &output) == 0);
+    EXPECT_TRUE(strstr(output.data, "TARN_STUB_KEPT=outer") != NULL);
+    EXPECT_TRUE(strstr(output.data, "TARN_STUB_REPLACED=inner") != NULL);
+    EXPECT_TRUE(strstr(output.data, "TARN_STUB_REMOVED unset") != NULL);
+    EXPECT_TRUE(strcmp(getenv("TARN_STUB_REPLACED"), "outer") == 0);
+    process_output_free(&output);
+    free_probe(&made);
+}
+
+static void bounded_collects_standard_error(const char *work_folder) {
+    probe made;
+    process_output output;
+    const char *rest[] = {"--to-error", "said-on-standard-error", NULL};
+    open_probe(work_folder, &made);
+    EXPECT_TRUE(run_stub_bounded(&made, rest, NULL, 30000, &output) == 0);
+    EXPECT_TRUE(strstr(output.data, "said-on-standard-error") != NULL);
+    process_output_free(&output);
+    free_probe(&made);
+}
+
 static const test_case cases[] = {
     {"working-folder-never-searched", working_folder_never_searched},
     {"relative-path-entry-never-searched", relative_path_entry_never_searched},
     {"absolute-entry-after-them-is-searched", absolute_entry_after_them_is_searched},
     {"pathext-honoured", pathext_honoured},
     {"batch-file-refuses-what-cmd-would-expand", batch_file_refuses_what_cmd_would_expand},
+    {"bounded-kills-at-its-timeout", bounded_kills_at_its_timeout},
+    {"bounded-replaces-and-removes-variables", bounded_replaces_and_removes_variables},
+    {"bounded-collects-standard-error", bounded_collects_standard_error},
 };
 
 int main(int argument_count, char **arguments) {

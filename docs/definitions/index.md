@@ -7,13 +7,13 @@ kind of file a tree may hold; it says what the commands that read the index can 
 - **For:** answering a structural question nobody wrote a doc for (which repos call a workflow, which files a build
   writes, who uses a name) exactly, offline and without AI, and leading a how-or-why question to the section that
   explains it.
-- **Reader:** a person or an agent running `tarn index`, `map`, `show`, `open`, `ask`, `query`, `gaps` and `hosts`,
-  and whoever grades their answers.
+- **Reader:** a person or an agent running `tarn index`, `map`, `show`, `open`, `ask`, `query` and `gaps`, and whoever grades their answers.
 - **Kind:** current.
 
 ## The folder convention
 
-tarn finds the tree from the disk, the remotes and the hosts; it reads no file whose format another project defines.
+tarn finds the tree from the disk and the remotes, and an org's repos from naula; it reads no file whose format
+another project defines, and never calls a provider's API.
 
 1. The root is the folder given by `--root`, which tarn remembers in its config file for every later command; without
    one, the nearest ancestor of the working folder, outside every checkout, with a grouping child that holds checkouts.
@@ -27,11 +27,12 @@ tarn finds the tree from the disk, the remotes and the hosts; it reads no file w
 5. Below an org, a grouping folder is a sub-org when it holds an org docs tree (a repo whose root `VERSION` reads
    `tarn <n>`) or its name equals, ignoring case, the host account of a repo inside it; any other is a group of its
    nearest enclosing org or sub-org.
-6. What is not on disk comes from the hosts: `tarn hosts` lists every account the local remotes name, and a listed repo
-   with no checkout is shown as `not on disk` under the org whose checkouts use that account. An account the host
-   refuses, while listing it or while reading a listed repo's files, is reported with the reason (`rate-limited` for a
-   429, or a 403 whose headers say the limit is spent) and keeps its previous listing; a rate limit or a server error
-   is never read as an absent file, while any other 4xx for a file is, and a moved repo's redirect is followed.
+6. What is not on disk comes from naula: `tarn index --fetch` runs `naula repos <org> --json --root <root>` for every
+   org, an optional external program found as git is, and a listed repo with no checkout is shown as `not on disk`
+   under the org whose checkouts use its account. naula lists each account of the org through its provider modules
+   with the user's own git credentials and merges the repos by id; tarn holds no credential and reads no host itself.
+   An org naula cannot list keeps its previous listing, and without naula tarn says once that it cannot list the
+   orgs. A repo not on disk has no purpose sentence, since tarn reads no host's files.
 7. A link (a junction or a symbolic link) is never followed, so a repo is never reached twice; a repo is one repo by
    its root commit and its remote, however many checkouts it has.
 8. A repo with a grouping folder named `vendor` anywhere on its path is vendored, someone else's code: listed with its
@@ -132,7 +133,8 @@ Every other language is not read, and these are named in every answer about refe
 
 ## Asking
 
-1. Shapes, the named forms `tarn ask` reads words as, each also selected by typing its name as the first word:
+1. Shapes, the named forms `tarn ask` reads words as, each selected by typing its name first (`files written`,
+   `who-calls merge.yml`) and read from the words only on a cue that leaves no doubt (item 3):
    `files written`, `files read`, `who-writes <path|place>`, `who-calls <workflow>`, `who-calls <symbol>`,
    `uses <name>`, `pins <repo>`, `pinned-by <repo>`, `explains <repo|folder|file>`,
    `changed <repo|folder|file> [since <day|commit>]`, `reads-env [<variable>]`, `tasks <repo|org>` and
@@ -170,8 +172,14 @@ Every other language is not read, and these are named in every answer about refe
 2. `tarn query '<subject> <kind>[*] <object> [<column>=<value> ...]'`: `?` stands for anything, a `*` inside a name is
    a glob, any other text matches a name equal to it or ending in `/<text>`, `*` after the kind follows a chain of any
    length, and a filter matches one column. A malformed pattern is refused with exit 2 and the column at fault.
-3. `tarn ask "<words>"` finds the entities the words name, runs a shape when the words fit one, always adds the ranked
-   sections, and prints how it read the question. Every kind of doc is searched, and a record (the queue, decisions,
+3. `tarn ask "<words>"` is an honest router (spisor rev 305). It finds the entities the words name and runs a shape
+   only on an unmistakable cue: the shape's name typed first, a repo's whole key (`acme/engine`), or a name written
+   as code (in backticks or quotes, an identifier's spelling, or a file or path with a dot or a slash). Words whose
+   verbs fit a shape without such a cue (`which files are we writing to`, `who pins tool`) run no shape: they are
+   answered from sections, since read as a shape they gave confident wrong facts. Its first line after the scope is
+   how it read the question, `read as <shape>`, the words, the names, the cue (`by <cue>`, or `unrouted` when the
+   verbs fit a shape that no cue named), and `instead <command>`, the exact shape a caller can type to ask the same
+   thing typed, or `none` when no shape fits. It always adds the ranked sections. Every kind of doc is searched, and a record (the queue, decisions,
    handoff, FAQ, plans, specs and records) loses ties and nothing more: it ranks below a current doc whose score is
    within a quarter of its own, and above one it beats by more, which shares only incidental words with the question.
    A superseded record (its status line says so, `records.md` rule 6) loses the same margin to a record and ranks below
@@ -191,5 +199,5 @@ Every other language is not read, and these are named in every answer about refe
 ## What never enters it
 
 An inferred edge, prose turned into a fact, a file under a `vendor/` folder, a file whose format another project
-defines (`repo.json`, `workspace.json`, `docs-config.yml`, `CONTENT.md`), and a secret: a host token is handed to
-`curl` on standard input and stored nowhere.
+defines (`repo.json`, `workspace.json`, `docs-config.yml`, `CONTENT.md`), and a secret: tarn holds none, and the
+repos naula lists with the user's credentials are stored without them.

@@ -1,5 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  sections  words tasks name engine
+read as  sections  words tasks name engine  instead none: no typed shape fits these words
 section  1  acme/docs/TASKS.md:14  AC-2 Retire the old engine  record
 section  2  acme/docs/TASKS.md:5  AC-1 Make the engine fast  record
 section  3  solo/tool/docs/README.md:1  docs/README.md  current

@@ -11,7 +11,10 @@ typedef struct {
     /** The intisy/tarn commit the workflow caller pins, 40 hexadecimal characters. */
     const char *standard_ref;
     int write;
-    /** Required for ADOPT_ORG, which fills its org-repos block from them; unused for ADOPT_REPO. */
+    /**
+     * For ADOPT_ORG, which fills its org-repos block from them, NULL to list the org through naula; refused for
+     * ADOPT_REPO.
+     */
     const repos_snapshot *snapshot;
     const char *repository;
 } adopt_options;

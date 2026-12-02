@@ -1,5 +1,5 @@
 scope: all orgs, 8 repos, branch development else default, 8 at local refs
-read as  sections  words host queue event frame checksum seal
+read as  sections  words host queue event frame checksum seal  instead none: no typed shape fits these words
 faq  How does a frame get its checksum seal?  acme/docs/FAQ.md:26
   section  1  acme/docs/guide/frames.md:9  Sealing  current  via faq
   section  2  acme/docs/guide/frames.md:1  Frames  current  via faq

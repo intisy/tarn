@@ -43,14 +43,12 @@ add_library(tarn_objects OBJECT
     src/command_ask.c
     src/command_check.c
     src/command_gaps.c
-    src/command_hosts.c
     src/command_index.c
     src/command_map.c
     src/command_open.c
     src/command_query.c
     src/command_show.c
     src/config.c
-    src/curl_run.c
     src/directory.c
     src/drift.c
     src/emit.c
@@ -62,7 +60,6 @@ add_library(tarn_objects OBJECT
     src/git_log.c
     src/git_refs.c
     src/history.c
-    src/hosts.c
     src/ignore.c
     src/indexer.c
     src/languages.c
@@ -71,10 +68,14 @@ add_library(tarn_objects OBJECT
     src/links.c
     src/markdown.c
     src/memory.c
+    src/org_facts.c
+    src/org_listing.c
     src/org_repos.c
+    src/org_store.c
     src/path.c
     src/pattern.c
     src/places.c
+    src/probe.c
     src/process.c
     src/rank.c
     src/reading.c
