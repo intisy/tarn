@@ -48,12 +48,16 @@ void tarn_rank_terms(const char *question, string_list *terms);
  */
 int tarn_rank_sections(read_context *context, const string_list *terms, const rank_options *options,
                        ranked_sections *sections);
+/** How many sections of one linked doc an FAQ entry's link leads to at most. */
+#define RANK_SECTIONS_PER_LINKED_DOC 2
+
 /**
- * The section of one doc in scope (the file, else the README of a folder by that path) that best matches terms, else
- * its first; returns 1 with best filled, or 0 when the doc is not in scope.
+ * The sections of one doc in scope (the file, else the README of a folder by that path) that answer terms: the best,
+ * and the best of those whose heading holds a word the first's does not, else its first section. Returns how many
+ * were written to best, 0 when the doc is not in scope.
  */
-int tarn_rank_best_in_doc(read_context *context, const string_list *terms, const char *repo, const char *file,
-                          ranked_section *best);
+size_t tarn_rank_best_in_doc(read_context *context, const string_list *terms, const char *repo, const char *file,
+                             ranked_section best[RANK_SECTIONS_PER_LINKED_DOC]);
 void tarn_ranked_sections_free(ranked_sections *sections);
 void tarn_ranked_section_free(ranked_section *section);
 /** Whether a tarn kind is kept as written rather than pruned: a record, a superseded record or an archived doc. */

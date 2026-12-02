@@ -355,33 +355,63 @@ static void term_rarities(read_context *context, const string_list *terms, doubl
     }
 }
 
-/** The sum of the rarities of the terms a section holds, in its heading or its body. */
-static double rarity_held(read_context *context, const string_list *terms, const double *weights, long long section) {
+/** Whether a section holds a term, in the column given (`title`) or anywhere (NULL). */
+static int section_holds(sqlite3_stmt *query, long long section, const char *column, const char *term) {
+    char *expression = column != NULL ? sqlite3_mprintf("%s : \"%w\"", column, term) : sqlite3_mprintf("\"%w\"", term);
+    int holds;
+    sqlite3_reset(query);
+    sqlite3_bind_int64(query, 1, section);
+    sqlite3_bind_text(query, 2, expression, -1, SQLITE_TRANSIENT);
+    holds = sqlite3_step(query) == SQLITE_ROW;
+    sqlite3_free(expression);
+    return holds;
+}
+
+/** What a section of a linked doc offers the question: its weight, and which question words its heading holds. */
+typedef struct {
+    double weight;
+    unsigned long heading_terms;
+} section_offer;
+
+#define MOST_TERMS_TRACKED 32
+
+/**
+ * A word the section holds counts by its rarity over the whole index, and once more when its heading holds it, since
+ * a heading says what the section is about where the body may only mention a word.
+ */
+static section_offer offer_of(read_context *context, const string_list *terms, const double *weights,
+                              long long section) {
     sqlite3_stmt *query = read_prepare(context, "SELECT 1 FROM section_search WHERE rowid = ?1 AND section_search MATCH ?2");
-    double held = 0.0;
+    section_offer offer = {0.0, 0};
     size_t index;
     for (index = 0; query != NULL && index < terms->count; index++) {
-        char *term = sqlite3_mprintf("\"%w\"", terms->items[index]);
-        sqlite3_reset(query);
-        sqlite3_bind_int64(query, 1, section);
-        sqlite3_bind_text(query, 2, term, -1, SQLITE_TRANSIENT);
-        if (sqlite3_step(query) == SQLITE_ROW) {
-            held += weights[index];
+        if (!section_holds(query, section, NULL, terms->items[index])) {
+            continue;
         }
-        sqlite3_free(term);
+        offer.weight += weights[index];
+        if (section_holds(query, section, "title", terms->items[index])) {
+            offer.weight += weights[index];
+            if (index < MOST_TERMS_TRACKED) {
+                offer.heading_terms |= 1UL << index;
+            }
+        }
     }
     sqlite3_finalize(query);
-    return held;
+    return offer;
 }
 
 /**
- * @implNote The section holding the question's rarest words wins: each word it holds counts by its rarity over the
- * whole index, and the search's score only breaks a tie. By score alone a doc's opening, short and titled with the
- * doc's own subject, outranked the section that answers (proof run 2); by a plain count of words held, a neighbour
- * holding more of the common words did (proof run 3, weivel-04, 06, 07, 10, 11 and 12).
+ * The sections of one linked doc that answer the question: the one with the greatest offer, and after it the best of
+ * those whose heading holds a question word the first's heading does not, which answers another part of the
+ * question. Returns how many were written to best, 0 when the doc is not in scope.
+ * @implNote By score alone a doc's opening, short and titled with the doc's own subject, outranked the section that
+ * answers (proof run 2); by a plain count of words held a neighbour holding more common words did (proof run 3); by
+ * rarity alone a neighbour without the question's word in its heading did (`communication.md` "What is not built"
+ * over "Process to process"), and one section could not answer a question asking two things (`plan.md`, the activation
+ * plan and its cycles).
  */
-int tarn_rank_best_in_doc(read_context *context, const string_list *terms, const char *repo, const char *file,
-                          ranked_section *best) {
+size_t tarn_rank_best_in_doc(read_context *context, const string_list *terms, const char *repo, const char *file,
+                             ranked_section best[RANK_SECTIONS_PER_LINKED_DOC]) {
     char *expression = match_expression(terms);
     sqlite3_stmt *query = read_prepare(
         context, "WITH matched(id, score) AS (SELECT rowid, bm25(section_search, " TITLE_WEIGHT ", " BODY_WEIGHT ") FROM "
@@ -390,40 +420,51 @@ int tarn_rank_best_in_doc(read_context *context, const string_list *terms, const
                  "ON m.id = s.id WHERE s.repo = ?1 AND (s.file = ?2 OR s.file = ?2 || '/README.md') ORDER BY s.file = ?2 "
                  "DESC, m.score IS NULL, m.score, s.line");
     ranked_sections candidates = {NULL, 0};
+    section_offer *offers = NULL;
     double *weights = memory_allocate((terms->count + 1) * sizeof *weights);
-    double most = 0.0;
     size_t chosen = 0;
+    size_t second = (size_t)-1;
+    size_t count = 0;
     size_t index;
     term_rarities(context, terms, weights);
     sqlite3_bind_text(query, 1, repo, -1, SQLITE_STATIC);
     sqlite3_bind_text(query, 2, file, -1, SQLITE_STATIC);
     sqlite3_bind_text(query, 3, expression, -1, SQLITE_STATIC);
     while (query != NULL && sqlite3_step(query) == SQLITE_ROW) {
-        double held;
         if (candidates.count > 0 && strcmp((const char *)sqlite3_column_text(query, 1), candidates.items[0].file) != 0) {
             break;
         }
-        held = rarity_held(context, terms, weights, sqlite3_column_int64(query, 6));
+        offers = memory_resize(offers, (candidates.count + 1) * sizeof *offers);
+        offers[candidates.count] = offer_of(context, terms, weights, sqlite3_column_int64(query, 6));
         take_section(&candidates, query, 0.0);
-        if (held > most) {
-            most = held;
+        if (offers[candidates.count - 1].weight > offers[chosen].weight) {
             chosen = candidates.count - 1;
         }
     }
     sqlite3_finalize(query);
     free(expression);
     free(weights);
-    if (candidates.count == 0) {
-        return 0;
-    }
-    *best = candidates.items[chosen];
     for (index = 0; index < candidates.count; index++) {
-        if (index != chosen) {
+        int adds_a_part = (offers[index].heading_terms & ~offers[chosen].heading_terms) != 0;
+        if (index != chosen && adds_a_part &&
+            (second == (size_t)-1 || offers[index].weight > offers[second].weight)) {
+            second = index;
+        }
+    }
+    if (candidates.count > 0) {
+        best[count++] = candidates.items[chosen];
+    }
+    if (second != (size_t)-1) {
+        best[count++] = candidates.items[second];
+    }
+    for (index = 0; index < candidates.count; index++) {
+        if (index != chosen && index != second) {
             tarn_ranked_section_free(&candidates.items[index]);
         }
     }
     free(candidates.items);
-    return 1;
+    free(offers);
+    return count;
 }
 
 void tarn_ranked_sections_free(ranked_sections *sections) {

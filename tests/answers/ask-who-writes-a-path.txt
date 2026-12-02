@@ -6,4 +6,5 @@ shape  who-writes  1 writes-file site: 1 target resolved, 0 computed; read from 
 not_extracted  (C)  acme/engine, acme/shared/lib
 not_extracted  (Python)  kit/parts
 section  1  acme/beta/tool/docs/README.md:1  docs/README.md  current
-section  2  acme/docs/specs/<date>-flush-design.md:5  Flush window  record
+section  2  acme/docs/TASKS.md:9  AC-3 Write the release notes  record
+section  3  acme/docs/specs/<date>-flush-design.md:5  Flush window  record
