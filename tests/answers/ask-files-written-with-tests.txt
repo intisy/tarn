@@ -1,4 +1,4 @@
-scope: all orgs, 7 repos, branch development else default, 7 at local refs
+scope: all orgs, 8 repos, branch development else default, 8 at local refs
 read as  files written  words files writing
 shape  files written  3 writes-file sites: 2 targets resolved, 1 computed; read from CMake only, the gate decided against path extractors for C, TypeScript and shell; 0 in test files left out
   target  generated/fixture.txt  exact  written by acme/engine (1 site; org acme)

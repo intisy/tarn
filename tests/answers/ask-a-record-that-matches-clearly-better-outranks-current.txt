@@ -1,4 +1,4 @@
-scope: all orgs, 7 repos, branch development else default, 7 at local refs
+scope: all orgs, 8 repos, branch development else default, 8 at local refs
 read as  sections  words flush window batch writes
 section  1  acme/docs/specs/<date>-flush-design.md:5  Flush window  record
 section  2  acme/beta/tool/docs/README.md:1  docs/README.md  current

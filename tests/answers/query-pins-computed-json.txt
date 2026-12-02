@@ -1,5 +1,5 @@
 {"command": "query",
- "scope": {"kind": "scope", "description": "all orgs", "repo_count": 7, "repos": "7 repos", "branch": "development else default", "local_ref_count": 7, "local_refs": "7 at local refs", "pattern": "? pins *place*"},
+ "scope": {"kind": "scope", "description": "all orgs", "repo_count": 8, "repos": "8 repos", "branch": "development else default", "local_ref_count": 8, "local_refs": "8 at local refs", "pattern": "? pins *place*"},
  "items": [
   {"kind": "match", "depth": 0, "subject": "acme/engine", "kind": "pins", "object": "${SOME_PLACE}", "computed_at": "acme/engine/CMakeLists.txt:4", "expression": "${SOME_PLACE}", "target": "${SOME_PLACE}", "path": "${SOME_PLACE}", "resolution": "computed", "branch": "main", "commit_id": "<commit>", "extractor": "cmake", "at": "acme/engine/CMakeLists.txt:4"}
  ]}

@@ -1,4 +1,4 @@
-scope: all orgs, 7 repos, branch development else default, 7 at local refs
+scope: all orgs, 8 repos, branch development else default, 8 at local refs
 read as  changed  words changed acme engine  names acme/engine  about acme/engine
 shape  changed  2 changes to acme/engine, newest first, at most 10
   change  <commit>  <date>  tarn-test  stop the engine

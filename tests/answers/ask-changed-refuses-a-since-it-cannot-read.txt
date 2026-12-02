@@ -1,4 +1,4 @@
-scope: all orgs, 7 repos, branch development else default, 7 at local refs
+scope: all orgs, 8 repos, branch development else default, 8 at local refs
 read as  changed  words changed acme engine since yesterday  names acme/engine  about acme/engine  since yesterday
 shape  changed  since reads a day (YYYY-MM-DD) or a commit id
 section  1  acme/docs/README.md:1  acme  current

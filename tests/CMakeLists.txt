@@ -221,6 +221,16 @@ tarn_expect_answer(ask-a-record-that-matches-clearly-better-outranks-current 0 .
     --all)
 tarn_expect_answer(ask-cites-the-answering-section-of-a-whole-doc 0 . ask "how is a sink budget watermark chosen" --all)
 tarn_expect_answer(ask-a-record-loses-a-tie 0 . ask "what does a lane carry" --all)
+tarn_expect_answer(ask-cites-the-section-holding-the-rare-words 0 . ask
+    "how does the host queue each event frame with a checksum seal" --all)
+tarn_expect_answer(ask-a-shared-name-is-ambiguous 0 . ask "who pins tool" --all)
+tarn_expect_answer(ask-a-shared-name-settled-by-its-org 0 . ask "who pins the solo tool" --all)
+tarn_expect_answer(ask-what-is-open-for-an-org 0 . ask "what is open for acme" --all)
+tarn_expect_answer(ask-who-uses-a-token-named-by-its-parts 0 . ask "which repos use the deploy token" --all)
+tarn_expect_answer(ask-how-a-secret-is-passed-reads-sections 0 . ask "how does the host pass a secret to a workflow"
+    --all)
+tarn_expect_answer(ask-how-an-org-drains-its-queue-reads-sections 0 . ask "how does acme drain its event queue" --all)
+tarn_expect_answer(ask-who-writes-a-file-nothing-writes-reads-sections 0 . ask "who writes notes.txt" --all)
 tarn_expect_answer(ask-what-a-queue-holds 0 . ask "what does the acme queue hold" --all)
 tarn_expect_answer(ask-who-passes-a-secret 0 . ask "which repos pass DEPLOY_TOKEN" --all)
 tarn_expect_answer(ask-who-reads-a-secret-json 0 . ask "who reads the DEPLOY_TOKEN secret" --all --json)

@@ -1,0 +1,5 @@
+scope: all orgs, 8 repos, branch development else default, 8 at local refs
+read as  reads-env  words repos deploy token
+shape  reads-env  1 reads-env fact naming DEPLOY_TOKEN, each with the workflow or action its job or step uses
+  fact  acme/engine  passes DEPLOY_TOKEN to acme/workflows/.github/workflows/merge.yml@main  acme/engine/.github/workflows/ci.yml:5
+section  1  solo/tool/docs/README.md:1  docs/README.md  current

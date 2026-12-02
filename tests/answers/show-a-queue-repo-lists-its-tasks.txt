@@ -4,6 +4,7 @@ repo  acme/docs  org acme  follows tarn 1  main at <commit> (local branch)
   remote  https://github.com/acme/docs.git
   doc  acme/docs/README.md  acme
   doc  acme/docs/RULES.md  Rules
+  doc  acme/docs/guide/frames.md  Frames
   doc  acme/docs/guide/hosts.md  Hosts
   doc  acme/docs/guide/sinks.md  Sink watermark
   doc  acme/docs/guide/timers.md  Timers
