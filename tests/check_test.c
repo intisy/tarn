@@ -123,6 +123,28 @@ static const fixture_case fixture_cases[] = {
      "warned docs/long.md:401 size-over-budget 450 lines, over the budget of 400\n" SNAPSHOT_ABSENT},
     {"size-justified", 0, SNAPSHOT_ABSENT},
     {"org-tree", 0, SNAPSHOT_ABSENT},
+    {"traps-in-org-records-half", 0, SNAPSHOT_ABSENT},
+    {"traps-in-repo-tree", 1,
+     "refused docs/TRAPS.md:0 kind-not-allowed TRAPS.md is a record, and a repo docs tree holds no records\n"
+     SNAPSHOT_ABSENT},
+    {"traps-linked-plain", 0, SNAPSHOT_ABSENT},
+    {"traps-linked-by-anchor", 0, SNAPSHOT_ABSENT},
+    {"traps-named-by-lookalike-span", 0,
+     "warned TRAPS.md:0 on-demand-unnamed RULES.md names TRAPS.md by neither a link nor a code span, so no session "
+     "knows when to read it\n" SNAPSHOT_ABSENT},
+    {"traps-unnamed", 0,
+     "warned TRAPS.md:0 on-demand-unnamed RULES.md names TRAPS.md by neither a link nor a code span, so no session "
+     "knows when to read it\n" SNAPSHOT_ABSENT},
+    {"rules-at-org-budget", 0,
+     "warned RULES.md:0 budget-layer-unread the listing of the org does not say whether it has a parent, so the tree is held to the org budget of 8192 bytes and not the top org's 6144\n"
+     SNAPSHOT_ABSENT},
+    {"rules-over-org-budget", 1,
+     "refused RULES.md:0 rules-over-budget 8193 bytes, over the budget of 8192\n"
+     "warned RULES.md:0 budget-layer-unread the listing of the org does not say whether it has a parent, so the tree is held to the org budget of 8192 bytes and not the top org's 6144\n"
+     SNAPSHOT_ABSENT},
+    {"rules-between-budgets", 0,
+     "warned RULES.md:0 budget-layer-unread the listing of the org does not say whether it has a parent, so the tree is held to the org budget of 8192 bytes and not the top org's 6144\n"
+     SNAPSHOT_ABSENT},
     {"version-malformed", 1,
      "refused docs/VERSION:1 version-malformed the file must be exactly one line, tarn <n>\n"},
     {"directory-link", 0, SNAPSHOT_ABSENT},

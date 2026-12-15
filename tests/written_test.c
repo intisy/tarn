@@ -236,6 +236,17 @@ static void rules_and_claude_are_current(const char *work_folder) {
     free_fixture(&made);
 }
 
+static void a_traps_file_is_ranked_current_by_the_index(const char *work_folder) {
+    static const char *const files[] = {"TRAPS.md", "# Traps\n\nText.\n", "TASKS.md", "# Queue\n\nText.\n", NULL};
+    written_fixture made;
+    make_repo(work_folder, &made, files);
+    index_fixture(&made);
+    expect_answer(made.store, "SELECT group_concat(file || ' ' || tarn_kind, ', ') FROM (SELECT * FROM section ORDER BY "
+                              "file)",
+                  "TASKS.md record, TRAPS.md current");
+    free_fixture(&made);
+}
+
 /** A record whose status line says it is superseded is kinded so, linked to the replacement its line names. */
 static void superseded_record_names_its_replacement(const char *work_folder) {
     static const char *const files[] = {
@@ -285,6 +296,7 @@ static const test_case cases[] = {
     {"content-md-is-not-read", content_md_is_not_read},
     {"crlf-bom-and-non-ascii-read-as-plain", crlf_bom_and_non_ascii_read_as_plain},
     {"rules-and-claude-are-current", rules_and_claude_are_current},
+    {"a-traps-file-is-ranked-current-by-the-index", a_traps_file_is_ranked_current_by_the_index},
     {"superseded-record-names-its-replacement", superseded_record_names_its_replacement},
     {"faq-today-links-are-provenance", faq_today_links_are_provenance},
 };

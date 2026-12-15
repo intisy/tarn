@@ -2,6 +2,7 @@
 #define TARN_CONTEXT_H
 
 #include "ignore.h"
+#include "org_layer.h"
 #include "report.h"
 #include "snapshot.h"
 #include "string_list.h"
@@ -27,6 +28,7 @@ typedef struct {
     /** A folder inside no repo that probes run git from, NULL when this check probes nothing. */
     const char *quiet_folder;
     probe_cache *probes;
+    org_layer layer;
     report *out;
 } check_context;
 
