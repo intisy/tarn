@@ -127,6 +127,11 @@ static const fixture_case fixture_cases[] = {
     {"traps-in-repo-tree", 1,
      "refused docs/TRAPS.md:0 kind-not-allowed TRAPS.md is a record, and a repo docs tree holds no records\n"
      SNAPSHOT_ABSENT},
+    {"traps-linked-plain", 0, SNAPSHOT_ABSENT},
+    {"traps-linked-by-anchor", 0, SNAPSHOT_ABSENT},
+    {"traps-named-by-lookalike-span", 0,
+     "warned TRAPS.md:0 on-demand-unnamed RULES.md names TRAPS.md by neither a link nor a code span, so no session "
+     "knows when to read it\n" SNAPSHOT_ABSENT},
     {"traps-unnamed", 0,
      "warned TRAPS.md:0 on-demand-unnamed RULES.md names TRAPS.md by neither a link nor a code span, so no session "
      "knows when to read it\n" SNAPSHOT_ABSENT},

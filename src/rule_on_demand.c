@@ -9,30 +9,27 @@
 #define ON_DEMAND_FILE "TRAPS.md"
 #define RULES_FILE "RULES.md"
 
-static int names_on_demand_file(const char *target, size_t length) {
+static int is_exactly_on_demand_file(const char *path, size_t length) {
     size_t file_length = strlen(ON_DEMAND_FILE);
-    if (length < file_length || strncmp(target + length - file_length, ON_DEMAND_FILE, file_length) != 0) {
+    if (length < file_length || strncmp(path + length - file_length, ON_DEMAND_FILE, file_length) != 0) {
         return 0;
     }
-    return length == file_length || target[length - file_length - 1] == '/';
+    return length == file_length || path[length - file_length - 1] == '/';
 }
 
-static int span_names_file(const char *span, size_t length) {
-    size_t file_length = strlen(ON_DEMAND_FILE);
-    size_t start;
-    for (start = 0; start + file_length <= length; start++) {
-        if (strncmp(span + start, ON_DEMAND_FILE, file_length) == 0) {
-            return 1;
-        }
+static size_t length_without_anchor_and_query(const char *target, size_t length) {
+    size_t kept = 0;
+    while (kept < length && target[kept] != '#' && target[kept] != '?') {
+        kept++;
     }
-    return 0;
+    return kept;
 }
 
 static int line_links_file(const char *line) {
     size_t position = 0;
     markdown_link link;
     while (markdown_next_link(line, &position, &link)) {
-        if (names_on_demand_file(link.target, link.length)) {
+        if (is_exactly_on_demand_file(link.target, length_without_anchor_and_query(link.target, link.length))) {
             return 1;
         }
     }
@@ -46,7 +43,7 @@ static int line_has_code_span_naming_file(const char *line) {
         if (closing == NULL) {
             return 0;
         }
-        if (span_names_file(opening + 1, (size_t)(closing - opening - 1))) {
+        if (is_exactly_on_demand_file(opening + 1, (size_t)(closing - opening - 1))) {
             return 1;
         }
         opening = strchr(closing + 1, '`');

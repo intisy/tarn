@@ -236,7 +236,6 @@ static void rules_and_claude_are_current(const char *work_folder) {
     free_fixture(&made);
 }
 
-/** `TRAPS.md` is the on-demand detail behind the rules, pruned like them, so it is current, not a record. */
 static void a_traps_file_is_ranked_current_by_the_index(const char *work_folder) {
     static const char *const files[] = {"TRAPS.md", "# Traps\n\nText.\n", "TASKS.md", "# Queue\n\nText.\n", NULL};
     written_fixture made;
