@@ -9,6 +9,7 @@ The definitions of version 2: one file per kind of file a docs tree may hold, an
 - [version.md](version.md) - the version files, the pin rule, how a version ships, and adopting the standard in one step
 - [faq.md](faq.md) - the questions asked, linked to the docs that answer them
 - [rules.md](rules.md) - the standing rules of a layer, each with its grounds
+- [traps.md](traps.md) - the on-demand detail, incidents and environment facts behind the rules
 - [tasks.md](tasks.md) - the queue of every task a layer has ever had
 - [decisions.md](decisions.md) - the log of rulings with their grounds
 - [handoff.md](handoff.md) - where work stands now, so a cold session can resume

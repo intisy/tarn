@@ -99,7 +99,8 @@ tarn_strict_warnings(written_test)
 foreach(case IN ITEMS descent-doc-sections-are-current records-and-archives-are-kinded tasks-yield-state-and-names
         faq-yields-targets-not-sections source-mirror-explains-its-folder purpose-is-the-first-sentence
         org-tree-purpose-and-to-write content-md-is-not-read crlf-bom-and-non-ascii-read-as-plain
-        decisions-yield-revision-and-title rules-and-claude-are-current superseded-record-names-its-replacement
+        decisions-yield-revision-and-title rules-and-claude-are-current a-traps-file-is-ranked-current-by-the-index
+        superseded-record-names-its-replacement
         faq-today-links-are-provenance)
     tarn_test_case(written ${case})
     set_tests_properties(written/${case} PROPERTIES ENVIRONMENT "${TARN_GIT_IDENTITY}")
@@ -605,6 +606,11 @@ add_test(NAME check/org-listing-comes-from-naula
         -DTREE=${TARN_TREES}/boundary-public-names-private -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/org-listing
         -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_org_listing.cmake)
 set_tests_properties(check/org-listing-comes-from-naula PROPERTIES FIXTURES_REQUIRED trees)
+add_test(NAME check/rules-budget-follows-the-orgs-parent
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DSTUB=$<TARGET_FILE_DIR:stub_naula>
+        -DTREE=${TARN_TREES}/rules-between-budgets -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/rules-budget
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_rules_budget.cmake)
+set_tests_properties(check/rules-budget-follows-the-orgs-parent PROPERTIES FIXTURES_REQUIRED trees)
 add_test(NAME index/org-listing-comes-from-naula
     COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DSTUB=$<TARGET_FILE_DIR:stub_naula>
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/index-listing -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_index_listing.cmake)

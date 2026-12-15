@@ -149,6 +149,7 @@ static void list_org(check_context *context, const tarn_remote *primary, org_fac
     if (status == ORG_LISTED || status == ORG_LISTED_IN_PART) {
         org_listing_to_snapshot(&listing, root != NULL ? &layout : NULL, &facts->listed);
         context->snapshot = &facts->listed;
+        context->layer = listing.layer;
         for (index = 0; index < listing.anonymous_accounts.count; index++) {
             report_add(context->out, SEVERITY_WARNED, "", 0, "org-listed-anonymously",
                        "naula listed the account %s with no credential, so a private repo of it is missing from the "
