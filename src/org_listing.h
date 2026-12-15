@@ -24,7 +24,7 @@ typedef struct {
     size_t count;
     /** The accounts naula listed with no credential, so a private repo of theirs is missing from the listing. */
     string_list anonymous_accounts;
-    /** From the listing's `parent` member: absent is unread, null is the top org, a name is a child. */
+    /** From the listing's `parent` member: absent is unread, null is the top org, anything else is a child. */
     org_layer layer;
 } org_listing;
 

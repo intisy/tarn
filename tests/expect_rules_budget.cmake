@@ -30,7 +30,7 @@ if(NOT "${result}" STREQUAL "1" OR NOT output MATCHES "refused RULES.md:0 rules-
     message(FATAL_ERROR "an org with no parent was not held to 6144 bytes, tarn check exited ${result}:\n${output}")
 endif()
 
-listing_with("\"parent\":\"weivel\",")
+listing_with("\"parent\":{\"id\":\"git:1\",\"at\":[\"weivel\"]},")
 if(NOT "${result}" STREQUAL "0" OR output MATCHES "rules-over-budget" OR output MATCHES "budget-layer-unread")
     message(FATAL_ERROR "an org with a parent was not held to 8192 bytes, tarn check exited ${result}:\n${output}")
 endif()
