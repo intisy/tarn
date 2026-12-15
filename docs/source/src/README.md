@@ -70,6 +70,7 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [memory.h](../../../src/memory.h) - the allocation helpers
 - [org_facts.c](../../../src/org_facts.c) - what a check knows of the org beyond its tree: the org named by the folder a root holds the checked repo under, else by its primary remote's account, its repos from naula as a snapshot with each checkout's version and purpose, the checked repo's visibility from that listing or else from an anonymous probe of its remote, the probes of one check each asked once, and the warnings told after every rule's findings
 - [org_facts.h](../../../src/org_facts.h) - the org facts of one check, and the probe its link rule asks
+- [org_layer.h](../../../src/org_layer.h) - where an org sits in the chain of orgs as its naula listing says: unread, the top org, or a child
 - [org_listing.c](../../../src/org_listing.c) - `naula repos <org> --json [--root <root>]` run as an optional external program and its answer read with cJSON, one listed home per line of the snapshot it becomes, and the sentence that says why an org could not be listed
 - [org_listing.h](../../../src/org_listing.h) - an org's listing as naula gives it, how the listing went, and the snapshot made from it
 - [org_repos.c](../../../src/org_repos.c) - the lines of an `org-repos` block, built from the snapshot, each repo's purpose sentence as plain text (control characters removed, `<`, `[` and `]` escaped) or `(no purpose sentence)` and no text of the block's own, and the form every such line must have
@@ -99,6 +100,8 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [remote.h](../../../src/remote.h) - a remote, the remotes of a checkout and the primary one
 - [report.c](../../../src/report.c) - the report: its lines, their format, the warned lines alone, the exit code, and the one `prose-to-write` warning every module adds
 - [report.h](../../../src/report.h) - a finding and the report that holds them
+- [rule_budget.c](../../../src/rule_budget.c) - `rules-over-budget`: an org tree's `RULES.md` over 6144 bytes for the top org or 8192 for any other, refused with its size and budget, and `budget-layer-unread` when the listing did not say which the org is and the file is over the top org's budget
+- [rule_budget.h](../../../src/rule_budget.h) - the rule and the two budgets, 6 KiB and 8 KiB, that hold the rules a session loads to a small size
 - [rule_duplicated.c](../../../src/rule_duplicated.c) - `section-duplicated`: each section of the descent tree's docs as the set of its runs of words outside fenced code and generated blocks, and the later of two sections whose overlap passes the threshold warned once, naming the earlier one
 - [rule_duplicated.h](../../../src/rule_duplicated.h) - the rule and its numbers: the run length, the fewest runs a section needs, and the threshold measured on weivel's trees
 - [rule_name_gone.c](../../../src/rule_name_gone.c) - `name-gone`: the names in backticks of every descent doc outside fenced code and generated blocks, those HEAD no longer holds dated by `git blame` of the working tree, each refused when the repo held it at the commit that last changed its line, and one `name-gone-skipped` warning, with its reason, for a shallow clone or a check without its own index
