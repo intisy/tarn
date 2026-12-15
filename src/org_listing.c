@@ -74,7 +74,7 @@ static org_layer read_layer(const cJSON *root) {
     if (cJSON_IsNull(parent)) {
         return ORG_LAYER_TOP;
     }
-    return parent != NULL ? ORG_LAYER_CHILD : ORG_LAYER_UNREAD;
+    return cJSON_IsObject(parent) ? ORG_LAYER_CHILD : ORG_LAYER_UNREAD;
 }
 
 /** Reads naula's answer; returns 0 when it is not the listing naula prints. */

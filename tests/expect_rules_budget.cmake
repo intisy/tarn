@@ -34,3 +34,34 @@ listing_with("\"parent\":{\"id\":\"git:1\",\"at\":[\"weivel\"]},")
 if(NOT "${result}" STREQUAL "0" OR output MATCHES "rules-over-budget" OR output MATCHES "budget-layer-unread")
     message(FATAL_ERROR "an org with a parent was not held to 8192 bytes, tarn check exited ${result}:\n${output}")
 endif()
+
+listing_with("")
+if(NOT "${result}" STREQUAL "0" OR output MATCHES "rules-over-budget" OR NOT output MATCHES "budget-layer-unread")
+    message(FATAL_ERROR "a listing with no parent member was not read as unread, tarn check exited ${result}:\n${output}")
+endif()
+
+listing_with("\"parent\":false,")
+if(NOT "${result}" STREQUAL "0" OR output MATCHES "rules-over-budget" OR NOT output MATCHES "budget-layer-unread")
+    message(FATAL_ERROR "a malformed parent was not read as unread, tarn check exited ${result}:\n${output}")
+endif()
+
+# 128 lines of 64 bytes, 8192 bytes once the carriage returns are left out.
+string(REPEAT "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+" 128 budget_lines)
+# file(WRITE) already turns a line feed into CRLF on Windows.
+if(CMAKE_HOST_WIN32)
+    set(budget_lines_with_carriage_returns "${budget_lines}")
+else()
+    string(REPLACE "\n" "\r\n" budget_lines_with_carriage_returns "${budget_lines}")
+endif()
+file(WRITE "${WORK}/docs/RULES.md" "${budget_lines_with_carriage_returns}")
+listing_with("\"parent\":{\"id\":\"git:1\",\"at\":[\"weivel\"]},")
+if(NOT "${result}" STREQUAL "0" OR output MATCHES "rules-over-budget")
+    message(FATAL_ERROR "carriage returns were counted against the budget, tarn check exited ${result}:\n${output}")
+endif()
+
+file(WRITE "${WORK}/docs/RULES.md" "${budget_lines_with_carriage_returns}x")
+listing_with("\"parent\":{\"id\":\"git:1\",\"at\":[\"weivel\"]},")
+if(NOT "${result}" STREQUAL "1" OR NOT output MATCHES "rules-over-budget 8193 bytes")
+    message(FATAL_ERROR "one byte over the budget was not refused, tarn check exited ${result}:\n${output}")
+endif()

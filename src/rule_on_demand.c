@@ -1,13 +1,13 @@
 #include "rule_on_demand.h"
 
 #include "path.h"
+#include "rules_file.h"
 #include "text.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 #define ON_DEMAND_FILE "TRAPS.md"
-#define RULES_FILE "RULES.md"
 
 static int is_exactly_on_demand_file(const char *path, size_t length) {
     size_t file_length = strlen(ON_DEMAND_FILE);

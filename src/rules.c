@@ -1,11 +1,12 @@
 #include "rules.h"
 
+#include "rules_file.h"
 #include "text.h"
 
 #include <string.h>
 
 /** The records half, exactly as docs/definitions/records.md rule 1 names it; change both together. */
-static const char *const record_files[] = {"TASKS.md", "DECISIONS.md", "HANDOFF.md", "FAQ.md", "RULES.md",
+static const char *const record_files[] = {"TASKS.md", "DECISIONS.md", "HANDOFF.md", "FAQ.md", RULES_FILE,
                                            "TRAPS.md", "CLAUDE.md"};
 static const char *const record_folders[] = {"plans", "specs", "records"};
 static const char *const code_extensions[] = {".c",  ".h",  ".cpp", ".hpp", ".ts", ".js", ".mjs", ".java",

@@ -19,4 +19,6 @@
 5. A rules file is held to a byte budget so the rules a session loads stay small: 6144 bytes (6 KiB) for the top org's
    tree, whose naula listing names no parent, and 8192 bytes (8 KiB) for every other org's tree. The universal layer sits
    in no org tree and is held by its own repo. A file over its budget is refused as `rules-over-budget`; where the
-   listing does not say whether the org has a parent, the tree is held to 8 KiB and noted as `budget-layer-unread`.
+   listing does not say whether the org has a parent, the tree is held to 8 KiB and noted as `budget-layer-unread`, and
+   the note fires only when the file is over 6 KiB. The size is counted without carriage returns, so a CRLF checkout and
+   a LF one give the same verdict. `tarn check --snapshot` reads no layer, so it holds every tree to 8 KiB.

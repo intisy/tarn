@@ -2,21 +2,31 @@
 
 #include "directory.h"
 #include "path.h"
+#include "rules_file.h"
 
 #include <stdlib.h>
-
-#define RULES_FILE "RULES.md"
 
 static size_t budget_of(org_layer layer) {
     return layer == ORG_LAYER_TOP ? RULES_BUDGET_TOP_ORG_BYTES : RULES_BUDGET_ORG_BYTES;
 }
 
+static size_t count_without_carriage_returns(const char *content, size_t length) {
+    size_t counted = 0;
+    size_t index;
+    for (index = 0; index < length; index++) {
+        counted += content[index] != '\r';
+    }
+    return counted;
+}
+
 static int read_size(const check_context *context, size_t *size) {
     char *path = path_on_disk(context->repo_root, RULES_FILE);
     char *content;
-    int failed = directory_read_file(path, &content, size);
+    size_t length;
+    int failed = directory_read_file(path, &content, &length);
     free(path);
     if (failed == 0) {
+        *size = count_without_carriage_returns(content, length);
         free(content);
     }
     return failed;
