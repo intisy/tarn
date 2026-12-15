@@ -23,9 +23,9 @@ typedef struct {
 /**
  * The tarn kind of a Markdown file by its path, which ranks it: under an `archive` or `archived` folder it is archived,
  * `TASKS.md`, `DECISIONS.md`, `HANDOFF.md`, `FAQ.md` or one under `plans/`, `specs/` or `records/` a record, one under
- * `docs/` or at the repo root current, and anything else other. `RULES.md` and `CLAUDE.md` sit in an org tree's records
- * half but are current: a rule that stops applying is deleted. A record whose status line says it is superseded is
- * indexed as superseded, which only its content can tell.
+ * `docs/` or at the repo root current, and anything else other. `RULES.md`, `TRAPS.md` and `CLAUDE.md` sit in an org
+ * tree's records half but are current: a rule that stops applying is deleted. A record whose status line says it is
+ * superseded is indexed as superseded, which only its content can tell.
  */
 const char *tarn_written_kind(const char *path);
 /** Whether the written layer reads a file: Markdown, except `CONTENT.md`, a format another project defines. */

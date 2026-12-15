@@ -123,6 +123,13 @@ static const fixture_case fixture_cases[] = {
      "warned docs/long.md:401 size-over-budget 450 lines, over the budget of 400\n" SNAPSHOT_ABSENT},
     {"size-justified", 0, SNAPSHOT_ABSENT},
     {"org-tree", 0, SNAPSHOT_ABSENT},
+    {"traps-in-org-records-half", 0, SNAPSHOT_ABSENT},
+    {"traps-in-repo-tree", 1,
+     "refused docs/TRAPS.md:0 kind-not-allowed TRAPS.md is a record, and a repo docs tree holds no records\n"
+     SNAPSHOT_ABSENT},
+    {"traps-unnamed", 0,
+     "warned TRAPS.md:0 on-demand-unnamed RULES.md names TRAPS.md by neither a link nor a code span, so no session "
+     "knows when to read it\n" SNAPSHOT_ABSENT},
     {"version-malformed", 1,
      "refused docs/VERSION:1 version-malformed the file must be exactly one line, tarn <n>\n"},
     {"directory-link", 0, SNAPSHOT_ABSENT},

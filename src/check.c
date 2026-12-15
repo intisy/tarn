@@ -8,6 +8,7 @@
 #include "path.h"
 #include "rule_duplicated.h"
 #include "rule_name_gone.h"
+#include "rule_on_demand.h"
 #include "rule_purpose.h"
 #include "walk.h"
 
@@ -194,6 +195,7 @@ static void run_checks(check_context *context, const check_options *options) {
         drift_check_source_docs(context);
     }
     rule_purpose_check(context);
+    rule_on_demand_check(context);
     rule_duplicated_check(context);
     if (!options->quick) {
         rule_name_gone_check(context, options->temporary_folder);

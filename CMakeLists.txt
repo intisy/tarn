@@ -86,6 +86,7 @@ add_library(tarn_objects OBJECT
     src/source_children.c
     src/rule_duplicated.c
     src/rule_name_gone.c
+    src/rule_on_demand.c
     src/rule_purpose.c
     src/rules.c
     src/schema.c

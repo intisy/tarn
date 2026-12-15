@@ -103,6 +103,8 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [rule_duplicated.h](../../../src/rule_duplicated.h) - the rule and its numbers: the run length, the fewest runs a section needs, and the threshold measured on weivel's trees
 - [rule_name_gone.c](../../../src/rule_name_gone.c) - `name-gone`: the names in backticks of every descent doc outside fenced code and generated blocks, those HEAD no longer holds dated by `git blame` of the working tree, each refused when the repo held it at the commit that last changed its line, and one `name-gone-skipped` warning, with its reason, for a shallow clone or a check without its own index
 - [rule_name_gone.h](../../../src/rule_name_gone.h) - the rule, why any file posting a name counts as holding it, what it skips (a tree that is no checkout, a shallow clone, a check without its index, a line not committed yet), and why a link needs no such rule
+- [rule_on_demand.c](../../../src/rule_on_demand.c) - `on-demand-unnamed`: an org tree's `TRAPS.md` that its `RULES.md` names by neither a link nor a code span outside fenced code
+- [rule_on_demand.h](../../../src/rule_on_demand.h) - the rule, and why a file read only on demand must be named by the rules
 - [rule_purpose.c](../../../src/rule_purpose.c) - `purpose-missing`: the tree's top README read for its purpose sentence by the written layer's own reading
 - [rule_purpose.h](../../../src/rule_purpose.h) - the rule, and which README holds a tree's purpose
 - [rules.c](../../../src/rules.c) - the kinds a descent folder may hold (the records list as `records.md` names it, refused in a public org tree), the code extensions (shared with the staleness check), and the size budget
