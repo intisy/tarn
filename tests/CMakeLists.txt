@@ -606,6 +606,11 @@ add_test(NAME check/org-listing-comes-from-naula
         -DTREE=${TARN_TREES}/boundary-public-names-private -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/org-listing
         -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_org_listing.cmake)
 set_tests_properties(check/org-listing-comes-from-naula PROPERTIES FIXTURES_REQUIRED trees)
+add_test(NAME check/rules-budget-follows-the-orgs-parent
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DSTUB=$<TARGET_FILE_DIR:stub_naula>
+        -DTREE=${TARN_TREES}/rules-between-budgets -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/rules-budget
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_rules_budget.cmake)
+set_tests_properties(check/rules-budget-follows-the-orgs-parent PROPERTIES FIXTURES_REQUIRED trees)
 add_test(NAME index/org-listing-comes-from-naula
     COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:tarn> -DSTUB=$<TARGET_FILE_DIR:stub_naula>
         -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/index-listing -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_index_listing.cmake)

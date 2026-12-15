@@ -69,6 +69,14 @@ static void read_accounts(org_listing *out, const cJSON *accounts) {
     }
 }
 
+static org_layer read_layer(const cJSON *root) {
+    const cJSON *parent = cJSON_GetObjectItemCaseSensitive(root, "parent");
+    if (cJSON_IsNull(parent)) {
+        return ORG_LAYER_TOP;
+    }
+    return cJSON_IsString(parent) ? ORG_LAYER_CHILD : ORG_LAYER_UNREAD;
+}
+
 /** Reads naula's answer; returns 0 when it is not the listing naula prints. */
 static int read_answer(const char *text, org_listing *out, int *complete) {
     cJSON *root = cJSON_Parse(text);
@@ -80,6 +88,7 @@ static int read_answer(const char *text, org_listing *out, int *complete) {
         return 0;
     }
     *complete = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "complete"));
+    out->layer = read_layer(root);
     read_accounts(out, accounts);
     cJSON_ArrayForEach(repo, repos) {
         const cJSON *home;

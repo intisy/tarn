@@ -16,3 +16,7 @@
    difference is a defect.
 4. A repo's rules file is imported by one line in the repo's `CLAUDE.md`, so a repo has exactly one rules file and no
    second place to look.
+5. A rules file is held to a byte budget so the rules a session loads stay small: 6144 bytes (6 KiB) for the top org's
+   tree, whose naula listing names no parent, and 8192 bytes (8 KiB) for every other org's tree. The universal layer sits
+   in no org tree and is held by its own repo. A file over its budget is refused as `rules-over-budget`; where the
+   listing does not say whether the org has a parent, the tree is held to 8 KiB and noted as `budget-layer-unread`.

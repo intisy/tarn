@@ -84,6 +84,7 @@ add_library(tarn_objects OBJECT
     src/remote.c
     src/report.c
     src/source_children.c
+    src/rule_budget.c
     src/rule_duplicated.c
     src/rule_name_gone.c
     src/rule_on_demand.c
