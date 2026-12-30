@@ -76,7 +76,7 @@ static source_text aggregate_name(const header_sentence *sentence, source_text t
     header_declarator first = header_declarator_read(statement, *declarators, end, 0);
     int is_type = header_statement_is(statement, 0, "typedef");
     int is_plain = first.name != REFERENCE_NONE && first.name == *declarators;
-    if (first.name == REFERENCE_NONE || (tag.start != NULL && !(is_type && is_plain))) {
+    if (first.name == REFERENCE_NONE || first.is_ambiguous || (tag.start != NULL && !(is_type && is_plain))) {
         return tag;
     }
     *declarators = end + 1;
@@ -96,6 +96,7 @@ static int add_aggregate(header_reader *reader, const header_sentence *sentence,
     name = aggregate_name(sentence, header_sentence_tag(sentence), declarators);
     if (name.start == NULL && !is_enum) {
         header_add_not_shown(reader->file, header_sentence_text(reader, sentence));
+        *declarators = statement->count;
         return 1;
     }
     entry = header_new_entry(reader, name.start == NULL ? header_statement_text(statement, sentence->keyword) : name,
@@ -129,6 +130,13 @@ static void add_forward(header_reader *reader, const header_sentence *sentence, 
     add_declaration(reader, REFERENCE_RECORD, entry);
 }
 
+/** Whether one word alone follows the braces of a named struct: a variable, or a macro such as one that packs it. */
+static int ends_in_doubtful_word(const header_sentence *sentence, size_t declarators) {
+    const header_statement *statement = &sentence->tokens;
+    return sentence->body != REFERENCE_NONE && !header_statement_is(statement, 0, "typedef") &&
+           declarators == header_statement_step(statement, sentence->body) && declarators + 1 == statement->count;
+}
+
 static int add_items(header_reader *reader, const header_sentence *sentence, source_text comment) {
     const header_statement *statement = &sentence->tokens;
     declarator_range range = {0, 0, 0};
@@ -143,6 +151,10 @@ static int add_items(header_reader *reader, const header_sentence *sentence, sou
     }
     if (has_body && !add_aggregate(reader, sentence, &range.first, comment)) {
         return 0;
+    }
+    if (ends_in_doubtful_word(sentence, range.first)) {
+        header_add_not_shown(reader->file, header_statement_text(statement, range.first));
+        return 1;
     }
     while (header_next_declarator(reader, sentence, &range)) {
         declared_entry declared;

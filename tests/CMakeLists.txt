@@ -651,7 +651,10 @@ add_executable(reference_test reference_test.c test_assert.c)
 target_link_libraries(reference_test PRIVATE tarn_objects)
 tarn_strict_warnings(reference_test)
 foreach(case IN ITEMS every-kind-in-the-headers-order declarators-as-c-writes-them structs-inside-structs
-        names-only-a-macro-makes-are-not-shown conditions-are-shown-and-never-decided a-page-is-exact
+        names-only-a-macro-makes-are-not-shown conditions-are-shown-and-never-decided
+        every-form-of-an-item-stands-in-one-block the-overview-lists-every-item-in-its-group
+        a-labelled-line-after-the-result-stands-alone two-readings-that-fit-are-not-shown
+        one-reading-that-fits-is-shown a-page-is-exact
         the-check-refuses-each-fault-at-its-line one-comment-serves-every-declaration-of-a-name
         a-trailing-comment-belongs-to-what-stands-before broken-headers-are-refused-with-their-place
         limits-refuse-what-is-past-them a-page-past-its-limit-is-refused names-in-a-comment-become-links

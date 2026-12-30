@@ -20,6 +20,8 @@ typedef struct {
     int is_noted;
     size_t outer;
     size_t condition;
+    /** The last branch of it the file's conditions hold, or REFERENCE_NONE. */
+    size_t last_branch;
 } condition_level;
 
 typedef struct {
@@ -119,15 +121,19 @@ static int is_without_cplusplus(const source_text *directive) {
            condition_reads(directive, "if ! defined ( __cplusplus )");
 }
 
-static size_t add_condition(reference_file *file, source_text opening, source_text branch, size_t outer) {
+/** Adds the branch of a level that a line opens, and makes it the one being read. */
+static void add_condition(reference_file *file, condition_level *level, source_text branch) {
     reference_condition *condition;
     file->conditions = memory_make_room(file->conditions, file->condition_count, &file->condition_capacity,
                                         sizeof *file->conditions);
     condition = &file->conditions[file->condition_count];
-    condition->opening = opening;
+    memset(condition, 0, sizeof *condition);
+    condition->opening = level->opening;
     condition->branch = branch;
-    condition->outer = outer;
-    return file->condition_count++;
+    condition->previous = level->last_branch;
+    condition->outer = level->outer;
+    level->condition = file->condition_count++;
+    level->last_branch = level->condition;
 }
 
 static size_t current_condition(const token_reader *reader) {
@@ -159,7 +165,11 @@ static int open_condition(token_reader *reader, const source_text *directive) {
     level->else_branch = is_without_cplusplus(directive) ? BRANCH_CPLUSPLUS : BRANCH_SHOWN;
     level->is_silent = level->branch != BRANCH_SHOWN || level->else_branch != BRANCH_SHOWN;
     level->outer = outer;
-    level->condition = level->is_silent ? outer : add_condition(reader->file, level->opening, no_text, outer);
+    level->condition = outer;
+    level->last_branch = REFERENCE_NONE;
+    if (!level->is_silent) {
+        add_condition(reader->file, level, no_text);
+    }
     return 1;
 }
 
@@ -176,18 +186,23 @@ static int change_branch(token_reader *reader, const source_text *directive, con
     }
     level->has_else = is_else;
     level->branch = is_else ? level->else_branch : BRANCH_SHOWN;
-    level->condition = is_else && level->is_silent
-                           ? level->outer
-                           : add_condition(reader->file, level->opening, *directive, level->outer);
+    level->condition = level->outer;
+    if (!is_else || !level->is_silent) {
+        add_condition(reader->file, level, *directive);
+    }
     return 1;
 }
 
 static int close_condition(token_reader *reader, const source_text *directive) {
+    size_t branch;
     reader->follows_guard = 0;
     if (reader->level_count == 0) {
         return header_fail(reader->fault, directive->line, "#endif without a condition");
     }
-    reader->level_count--;
+    branch = reader->levels[--reader->level_count].last_branch;
+    for (; branch != REFERENCE_NONE; branch = reader->file->conditions[branch].previous) {
+        reader->file->conditions[branch].closing = *directive;
+    }
     return 1;
 }
 

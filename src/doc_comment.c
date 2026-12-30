@@ -118,6 +118,28 @@ size_t doc_code_span_end(const char *text, size_t length, size_t position) {
     return position;
 }
 
+static int is_labelled(const char *line, size_t length) {
+    size_t colon = 0;
+    while (colon < length && source_text_is_name_part(line[colon])) {
+        colon++;
+    }
+    return colon > 0 && colon < length && line[colon] == ':' &&
+           (colon + 1 == length || source_text_is_space(line[colon + 1]));
+}
+
+size_t doc_next_labelled_line(const source_text *text, size_t position) {
+    while (position < text->length) {
+        size_t backticks = doc_count_backticks(text->start, text->length, position);
+        if (backticks > 0) {
+            size_t after = doc_code_span_end(text->start, text->length, position);
+            position = after > position ? after : position + backticks;
+        } else if (text->start[position++] == '\n' && is_labelled(text->start + position, text->length - position)) {
+            return position;
+        }
+    }
+    return text->length;
+}
+
 /** The length of the word a section opens with at `position`, or 0 when none does. */
 static size_t tag_length(const char *text, size_t length, size_t position) {
     size_t end = position + 1;

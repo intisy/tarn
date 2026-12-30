@@ -35,6 +35,10 @@ typedef struct {
     source_text opening;
     /** What opens a later branch of it, as `#else`; no text in the first. */
     source_text branch;
+    /** What ends the whole condition, as `#endif`; no text in a language that ends it with the declaration. */
+    source_text closing;
+    /** The branch before this one, or REFERENCE_NONE. */
+    size_t previous;
     /** The condition around this one, or REFERENCE_NONE. */
     size_t outer;
 } reference_condition;
@@ -103,6 +107,8 @@ typedef struct {
 
 void reference_file_free(reference_file *file);
 source_text source_text_from(const char *start, size_t length, size_t line);
+/** The first comment among the declarations of one name, which speaks for all of them; no text when none has one. */
+source_text reference_item_comment(const reference_file *file, const reference_declaration *first);
 /** Whether two pieces of text are the same, wherever they stand. */
 int source_text_equal(const source_text *left, const source_text *right);
 int source_text_is(const source_text *text, const char *expected);

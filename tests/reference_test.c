@@ -166,15 +166,88 @@ static void conditions_are_shown_and_never_decided(const char *work_folder) {
                    "#if 0\nint never(void);\n#endif\n#if 0\n#else\nint always(void);\n#endif\n"
                    "struct a {\n#ifdef B\n/** The c. */\nint c;\n#endif\n};\n"
                    "#ifdef __cplusplus\n}\nclass d;\n#endif\n");
-    EXPECT_HAS(page, "Under `#if defined(_WIN32)`.\n\n```c\n#define POND_API __declspec(dllexport)\n```");
-    EXPECT_HAS(page, "Under `#elif defined(__GNUC__)` of `#if defined(_WIN32)`.");
-    EXPECT_HAS(page, "Under `#else` of `#if defined(_WIN32)`.\n\n```c\n#define POND_API\n```");
+    EXPECT_HAS(page, "## `POND_API`\n\n```c\n#if defined(_WIN32)\n#define POND_API __declspec(dllexport)\n"
+                     "#elif defined(__GNUC__)\n#define POND_API __attribute__((x))\n#else\n#define POND_API\n#endif\n```\n\n"
+                     "Marks what is public.\n\n<a id=\"always\">");
+    EXPECT_LACKS(page, "Under `#");
     EXPECT_LACKS(page, "never");
     EXPECT_HAS(page, "`always`");
     EXPECT_HAS(page, "`int c` (under `#ifdef B`): The c.");
     EXPECT_TEXT(strstr(page, "## Not shown") == NULL ? page : strstr(page, "## Not shown"), "## Not shown\n\n- Line 12: `#if 0`\n- Line 27: `class d;`\n");
     EXPECT_TRUE(strstr(strstr(page, "id=\"POND_API\"") + 1, "id=\"POND_API\"") == NULL);
     free(page);
+}
+
+static void expect_page_has(const char *header, const char *part) {
+    char *page = page_of(header);
+    if (strstr(page, part) == NULL) {
+        EXPECT_TEXT(page, part);
+    }
+    free(page);
+}
+
+static void every_form_of_an_item_stands_in_one_block(const char *work_folder) {
+    (void)work_folder;
+    expect_page_has("#if A\n#if B\n#define P 1\n#elif C\n#error no\n#else\n#define P 2\n#endif\n#elif D\n#define P 3\n#endif\n"
+                    "/** The p. */\n#ifndef P\n#define P 4\n#endif\n",
+                    "```c\n#if A\n#if B\n#define P 1\n#elif C\n#else\n#define P 2\n#endif\n#elif D\n#define P 3\n#endif\n"
+                    "#ifndef P\n#define P 4\n#endif\n```\n\nThe p.\n");
+    expect_page_has("#if A\n/** One. */\nint a;\n#else\n/** One. */\nint a;\n#endif\n/** Two. */\nint b;\n",
+                    "\n```\n\nOne.\n\n<a id=\"b\">");
+    expect_page_has("typedef struct a a;\n/** An a. */\nstruct a { int b; };\n",
+                    "```c\ntypedef struct a a;\nstruct a { int b; };\n```\n\nAn a.\n");
+    expect_page_has("#ifdef __cplusplus\n#elif B\nint a;\n#else\nint a;\n#endif\n",
+                    "```c\n#ifdef __cplusplus\n#elif B\nint a;\n#endif\nint a;\n```\n");
+    expect_page_has("#if A\n/** One. */\nstruct a { /** B. */ int b; };\n#else\n/** Two. */\nstruct a { /** C. */ int c; };\n#endif\n",
+                    "```\n\nUnder `#if A`.\n\nOne.\n\n**Members**\n\n- <a id=\"a.b\"></a>`int b`: B.\n\n"
+                    "Under `#else` of `#if A`.\n\nTwo.\n\n**Members**\n\n- <a id=\"a.c\"></a>`int c`: C.\n");
+}
+
+static void the_overview_lists_every_item_in_its_group(const char *work_folder) {
+    (void)work_folder;
+    expect_page_has("/** Depth. In water. */\n#define A 1\n/** The b\n * of it, see `d`.\n */\nextern int b;\nstruct c { int x; };\n"
+                    "void d(void);\n#define E(x) x\nenum { F };\n/** @return g. */\nint g(void);\n",
+                    "## Overview\n\n**Functions**\n\n- [`d`](#d)\n- [`g`](#g)\n\n**Types**\n\n- [`c`](#c)\n- [`enum`](#F)\n\n"
+                    "**Constants and macros**\n\n- [`A`](#A): Depth.\n- [`E`](#E)\n\n"
+                    "**Variables**\n\n- [`b`](#b): The b of it, see [`d`](#d).\n\n<a id=\"A\">");
+}
+
+static void a_labelled_line_after_the_result_stands_alone(const char *work_folder) {
+    (void)work_folder;
+    expect_page_has("/**\n * A.\n * @return whether it fits,\n *   or not: never.\n * Water: any.\n *   Salt: too.\n * Two words: no.\n"
+                    " * Ice:\n */\nint a(void);\n",
+                    "**Returns:** whether it fits, or not: never.\n\nWater: any. Salt: too. Two words: no.\n\nIce:\n");
+    expect_page_has("/** A. @return\n * ```\nb: c\n * ```\n */\nint a(void);\n", "**Returns:** \n\n```c\nb: c\n```\n");
+}
+
+static void two_readings_that_fit_are_not_shown(const char *work_folder) {
+    static const char *const hidden[] = {
+        "API EXPORT(int) p(int);",  "API EXPORT(void) p(int);", "API EXPORT(int) p;",      "API pond p(other);",
+        "API pond p() NOTHROW;",    "int CALL(x) p(int);",      "int p(int a) q(int b);",  "EXPORT(pond)(*p)(int);",
+        "int p(void (*a)(int), API pond b(other));",            "extern int p LAST;",      "extern API pond p;",
+        "EXPORT(pond)(p)(int);",    "int EXPORT(pond)(p);",
+        "typedef struct { int a; } PACKED p;",
+    };
+    size_t index;
+    (void)work_folder;
+    for (index = 0; index < sizeof hidden / sizeof hidden[0]; index++) {
+        text_builder expected = {0};
+        text_builder_append_text(&expected, "? ");
+        text_builder_append_text(&expected, hidden[index]);
+        text_builder_append_text(&expected, "\n");
+        expect_outline(hidden[index], expected.text);
+        text_builder_free(&expected);
+    }
+    expect_outline("struct a { int b; pond c GUARDED(lock); int (*d)(int); } PACKED;",
+                   "S a(){b,d}\n? pond c GUARDED(lock);\n? PACKED\n");
+}
+
+static void one_reading_that_fits_is_shown(const char *work_folder) {
+    (void)work_folder;
+    expect_outline("API pond a(void);\nAPI pond *b(other);\nint c(const char *d, ...) FORMAT(e, f);\nint g ALIGNED(16);\n"
+                   "int ALIGNED(16) h;\nAPI EXPORT(int) i(int j);\nint k(void) NOTHROW(x);\nother l(other);\n"
+                   "API pond m(IN pond n, struct o *p);\nextern const pond q;\n",
+                   "F a()\nF b()\nF c(d...)\nV g()\nV h()\nF i(j)\nF k()\nF l()\nF m(n,p)\nV q()\n");
 }
 
 static void a_page_is_exact(const char *work_folder) {
@@ -190,6 +263,9 @@ static void a_page_is_exact(const char *work_folder) {
     EXPECT_TEXT(page,
                 "# pond.h\n\nA pond, for [`pond_fill`](#pond_fill) and others.\n\n"
                 "Made from `include/pond.h` and the comments in it.\n\n"
+                "## Overview\n\n**Functions**\n\n- [`pond_fill`](#pond_fill): Fills it, see [pond_state](#pond_state).\n\n"
+                "**Types**\n\n- [`pond_state`](#pond_state): Whether it holds water.\n"
+                "- [`pond_rain`](#pond_rain): What fills a pond.\n\n"
                 "<a id=\"pond_state\"></a>\n\n## `pond_state`\n\n```c\ntypedef enum pond_state {\n    POND_DRY = 0,\n"
                 "    POND_FULL\n} pond_state;\n```\n\nWhether it holds water.\n\n**Values**\n\n"
                 "- <a id=\"POND_DRY\"></a>`POND_DRY = 0`: None.\n- <a id=\"POND_FULL\"></a>`POND_FULL`: To the brim.\n\n"
@@ -212,10 +288,9 @@ static void the_check_refuses_each_fault_at_its_line(const char *work_folder) {
                     "warned include/pond.h:3 part-without-comment c of a has no comment\n"
                     "refused include/pond.h:4 item-without-comment d has no comment\n"
                     "refused include/pond.h:7 param-names-nothing e has no parameter g\n"
-                    "refused include/pond.h:8 param-repeated f of e has a second @param\n"
-                    "refused include/pond.h:11 param-missing h of e has no @param\n"
-                    "refused include/pond.h:11 param-unnamed parameter 3 of e has no name\n"
-                    "refused include/pond.h:13 param-missing j of I has no @param\n"
+                    "warned include/pond.h:8 param-repeated f of e has a second @param\n"
+                    "warned include/pond.h:11 param-unnamed parameter 3 of e has no name\n"
+                    "warned include/pond.h:11 param-missing 2 parameters have no @param, the first is h of e\n"
                     "warned include/pond.h:15 not-shown MAKE(k); is not on the page\n");
 }
 
@@ -223,7 +298,7 @@ static void one_comment_serves_every_declaration_of_a_name(const char *work_fold
     (void)work_folder;
     expect_findings("typedef struct a a;\n/** An a. */\nstruct a { /** B. */ int b; };\n"
                     "/** C.\n * @param ... the rest.\n */\nvoid c(char d, ...);\n",
-                    "refused include/pond.h:7 param-missing d of c has no @param\n");
+                    "warned include/pond.h:7 param-missing 1 parameter has no @param, it is d of c\n");
 }
 
 static void a_trailing_comment_belongs_to_what_stands_before(const char *work_folder) {
@@ -601,7 +676,8 @@ static void another_language_fits_the_model(const char *work_folder) {
     report_init(&out);
     reference_names_collect(&file, 1, &names);
     text = reference_write_page(&file, 0, &names, &out);
-    EXPECT_TEXT(text, "# src/pond.rs\n\nMade from `src/pond.rs` and the comments in it.\n\n<a id=\"Pond\"></a>\n\n## `Pond`\n\n"
+    EXPECT_TEXT(text, "# src/pond.rs\n\nMade from `src/pond.rs` and the comments in it.\n\n"
+                      "## Overview\n\n**Types**\n\n- [`Pond`](#Pond): Holds water.\n\n<a id=\"Pond\"></a>\n\n## `Pond`\n\n"
                       "Under `#[cfg(feature = \"rain\")]`.\n\n```rust\npub trait Pond { ... }\n```\n\nHolds water.\n\n"
                       "**Members**\n\n- <a id=\"Pond.fill\"></a>`fn fill(&mut self, water: u32) -> bool`: Fills it.\n\n"
                       "  **Parameters**\n\n  - `self`: the pond\n  - `water`: how much\n\n"
@@ -622,6 +698,11 @@ static const test_case cases[] = {
     {"structs-inside-structs", structs_inside_structs},
     {"names-only-a-macro-makes-are-not-shown", names_only_a_macro_makes_are_not_shown},
     {"conditions-are-shown-and-never-decided", conditions_are_shown_and_never_decided},
+    {"every-form-of-an-item-stands-in-one-block", every_form_of_an_item_stands_in_one_block},
+    {"the-overview-lists-every-item-in-its-group", the_overview_lists_every_item_in_its_group},
+    {"a-labelled-line-after-the-result-stands-alone", a_labelled_line_after_the_result_stands_alone},
+    {"two-readings-that-fit-are-not-shown", two_readings_that_fit_are_not_shown},
+    {"one-reading-that-fits-is-shown", one_reading_that_fits_is_shown},
     {"a-page-is-exact", a_page_is_exact},
     {"the-check-refuses-each-fault-at-its-line", the_check_refuses_each_fault_at_its_line},
     {"one-comment-serves-every-declaration-of-a-name", one_comment_serves_every_declaration_of_a_name},

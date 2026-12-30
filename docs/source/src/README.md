@@ -56,7 +56,7 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [header_account.h](../../../src/header_account.h) - that pass
 - [header_code.c](../../../src/header_code.c) - a C declaration as a page shows it: comments and empty lines taken out, a member on one line with `{ ... }` for its own braces
 - [header_code.h](../../../src/header_code.h) - the code writer of C that a read file carries
-- [header_declarator.c](../../../src/header_declarator.c) - one declarator of C: its name and its parameters, through pointers to functions, functions that return one, and macros around a type or a name
+- [header_declarator.c](../../../src/header_declarator.c) - one declarator of C: its name and its parameters, through pointers to functions, functions that return one, and macros around a type or a name; what fits two readings is marked so
 - [header_declarator.h](../../../src/header_declarator.h) - the tokens of one declaration, a declarator, and the reading of a parameter list
 - [header_parts.c](../../../src/header_parts.c) - the members of a struct, those of a struct inside it one level deeper, and the values of an enum, each with its comment before or after it
 - [header_parts.h](../../../src/header_parts.h) - where the parts of a declaration go, and the two readers of them
@@ -116,9 +116,9 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [reference.h](../../../src/reference.h) - the model of a public file that no language is named in: declarations with comment, place, condition, parameters and parts, what is not shown, and the names of a surface
 - [reference_build.c](../../../src/reference_build.c) - the surface of a repo read from the disk, no link followed and no two files on one page, and its pages written once every one is made
 - [reference_build.h](../../../src/reference_build.h) - the surface of a repo, read and written
-- [reference_check.c](../../../src/reference_check.c) - the check of comments: an item without one, and each `@param` held against the parameters
+- [reference_check.c](../../../src/reference_check.c) - the check of comments: an item without one, each `@param` held against the parameters, and one count of the parameters without
 - [reference_check.h](../../../src/reference_check.h) - the rules of that check
-- [reference_page.c](../../../src/reference_page.c) - the page of a public file and the index of the pages, as Markdown: anchors, conditions, code, comments, parameters, members and what is not shown
+- [reference_page.c](../../../src/reference_page.c) - the page of a public file and the index of the pages, as Markdown: the overview, every form of an item in one block under its conditions, comments, parameters, members and what is not shown
 - [reference_page.h](../../../src/reference_page.h) - the two pages, and the most bytes one may hold
 - [reference_text.c](../../../src/reference_text.c) - the text of a comment as Markdown that opens nothing of its own: blocks kept, everything else escaped, code fenced, names of the surface linked
 - [reference_text.h](../../../src/reference_text.h) - that writer, code spans and blocks, and the addresses of pages

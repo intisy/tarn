@@ -10,8 +10,8 @@
 #define REFERENCE_INDEX_PAGE "README.md"
 
 /**
- * The page of one file as a new string: every item in the file's order under its name, which is also its anchor, then
- * what the file holds and the page does not show. Returns NULL, with the file refused, when it would pass the limit.
+ * The page of one file as a new string: an overview, every item in the file's order under its name, which is also its
+ * anchor, then what the file holds and the page does not show. Returns NULL, with the file refused, past the limit.
  */
 char *reference_write_page(const reference_file *files, size_t file, const reference_names *names, report *out);
 /** The page that lists the others, each with the first sentence of what its file says of itself. */

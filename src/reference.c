@@ -24,6 +24,15 @@ void reference_file_free(reference_file *file) {
     memset(file, 0, sizeof *file);
 }
 
+source_text reference_item_comment(const reference_file *file, const reference_declaration *first) {
+    size_t index = (size_t)(first - file->declarations);
+    source_text comment = {NULL, 0, 0};
+    for (; index != REFERENCE_NONE && comment.length == 0; index = file->declarations[index].next) {
+        comment = file->declarations[index].entry.comment;
+    }
+    return comment;
+}
+
 source_text source_text_from(const char *start, size_t length, size_t line) {
     source_text text;
     text.start = start;

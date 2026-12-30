@@ -30,6 +30,11 @@ typedef struct {
     /** The `(` of the parameters of a function, or of what a pointer to one points at. */
     size_t parameters;
     int is_function;
+    /**
+     * 1 when a word or brackets in it may be a macro as well as what is declared, and nothing written tells which.
+     * `name` is then the likelier one where only words are in doubt, and none where brackets are.
+     */
+    int is_ambiguous;
 } header_declarator;
 
 /**
@@ -41,8 +46,8 @@ header_declarator header_declarator_read(const header_statement *statement, size
 typedef enum { PARAMETERS_READ, PARAMETERS_HIDDEN, PARAMETERS_REFUSED } parameters_result;
 
 /**
- * Reads the parameters of the `(` at an index into an entry. They are hidden when a macro takes them as one argument,
- * and refused, in the fault, past HEADER_MAXIMUM_LIST.
+ * Reads the parameters of the `(` at an index into an entry. They are hidden when a macro takes them as one argument or
+ * one of them can be read in two ways, and refused, in the fault, past HEADER_MAXIMUM_LIST.
  */
 parameters_result header_parameters_read(const header_statement *statement, size_t opening, reference_entry *entry,
                                          header_fault *fault);

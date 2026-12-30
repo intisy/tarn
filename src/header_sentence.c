@@ -261,8 +261,8 @@ int header_declared_entry(header_reader *reader, const header_sentence *sentence
     parameters_result parameters = PARAMETERS_READ;
     out->is_shown = 0;
     out->is_function = declarator.is_function;
-    if (declarator.name == REFERENCE_NONE) {
-        if (header_statement_find(statement, first, end, ":") == end) {
+    if (declarator.name == REFERENCE_NONE || declarator.is_ambiguous) {
+        if (declarator.is_ambiguous || header_statement_find(statement, first, end, ":") == end) {
             header_add_not_shown(reader->file, header_sentence_text(reader, sentence));
         }
         return 1;

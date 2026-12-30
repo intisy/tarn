@@ -28,6 +28,7 @@ static const char *const snippets[] = {
     "\n#define D(", "\"", "'", "/*", "*/", "/**", "/**<", "///", "//", "\\\n", "\\", "\n", "`", "```\n", "~~~\n", "@param ",
     "@return ", "\n * - ", "\n * 1. ", "\n *     ", "<", "](", "&#", "_", "typedef ", "struct ", "union {", "enum ", "...",
     "extern \"C\" {", "#ifdef __cplusplus\n", "[[", "__attribute__((", "a(", "a ", "\xff", "\xe2\x80\xae", "\r\n", "\t", "# ",
+    " POND_API(", "(int)", "(void)", " a(b)", "\n * Pond: ", "#if A\nint a;\n#endif\n", "#elif B\nint a;\n",
 };
 
 #define SNIPPET_COUNT (sizeof snippets / sizeof snippets[0])
