@@ -24,10 +24,6 @@ int doc_comment_is_trailing(const source_text *comment) {
     return comment->length > 3 && comment->start[3] == '<';
 }
 
-static int is_blank(char character) {
-    return character == ' ' || character == '\t';
-}
-
 static size_t line_end(const char *text, size_t length, size_t position) {
     const char *end = position < length ? memchr(text + position, '\n', length - position) : NULL;
     return end == NULL ? length : (size_t)(end - text);
@@ -35,7 +31,7 @@ static size_t line_end(const char *text, size_t length, size_t position) {
 
 static size_t count_blanks(const char *line, size_t length) {
     size_t count = 0;
-    while (count < length && is_blank(line[count])) {
+    while (count < length && source_text_is_blank(line[count])) {
         count++;
     }
     return count;
@@ -64,7 +60,7 @@ static size_t decoration_length(const char *line, size_t length, size_t indent) 
     size_t blanks = count_blanks(line, length);
     if (blanks < length && line[blanks] == '*') {
         blanks++;
-        return blanks < length && is_blank(line[blanks]) ? blanks + 1 : blanks;
+        return blanks < length && source_text_is_blank(line[blanks]) ? blanks + 1 : blanks;
     }
     return blanks < indent ? blanks : indent;
 }
@@ -73,7 +69,7 @@ static size_t decoration_length(const char *line, size_t length, size_t indent) 
 static size_t opening_length(const char *line, size_t length) {
     size_t position = count_blanks(line, length) + 3;
     position += position < length && line[position] == '<';
-    position += position < length && is_blank(line[position]);
+    position += position < length && source_text_is_blank(line[position]);
     return position < length ? position : length;
 }
 
@@ -89,7 +85,7 @@ static void strip_decoration(const source_text *comment, text_builder *out) {
         size_t next = end + 1;
         start += start == 0 || !is_block ? opening_length(text + start, end - start)
                                          : decoration_length(text + start, end - start, indent);
-        while (end > start && is_blank(text[end - 1])) {
+        while (end > start && source_text_is_blank(text[end - 1])) {
             end--;
         }
         text_builder_append(out, text + start, end - start);
@@ -98,7 +94,7 @@ static void strip_decoration(const source_text *comment, text_builder *out) {
     }
 }
 
-static size_t count_backticks(const char *text, size_t length, size_t position) {
+size_t doc_count_backticks(const char *text, size_t length, size_t position) {
     size_t count = 0;
     while (position + count < length && text[position + count] == '`') {
         count++;
@@ -107,10 +103,10 @@ static size_t count_backticks(const char *text, size_t length, size_t position) 
 }
 
 size_t doc_code_span_end(const char *text, size_t length, size_t position) {
-    size_t count = count_backticks(text, length, position);
+    size_t count = doc_count_backticks(text, length, position);
     size_t at = position + count;
     while (at < length) {
-        size_t closing = count_backticks(text, length, at);
+        size_t closing = doc_count_backticks(text, length, at);
         if (closing == count && count > 0) {
             return at + count;
         }
@@ -157,11 +153,7 @@ typedef struct {
 } doc_cursor;
 
 static source_text slice(const doc_cursor *cursor, size_t length) {
-    source_text result;
-    result.start = cursor->text + cursor->position;
-    result.length = length;
-    result.line = cursor->line;
-    return result;
+    return source_text_from(cursor->text + cursor->position, length, cursor->line);
 }
 
 static void move_to(doc_cursor *cursor, size_t position) {
@@ -255,7 +247,7 @@ static void open_section(doc_cursor *cursor, doc_comment *comment, size_t length
 /** Where the next section opens, or the end of the text; code spans and fenced blocks are passed over. */
 static size_t find_tag(const char *text, size_t length, size_t position) {
     while (position < length && tag_length(text, length, position) == 0) {
-        size_t backticks = count_backticks(text, length, position);
+        size_t backticks = doc_count_backticks(text, length, position);
         size_t after = backticks > 0 ? doc_code_span_end(text, length, position) : position;
         position = after > position ? after : position + (backticks > 0 ? backticks : 1);
     }

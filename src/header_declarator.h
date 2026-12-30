@@ -14,6 +14,8 @@ typedef struct {
 void header_statement_add(header_statement *statement, size_t place);
 const lexer_token *header_statement_token(const header_statement *statement, size_t index);
 int header_statement_is(const header_statement *statement, size_t index, const char *text);
+/** Whether the word at an index is `struct`, `union` or `enum`. */
+int header_is_aggregate_word(const header_statement *statement, size_t index);
 /** The index after the token at `index`, or after its whole group when it opens a bracket. */
 size_t header_statement_step(const header_statement *statement, size_t index);
 /** The first `text` in [first, end) outside brackets, or `end`. */

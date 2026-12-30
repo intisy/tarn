@@ -158,19 +158,11 @@ static int add_items(header_reader *reader, const header_sentence *sentence, sou
     return reader->fault.text[0] == '\0';
 }
 
-static source_text directive_text(const lexer_token *token) {
-    source_text text;
-    text.start = token->start;
-    text.length = token->length;
-    text.line = token->line;
-    return text;
-}
-
 /** Reads the names between the brackets of a macro, up to its `)`. */
 static int read_macro_parameters(tarn_lexer *lexer, reference_entry *entry, header_fault *fault) {
     lexer_token token = lexer_next(lexer);
     for (; token.kind != TOKEN_END && !lexer_token_is(&token, ")"); token = lexer_next(lexer)) {
-        if (token.kind == TOKEN_IDENTIFIER && !header_add_parameter(entry, directive_text(&token), fault)) {
+        if (token.kind == TOKEN_IDENTIFIER && !header_add_parameter(entry, header_token_text(&token), fault)) {
             return 0;
         }
         entry->is_variadic = entry->is_variadic || lexer_token_is(&token, ".");
@@ -182,7 +174,7 @@ static int read_macro_parameters(tarn_lexer *lexer, reference_entry *entry, head
 static void read_line_comments(reference_file *file, tarn_lexer *lexer, reference_entry *entry) {
     lexer_token token;
     for (token = lexer_next(lexer); token.kind != TOKEN_END; token = lexer_next(lexer)) {
-        source_text text = directive_text(&token);
+        source_text text = header_token_text(&token);
         if (token.kind != TOKEN_COMMENT || !doc_comment_is(&text)) {
             continue;
         }
@@ -197,23 +189,21 @@ static void read_line_comments(reference_file *file, tarn_lexer *lexer, referenc
 
 /** Reads a `#define` as an item; any other line but `#undef`, which takes one away again, declares nothing. */
 static int read_definition(header_reader *reader, size_t place, source_text comment) {
+    source_text line = header_reader_text(reader, place);
     tarn_lexer lexer;
-    lexer_token word;
-    lexer_token name;
+    lexer_token word = header_directive_open(&line, &lexer);
+    lexer_token name = lexer_next(&lexer);
     reference_entry entry;
-    header_directive_open(header_reader_token(reader, place), &lexer);
-    word = lexer_next(&lexer);
-    name = lexer_next(&lexer);
     if (!lexer_token_is(&word, "define")) {
         if (!lexer_token_is(&word, "undef")) {
-            header_pass_over(reader, header_reader_text(reader, place), no_text);
+            header_pass_over(reader, line, no_text);
         }
         return 1;
     }
     if (name.kind != TOKEN_IDENTIFIER) {
         return header_fail(&reader->fault, word.line, "the #define here has no name");
     }
-    entry = header_new_entry(reader, directive_text(&name), directive_text(header_reader_token(reader, place)), place);
+    entry = header_new_entry(reader, header_token_text(&name), line, place);
     entry.comment = comment;
     if (lexer.position < lexer.length && lexer.text[lexer.position] == '(') {
         lexer_next(&lexer);
@@ -311,12 +301,6 @@ static void join_same_names(reference_file *file) {
     free(sorted);
 }
 
-static int compare_by_place(const void *left, const void *right) {
-    const source_text *first = left;
-    const source_text *second = right;
-    return first->start < second->start ? -1 : first->start > second->start;
-}
-
 static int read_file(header_reader *reader) {
     reference_file *file = reader->file;
     size_t place = 0;
@@ -330,9 +314,6 @@ static int read_file(header_reader *reader) {
     }
     join_same_names(file);
     header_account_for_all(reader);
-    if (file->not_shown_count > 1) {
-        qsort(file->not_shown, file->not_shown_count, sizeof *file->not_shown, compare_by_place);
-    }
     return 1;
 }
 

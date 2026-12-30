@@ -32,9 +32,7 @@ typedef struct {
 
 static void start_block(page_writer *writer, size_t indent) {
     text_builder_append_text(&writer->text, "\n\n");
-    for (; indent > 0; indent--) {
-        text_builder_append_character(&writer->text, ' ');
-    }
+    text_builder_append_repeated(&writer->text, ' ', indent);
 }
 
 static void append_slice(page_writer *writer, const source_text *text) {
@@ -111,7 +109,6 @@ static void write_parameters(page_writer *writer, const doc_comment *comment, si
     int is_first = 1;
     for (index = 0; index < comment->count; index++) {
         const doc_section *section = &comment->sections[index];
-        size_t spaces;
         if (!doc_section_is(section, "param") || section->argument.length == 0) {
             continue;
         }
@@ -121,9 +118,7 @@ static void write_parameters(page_writer *writer, const doc_comment *comment, si
             start_block(writer, indent);
         } else {
             text_builder_append_character(&writer->text, '\n');
-            for (spaces = 0; spaces < indent; spaces++) {
-                text_builder_append_character(&writer->text, ' ');
-            }
+            text_builder_append_repeated(&writer->text, ' ', indent);
         }
         write_parameter(writer, section, indent);
         is_first = 0;
@@ -281,11 +276,16 @@ static void write_not_shown(page_writer *writer) {
     }
 }
 
-static void write_head(page_writer *writer, const char *page) {
-    const char *extension = strrchr(writer->file->path, '.');
-    text_builder_append_text(&writer->text, "# ");
+/** Writes what a page is called: its path with the extension of the file it is made from. */
+static void write_title(page_writer *writer, const char *page, const reference_file *file) {
+    const char *extension = strrchr(file->path, '.');
     text_builder_append(&writer->text, page, strlen(page) - strlen(".md"));
     text_builder_append_text(&writer->text, extension == NULL ? "" : extension);
+}
+
+static void write_head(page_writer *writer, const char *page) {
+    text_builder_append_text(&writer->text, "# ");
+    write_title(writer, page, writer->file);
     if (writer->file->comment.length > 0) {
         write_comment(writer, &writer->file->comment, 0, NULL);
     }
@@ -343,12 +343,10 @@ static source_text first_sentence(const doc_comment *comment) {
 
 static void write_index_line(page_writer *writer, const reference_file *file) {
     char *page = reference_page_path(file->path);
-    const char *extension = strrchr(file->path, '.');
     doc_comment comment;
     source_text sentence;
     text_builder_append_text(&writer->text, "\n- [");
-    text_builder_append(&writer->text, page, strlen(page) - strlen(".md"));
-    text_builder_append_text(&writer->text, extension == NULL ? "" : extension);
+    write_title(writer, page, file);
     text_builder_append_text(&writer->text, "](");
     text_builder_append_text(&writer->text, page);
     text_builder_append_character(&writer->text, ')');

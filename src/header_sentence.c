@@ -87,11 +87,6 @@ static size_t attribute_length(const header_reader *reader, size_t place) {
     return 0;
 }
 
-int header_is_aggregate_word(const header_statement *statement, size_t index) {
-    return header_statement_is(statement, index, "struct") || header_statement_is(statement, index, "union") ||
-           header_statement_is(statement, index, "enum");
-}
-
 /** The `struct`, `union` or `enum` whose braces open after the tokens read so far, or REFERENCE_NONE. */
 static size_t find_aggregate(const header_statement *statement) {
     size_t index = statement->count;

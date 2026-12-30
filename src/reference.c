@@ -24,6 +24,14 @@ void reference_file_free(reference_file *file) {
     memset(file, 0, sizeof *file);
 }
 
+source_text source_text_from(const char *start, size_t length, size_t line) {
+    source_text text;
+    text.start = start;
+    text.length = length;
+    text.line = line;
+    return text;
+}
+
 int source_text_compare(const source_text *left, const source_text *right) {
     size_t shared = left->length < right->length ? left->length : right->length;
     int order = shared > 0 ? memcmp(left->start, right->start, shared) : 0;
@@ -46,8 +54,12 @@ int source_text_is_name_part(char character) {
            (character >= '0' && character <= '9') || character == '_';
 }
 
-static int is_space(char character) {
-    return character == ' ' || character == '\t' || character == '\n';
+int source_text_is_blank(char character) {
+    return character == ' ' || character == '\t';
+}
+
+int source_text_is_space(char character) {
+    return source_text_is_blank(character) || character == '\n';
 }
 
 static int is_inside_character(const char *text, size_t position) {
@@ -63,9 +75,9 @@ char *source_text_summary(const source_text *text) {
             text_builder_append_text(&line, "...");
             break;
         }
-        if (!is_space(character)) {
+        if (!source_text_is_space(character)) {
             text_builder_append_character(&line, character);
-        } else if (index == 0 || !is_space(text->start[index - 1])) {
+        } else if (index == 0 || !source_text_is_space(text->start[index - 1])) {
             text_builder_append_character(&line, ' ');
         }
     }

@@ -58,22 +58,18 @@ int header_token_is(const header_tokens *tokens, size_t place, const char *text)
     return token->kind != TOKEN_STRING && lexer_token_is(token, text);
 }
 
-static source_text token_text(const lexer_token *token) {
-    source_text text;
+source_text header_token_text(const lexer_token *token) {
     size_t quotes = token->kind == TOKEN_STRING ? 1 : 0;
-    text.start = token->start - quotes;
-    text.length = token->length + 2 * quotes;
-    text.line = token->line;
-    return text;
+    return source_text_from(token->start - quotes, token->length + 2 * quotes, token->line);
 }
 
 static void extend_to(source_text *text, const lexer_token *last) {
-    source_text end = token_text(last);
+    source_text end = header_token_text(last);
     text->length = (size_t)(end.start - text->start) + end.length;
 }
 
 source_text header_token_range(const header_tokens *tokens, size_t first, size_t last) {
-    source_text text = token_text(header_token_at(tokens, first));
+    source_text text = header_token_text(header_token_at(tokens, first));
     extend_to(&text, header_token_at(tokens, last));
     return text;
 }
@@ -84,30 +80,30 @@ void header_add_not_shown(reference_file *file, source_text text) {
     file->not_shown[file->not_shown_count++] = text;
 }
 
-void header_directive_open(const lexer_token *directive, tarn_lexer *lexer) {
+lexer_token header_directive_open(const source_text *directive, tarn_lexer *lexer) {
     lexer_init(lexer, directive->start + 1, directive->length - 1, LEXER_C_DECLARATIONS);
     lexer->line = directive->line;
+    return lexer_next(lexer);
 }
 
-/** Whether the condition is `word` and then exactly the tokens of `arguments`, which spaces separate. */
-static int condition_reads(const lexer_token *directive, const char *arguments) {
+/** Whether a line is exactly the tokens of `expected`, which spaces separate. */
+static int condition_reads(const source_text *directive, const char *expected) {
     tarn_lexer lexer;
     lexer_token token;
-    header_directive_open(directive, &lexer);
-    for (token = lexer_next(&lexer); token.kind != TOKEN_END; token = lexer_next(&lexer)) {
-        size_t length = strcspn(arguments, " ");
+    for (token = header_directive_open(directive, &lexer); token.kind != TOKEN_END; token = lexer_next(&lexer)) {
+        size_t length = strcspn(expected, " ");
         if (token.kind == TOKEN_COMMENT) {
             continue;
         }
-        if (token.length != length || memcmp(token.start, arguments, length) != 0) {
+        if (token.length != length || memcmp(token.start, expected, length) != 0) {
             return 0;
         }
-        arguments += length + (arguments[length] == ' ');
+        expected += length + (expected[length] == ' ');
     }
-    return arguments[0] == '\0';
+    return expected[0] == '\0';
 }
 
-static branch_kind branch_of(const lexer_token *directive) {
+static branch_kind branch_of(const source_text *directive) {
     if (condition_reads(directive, "if 0")) {
         return BRANCH_DEAD;
     }
@@ -118,7 +114,7 @@ static branch_kind branch_of(const lexer_token *directive) {
     return BRANCH_SHOWN;
 }
 
-static int is_without_cplusplus(const lexer_token *directive) {
+static int is_without_cplusplus(const source_text *directive) {
     return condition_reads(directive, "ifndef __cplusplus") || condition_reads(directive, "if ! defined __cplusplus") ||
            condition_reads(directive, "if ! defined ( __cplusplus )");
 }
@@ -149,7 +145,7 @@ static branch_kind hidden_by(const token_reader *reader) {
     return BRANCH_SHOWN;
 }
 
-static int open_condition(token_reader *reader, const lexer_token *directive) {
+static int open_condition(token_reader *reader, const source_text *directive) {
     static const source_text no_text = {NULL, 0, 0};
     condition_level *level;
     size_t outer = current_condition(reader);
@@ -158,7 +154,7 @@ static int open_condition(token_reader *reader, const lexer_token *directive) {
     }
     level = &reader->levels[reader->level_count++];
     memset(level, 0, sizeof *level);
-    level->opening = token_text(directive);
+    level->opening = *directive;
     level->branch = branch_of(directive);
     level->else_branch = is_without_cplusplus(directive) ? BRANCH_CPLUSPLUS : BRANCH_SHOWN;
     level->is_silent = level->branch != BRANCH_SHOWN || level->else_branch != BRANCH_SHOWN;
@@ -167,7 +163,7 @@ static int open_condition(token_reader *reader, const lexer_token *directive) {
     return 1;
 }
 
-static int change_branch(token_reader *reader, const lexer_token *directive, const char *word) {
+static int change_branch(token_reader *reader, const source_text *directive, const char *word) {
     int is_else = strcmp(word, "else") == 0;
     condition_level *level;
     reader->follows_guard = 0;
@@ -182,11 +178,11 @@ static int change_branch(token_reader *reader, const lexer_token *directive, con
     level->branch = is_else ? level->else_branch : BRANCH_SHOWN;
     level->condition = is_else && level->is_silent
                            ? level->outer
-                           : add_condition(reader->file, level->opening, token_text(directive), level->outer);
+                           : add_condition(reader->file, level->opening, *directive, level->outer);
     return 1;
 }
 
-static int close_condition(token_reader *reader, const lexer_token *directive) {
+static int close_condition(token_reader *reader, const source_text *directive) {
     reader->follows_guard = 0;
     if (reader->level_count == 0) {
         return header_fail(reader->fault, directive->line, "#endif without a condition");
@@ -203,11 +199,9 @@ static void settle_cplusplus(token_reader *reader) {
 }
 
 /** Reads a line that opens, changes or closes a condition; returns 0 with `is_condition` 0 for any other line. */
-static int read_condition(token_reader *reader, const lexer_token *directive, int *is_condition) {
+static int read_condition(token_reader *reader, const source_text *directive, int *is_condition) {
     tarn_lexer lexer;
-    lexer_token word;
-    header_directive_open(directive, &lexer);
-    word = lexer_next(&lexer);
+    lexer_token word = header_directive_open(directive, &lexer);
     *is_condition = 1;
     if (lexer_token_is(&word, "if") || lexer_token_is(&word, "ifdef") || lexer_token_is(&word, "ifndef")) {
         reader->follows_guard = reader->may_open_guard;
@@ -229,20 +223,16 @@ static int read_condition(token_reader *reader, const lexer_token *directive, in
 }
 
 /** Whether a line defines, as nothing, a name that the condition before it asks for. */
-static int is_guard_definition(const token_reader *reader, const lexer_token *directive) {
+static int is_guard_definition(const token_reader *reader, const source_text *directive) {
     tarn_lexer lexer;
-    lexer_token word;
-    lexer_token name;
+    lexer_token word = header_directive_open(directive, &lexer);
+    lexer_token name = lexer_next(&lexer);
     lexer_token asked;
     const source_text *opening = &reader->levels[reader->level_count - 1].opening;
-    header_directive_open(directive, &lexer);
-    word = lexer_next(&lexer);
-    name = lexer_next(&lexer);
     if (!lexer_token_is(&word, "define") || name.kind != TOKEN_IDENTIFIER || lexer_next(&lexer).kind != TOKEN_END) {
         return 0;
     }
-    lexer_init(&lexer, opening->start + 1, opening->length - 1, LEXER_C_DECLARATIONS);
-    for (asked = lexer_next(&lexer); asked.kind != TOKEN_END; asked = lexer_next(&lexer)) {
+    for (asked = header_directive_open(opening, &lexer); asked.kind != TOKEN_END; asked = lexer_next(&lexer)) {
         if (asked.length == name.length && memcmp(asked.start, name.start, name.length) == 0) {
             return 1;
         }
@@ -250,7 +240,7 @@ static int is_guard_definition(const token_reader *reader, const lexer_token *di
     return 0;
 }
 
-static int skip_guard(token_reader *reader, const lexer_token *directive) {
+static int skip_guard(token_reader *reader, const source_text *directive) {
     condition_level *level;
     if (!reader->follows_guard || !is_guard_definition(reader, directive)) {
         return 0;
@@ -261,13 +251,11 @@ static int skip_guard(token_reader *reader, const lexer_token *directive) {
     return 1;
 }
 
-static void note_cplusplus_line(token_reader *reader, const lexer_token *directive) {
+static void note_cplusplus_line(token_reader *reader, const source_text *directive) {
     tarn_lexer lexer;
-    lexer_token word;
-    header_directive_open(directive, &lexer);
-    word = lexer_next(&lexer);
+    lexer_token word = header_directive_open(directive, &lexer);
     if (lexer_token_is(&word, "define")) {
-        header_add_not_shown(reader->file, token_text(directive));
+        header_add_not_shown(reader->file, *directive);
     }
 }
 
@@ -278,13 +266,14 @@ static void note_cplusplus(token_reader *reader, const lexer_token *token) {
         return;
     }
     if (token->kind == TOKEN_DIRECTIVE) {
-        note_cplusplus_line(reader, token);
+        source_text directive = header_token_text(token);
+        note_cplusplus_line(reader, &directive);
         return;
     }
     if (reader->cplusplus.start != NULL) {
         extend_to(&reader->cplusplus, token);
     } else if (!is_linkage) {
-        reader->cplusplus = token_text(token);
+        reader->cplusplus = header_token_text(token);
     }
 }
 
@@ -371,12 +360,13 @@ static int keep_token(token_reader *reader, const lexer_token *token) {
 
 static int read_token(token_reader *reader, const lexer_token *token) {
     if (token->kind == TOKEN_DIRECTIVE) {
+        source_text directive = header_token_text(token);
         int is_condition;
-        int is_read = read_condition(reader, token, &is_condition);
+        int is_read = read_condition(reader, &directive, &is_condition);
         if (is_condition) {
             return is_read;
         }
-        if (skip_guard(reader, token)) {
+        if (skip_guard(reader, &directive)) {
             reader->follows_guard = 0;
             return 1;
         }

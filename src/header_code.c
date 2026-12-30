@@ -4,17 +4,9 @@
 
 #include <string.h>
 
-static int is_blank(char character) {
-    return character == ' ' || character == '\t';
-}
-
-static int is_space(char character) {
-    return is_blank(character) || character == '\n';
-}
-
 /** Appends code, each run of spaces kept, but for a space where a comment alone kept two words apart. */
 static void append_code(text_builder *out, const char *text, size_t length, int follows_comment) {
-    if (follows_comment && length > 0 && out->length > 0 && !is_space(out->text[out->length - 1]) &&
+    if (follows_comment && length > 0 && out->length > 0 && !source_text_is_space(out->text[out->length - 1]) &&
         source_text_is_name_part(out->text[out->length - 1]) && source_text_is_name_part(text[0])) {
         text_builder_append_character(out, ' ');
     }
@@ -52,7 +44,7 @@ static void drop_empty_lines(text_builder *code) {
         const char *newline = memchr(code->text + read, '\n', code->length - read);
         size_t end = newline == NULL ? code->length : (size_t)(newline - code->text);
         size_t length = end - read;
-        while (length > 0 && is_blank(code->text[read + length - 1])) {
+        while (length > 0 && source_text_is_blank(code->text[read + length - 1])) {
             length--;
         }
         if (length > 0) {
@@ -69,13 +61,13 @@ static void drop_empty_lines(text_builder *code) {
 
 static void append_on_one_line(text_builder *out, const char *text, size_t length) {
     size_t index;
-    while (length > 0 && (is_space(text[length - 1]) || text[length - 1] == ';')) {
+    while (length > 0 && (source_text_is_space(text[length - 1]) || text[length - 1] == ';')) {
         length--;
     }
     for (index = 0; index < length; index++) {
-        if (!is_space(text[index])) {
+        if (!source_text_is_space(text[index])) {
             text_builder_append_character(out, text[index]);
-        } else if (index > 0 && !is_space(text[index - 1])) {
+        } else if (index > 0 && !source_text_is_space(text[index - 1])) {
             text_builder_append_character(out, ' ');
         }
     }
@@ -103,7 +95,7 @@ void header_write_code(const source_text *declaration, int is_part, text_builder
     drop_empty_lines(&code);
     if (is_part) {
         append_part(out, code.text, code.length);
-        while (out->length > 0 && is_blank(out->text[out->length - 1])) {
+        while (out->length > 0 && source_text_is_blank(out->text[out->length - 1])) {
             out->length--;
         }
     } else {

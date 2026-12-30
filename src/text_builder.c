@@ -25,6 +25,12 @@ void text_builder_append_character(text_builder *builder, char character) {
     text_builder_append(builder, &character, 1);
 }
 
+void text_builder_append_repeated(text_builder *builder, char character, size_t count) {
+    for (; count > 0; count--) {
+        text_builder_append_character(builder, character);
+    }
+}
+
 char *text_builder_take(text_builder *builder) {
     char *text;
     text_builder_append(builder, "", 0);

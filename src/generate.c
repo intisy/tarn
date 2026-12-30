@@ -8,6 +8,7 @@
 #include "rules.h"
 #include "source_children.h"
 #include "text.h"
+#include "text_builder.h"
 #include "walk.h"
 
 #include <stdio.h>
@@ -34,11 +35,6 @@ typedef struct {
 } line_span;
 
 typedef struct {
-    char *data;
-    size_t length;
-} byte_buffer;
-
-typedef struct {
     const check_context *context;
     const char *path;
     const char *mirrored;
@@ -59,19 +55,13 @@ typedef struct {
 } scan_state;
 
 typedef struct {
-    byte_buffer out;
+    text_builder out;
     size_t copied;
     long shift;
     int changed;
 } rewrite_state;
 
 static const char bom_bytes[] = "\xEF\xBB\xBF";
-
-static void buffer_append(byte_buffer *buffer, const char *bytes, size_t count) {
-    buffer->data = memory_resize(buffer->data, buffer->length + count + 1);
-    memcpy(buffer->data + buffer->length, bytes, count);
-    buffer->length += count;
-}
 
 static void compute_spans(generated_file *file) {
     size_t start = (file->length >= 3 && memcmp(file->raw, bom_bytes, 3) == 0) ? 3 : 0;
@@ -313,12 +303,11 @@ static void warn_unwritten(const generated_file *file, const generated_block *bl
 static void append_replacement(const generated_file *file, const generated_block *block, const string_list *lines,
                                rewrite_state *state) {
     const char *ending = line_ending(file, block->first);
-    size_t ending_length = strlen(ending);
     size_t index;
-    buffer_append(&state->out, file->raw + state->copied, file->spans[block->first].next - state->copied);
+    text_builder_append(&state->out, file->raw + state->copied, file->spans[block->first].next - state->copied);
     for (index = 0; index < lines->count; index++) {
-        buffer_append(&state->out, lines->items[index], strlen(lines->items[index]));
-        buffer_append(&state->out, ending, ending_length);
+        text_builder_append_text(&state->out, lines->items[index]);
+        text_builder_append_text(&state->out, ending);
     }
     state->copied = file->spans[block->last].start;
 }
@@ -349,10 +338,10 @@ static void process_block(const generated_file *file, const generated_block *blo
     string_list_free(&final_lines);
 }
 
-static int write_file(const generated_file *file, const byte_buffer *content) {
+static int write_file(const generated_file *file, const text_builder *content) {
     char *on_disk = path_on_disk(file->context->repo_root, file->path);
     FILE *stream = fopen(on_disk, "wb");
-    int written = stream != NULL && fwrite(content->data, 1, content->length, stream) == content->length;
+    int written = stream != NULL && fwrite(content->text, 1, content->length, stream) == content->length;
     if (stream != NULL && fclose(stream) != 0) {
         written = 0;
     }
@@ -361,19 +350,19 @@ static int write_file(const generated_file *file, const byte_buffer *content) {
 }
 
 static void rewrite_blocks(const generated_file *file, const generated_blocks *blocks) {
-    rewrite_state state = {{NULL, 0}, 0, 0, 0};
+    rewrite_state state = {{NULL, 0, 0}, 0, 0, 0};
     size_t index;
     for (index = 0; index < blocks->count; index++) {
         process_block(file, &blocks->items[index], &state);
     }
     if (state.changed) {
-        buffer_append(&state.out, file->raw + state.copied, file->length - state.copied);
+        text_builder_append(&state.out, file->raw + state.copied, file->length - state.copied);
         if (!write_file(file, &state.out)) {
             report_add(file->context->out, SEVERITY_REFUSED, file->path, 0, "file-unwritable",
                        "the file cannot be written");
         }
     }
-    free(state.out.data);
+    text_builder_free(&state.out);
 }
 
 static void generate_loaded_file(generated_file *file) {

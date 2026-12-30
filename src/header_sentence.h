@@ -58,7 +58,6 @@ void header_sentence_free(header_sentence *sentence);
 source_text header_sentence_text(const header_reader *reader, const header_sentence *sentence);
 /** The name between the keyword of a struct and its braces, past whatever a macro adds before it, or none. */
 source_text header_sentence_tag(const header_sentence *sentence);
-int header_is_aggregate_word(const header_statement *statement, size_t index);
 source_text header_statement_text(const header_statement *statement, size_t index);
 /** An entry under the condition of the token at `place`, with no comment yet. */
 reference_entry header_new_entry(const header_reader *reader, source_text name, source_text declaration, size_t place);

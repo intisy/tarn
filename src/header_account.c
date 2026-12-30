@@ -22,15 +22,15 @@ static void add_range(text_ranges *ranges, const source_text *text) {
     }
 }
 
-static int compare_ranges(const void *left, const void *right) {
+static int compare_by_place(const void *left, const void *right) {
     const source_text *first = left;
     const source_text *second = right;
     return first->start < second->start ? -1 : first->start > second->start;
 }
 
-static void sort_ranges(text_ranges *ranges) {
-    if (ranges->count > 1) {
-        qsort(ranges->items, ranges->count, sizeof *ranges->items, compare_ranges);
+static void sort_by_place(source_text *texts, size_t count) {
+    if (count > 1) {
+        qsort(texts, count, sizeof *texts, compare_by_place);
     }
 }
 
@@ -98,8 +98,8 @@ void header_account_for_all(header_reader *reader) {
     size_t place;
     collect_declarations(reader->file, &shown, &comments);
     collect_passed(reader, &shown, &comments);
-    sort_ranges(&shown);
-    sort_ranges(&comments);
+    sort_by_place(shown.items, shown.count);
+    sort_by_place(comments.items, comments.count);
     for (place = 0; place < reader->tokens.count; place++) {
         source_text text = header_reader_text(reader, place);
         int is_comment = header_reader_is_kind(reader, place, TOKEN_COMMENT);
@@ -107,6 +107,7 @@ void header_account_for_all(header_reader *reader) {
             add_left_over(reader, place, &previous);
         }
     }
+    sort_by_place(reader->file->not_shown, reader->file->not_shown_count);
     free(shown.items);
     free(comments.items);
 }

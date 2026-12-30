@@ -37,12 +37,14 @@ int header_tokens_read(reference_file *file, header_tokens *out, header_fault *f
 
 const lexer_token *header_token_at(const header_tokens *tokens, size_t place);
 int header_token_is(const header_tokens *tokens, size_t place, const char *text);
+/** A token as it is written, the quotes of a string included. */
+source_text header_token_text(const lexer_token *token);
 /** The text from one token through another, the quotes of a string included. */
 source_text header_token_range(const header_tokens *tokens, size_t first, size_t last);
 /** Adds text that has no place on the page. */
 void header_add_not_shown(reference_file *file, source_text text);
 
-/** A lexer over a preprocessor line after its `#`; the tokens it gives carry the lines of the file. */
-void header_directive_open(const lexer_token *directive, tarn_lexer *lexer);
+/** Opens a lexer on a preprocessor line and returns its first word; its tokens carry the lines of the file. */
+lexer_token header_directive_open(const source_text *directive, tarn_lexer *lexer);
 
 #endif

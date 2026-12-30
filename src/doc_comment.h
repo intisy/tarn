@@ -36,6 +36,8 @@ void doc_comment_free(doc_comment *comment);
 int doc_section_is(const doc_section *section, const char *word);
 /** The section of that word, or NULL. */
 const doc_section *doc_comment_find(const doc_comment *comment, const char *word);
+/** How many backticks stand in a row from `position` on. */
+size_t doc_count_backticks(const char *text, size_t length, size_t position);
 /** Where the code span opened at `position` ends, after its closing backticks; `position` when it is never closed. */
 size_t doc_code_span_end(const char *text, size_t length, size_t position);
 

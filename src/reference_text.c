@@ -59,23 +59,17 @@ static size_t longest_backticks(const char *text, size_t length) {
     return longest;
 }
 
-static void append_repeated(text_builder *out, char character, size_t count) {
-    for (; count > 0; count--) {
-        text_builder_append_character(out, character);
-    }
-}
-
 void reference_write_code_span(text_builder *out, const char *text, size_t length) {
     size_t fence = longest_backticks(text, length) + 1;
     int needs_space = length > 0 && (text[0] == '`' || text[length - 1] == '`');
     size_t index;
-    append_repeated(out, '`', fence);
-    append_repeated(out, ' ', needs_space);
+    text_builder_append_repeated(out, '`', fence);
+    text_builder_append_repeated(out, ' ', needs_space);
     for (index = 0; index < length; index++) {
         text_builder_append_character(out, text[index] == '\n' ? ' ' : text[index]);
     }
-    append_repeated(out, ' ', needs_space);
-    append_repeated(out, '`', fence);
+    text_builder_append_repeated(out, ' ', needs_space);
+    text_builder_append_repeated(out, '`', fence);
 }
 
 void reference_write_code_block(text_builder *out, const char *language, const char *text, size_t length,
@@ -83,19 +77,19 @@ void reference_write_code_block(text_builder *out, const char *language, const c
     size_t fence = longest_backticks(text, length) + 1;
     size_t start = 0;
     fence = fence < 3 ? 3 : fence;
-    append_repeated(out, '`', fence);
+    text_builder_append_repeated(out, '`', fence);
     text_builder_append_text(out, language);
     text_builder_append_character(out, '\n');
     while (start < length) {
         const char *newline = memchr(text + start, '\n', length - start);
         size_t end = newline == NULL ? length : (size_t)(newline - text);
-        append_repeated(out, ' ', end > start ? indent : 0);
+        text_builder_append_repeated(out, ' ', end > start ? indent : 0);
         text_builder_append(out, text + start, end - start);
         text_builder_append_character(out, '\n');
         start = end + 1;
     }
-    append_repeated(out, ' ', indent);
-    append_repeated(out, '`', fence);
+    text_builder_append_repeated(out, ' ', indent);
+    text_builder_append_repeated(out, '`', fence);
 }
 
 char *reference_page_path(const char *path) {
@@ -138,14 +132,6 @@ static void write_link_target(text_builder *out, const reference_place *place, s
     free(page);
 }
 
-static source_text slice(const char *text, size_t length) {
-    source_text result;
-    result.start = text;
-    result.length = length;
-    result.line = 0;
-    return result;
-}
-
 static size_t name_length(const char *text, size_t length) {
     size_t count = 0;
     while (count < length && source_text_is_name_part(text[count])) {
@@ -155,7 +141,7 @@ static size_t name_length(const char *text, size_t length) {
 }
 
 static void write_span(text_builder *out, const reference_place *place, const char *text, size_t length) {
-    source_text name = slice(text, name_length(text, length));
+    source_text name = source_text_from(text, name_length(text, length), 0);
     int is_name = name.length == length || (length - name.length == 2 && memcmp(text + name.length, "()", 2) == 0);
     size_t file = is_name ? find_link(place, &name) : REFERENCE_NONE;
     if (file == REFERENCE_NONE) {
@@ -171,12 +157,9 @@ static void write_span(text_builder *out, const reference_place *place, const ch
 static size_t write_backticks(text_builder *out, const reference_place *place, const char *text, size_t length,
                               size_t position) {
     size_t end = doc_code_span_end(text, length, position);
-    size_t fence = 0;
+    size_t fence = doc_count_backticks(text, length, position);
     size_t first;
     size_t last;
-    while (position + fence < length && text[position + fence] == '`') {
-        fence++;
-    }
     if (end == position) {
         for (; fence > 0; fence--, position++) {
             text_builder_append_text(out, "\\`");
@@ -227,7 +210,7 @@ static void write_escaped_word(text_builder *out, const char *word, size_t lengt
 
 static size_t write_word(text_builder *out, const reference_place *place, const char *text, size_t length,
                          size_t position) {
-    source_text word = slice(text + position, name_length(text + position, length - position));
+    source_text word = source_text_from(text + position, name_length(text + position, length - position), 0);
     size_t end = position + word.length;
     int may_link = looks_like_code(word.start, word.length) || (end < length && text[end] == '(');
     size_t file = may_link ? find_link(place, &word) : REFERENCE_NONE;
@@ -287,7 +270,7 @@ static void write_inline(text_builder *out, const reference_place *place, const 
         } else if (source_text_is_name_part(text[position])) {
             position = write_word(out, place, text, length, position);
         } else {
-            append_repeated(out, '\\', needs_escape(text, length, position));
+            text_builder_append_repeated(out, '\\', needs_escape(text, length, position));
             text_builder_append_character(out, text[position++]);
         }
     }
@@ -326,7 +309,7 @@ static size_t written_indent(const text_writer *writer) {
 static void start_block(text_writer *writer) {
     if (!writer->continues_line) {
         text_builder_append_text(writer->out, "\n\n");
-        append_repeated(writer->out, ' ', written_indent(writer));
+        text_builder_append_repeated(writer->out, ' ', written_indent(writer));
     }
     writer->continues_line = 0;
 }
@@ -378,7 +361,7 @@ static int closes_fence(const text_row *row, const text_row *opening) {
 /** Appends a line of code without the columns the block itself is indented by. */
 static void append_code_line(text_builder *code, const text_row *row, size_t indent) {
     if (row->length > 0) {
-        append_repeated(code, ' ', row->indent > indent ? row->indent - indent : 0);
+        text_builder_append_repeated(code, ' ', row->indent > indent ? row->indent - indent : 0);
         text_builder_append(code, row->text, row->length);
     }
     text_builder_append_character(code, '\n');
@@ -460,7 +443,7 @@ static void open_item(text_writer *writer, text_row *row, const list_mark *mark,
     size_t indent = written_indent(writer);
     if (is_next_item) {
         text_builder_append_character(writer->out, '\n');
-        append_repeated(writer->out, ' ', indent);
+        text_builder_append_repeated(writer->out, ' ', indent);
     } else {
         writer->continues_line = writer->continues_line && !is_line_open;
         start_block(writer);

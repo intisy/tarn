@@ -49,6 +49,7 @@ typedef struct {
     /** One name for each parameter; an unnamed one has no length and stands on its line. */
     source_text *parameters;
     size_t parameter_count;
+    size_t parameter_capacity;
     /** 1 when `...` ends the parameters. */
     int is_variadic;
     /** How many types inside the item hold a member; 0 for the item itself and its own members. */
@@ -101,6 +102,7 @@ typedef struct {
 } reference_file;
 
 void reference_file_free(reference_file *file);
+source_text source_text_from(const char *start, size_t length, size_t line);
 /** Whether two pieces of text are the same, wherever they stand. */
 int source_text_equal(const source_text *left, const source_text *right);
 int source_text_is(const source_text *text, const char *expected);
@@ -111,6 +113,9 @@ char *source_text_summary(const source_text *text);
 #define SOURCE_TEXT_SUMMARY 80u
 /** Whether a character can stand in a name: a letter, a digit or `_`. */
 int source_text_is_name_part(char character);
+int source_text_is_blank(char character);
+/** Whether a character is a blank or ends a line. */
+int source_text_is_space(char character);
 
 /** A public name and the file it is declared in, by its place among the files. */
 typedef struct {

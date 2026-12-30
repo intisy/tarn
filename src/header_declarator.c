@@ -27,6 +27,11 @@ int header_statement_is(const header_statement *statement, size_t index, const c
     return index < statement->count && header_token_is(statement->tokens, statement->places[index], text);
 }
 
+int header_is_aggregate_word(const header_statement *statement, size_t index) {
+    return header_statement_is(statement, index, "struct") || header_statement_is(statement, index, "union") ||
+           header_statement_is(statement, index, "enum");
+}
+
 static int is_identifier(const header_statement *statement, size_t index) {
     return header_statement_token(statement, index)->kind == TOKEN_IDENTIFIER;
 }
@@ -75,26 +80,22 @@ static int is_type_word(const lexer_token *token) {
     return is_one_of(token, type_words, sizeof type_words / sizeof type_words[0]);
 }
 
+static int is_word_before_type(const lexer_token *token) {
+    return is_one_of(token, words_before_a_type, sizeof words_before_a_type / sizeof words_before_a_type[0]);
+}
+
 int header_is_type_word(const lexer_token *token) {
-    return is_type_word(token) || is_one_of(token, words_before_a_type,
-                                            sizeof words_before_a_type / sizeof words_before_a_type[0]);
+    return is_type_word(token) || is_word_before_type(token);
 }
 
 /** Whether no type can have been named in [first, end) yet, where only words such as `extern` stand. */
 static int is_before_type(const header_statement *statement, size_t first, size_t end) {
     for (; first < end; first++) {
-        if (!is_one_of(header_statement_token(statement, first), words_before_a_type,
-                       sizeof words_before_a_type / sizeof words_before_a_type[0])) {
+        if (!is_word_before_type(header_statement_token(statement, first))) {
             return 0;
         }
     }
     return 1;
-}
-
-static int is_tag(const header_statement *statement, size_t first, size_t index) {
-    return index > first && (header_statement_is(statement, index - 1, "struct") ||
-                             header_statement_is(statement, index - 1, "union") ||
-                             header_statement_is(statement, index - 1, "enum"));
 }
 
 /** The last word of [first, end) that can be a name, or REFERENCE_NONE. */
@@ -107,7 +108,7 @@ static size_t find_plain_name(const header_statement *statement, size_t first, s
         }
     }
     if (name == REFERENCE_NONE || is_type_word(header_statement_token(statement, name)) ||
-        is_tag(statement, first, name) || (has_type && is_before_type(statement, first, name))) {
+        (name > first && header_is_aggregate_word(statement, name - 1)) || (has_type && is_before_type(statement, first, name))) {
         return REFERENCE_NONE;
     }
     return name;
@@ -168,19 +169,12 @@ header_declarator header_declarator_read(const header_statement *statement, size
     return result;
 }
 
-/** Whether a list that doubles its room each time is full at `count`: at nothing and at each power of two. */
-static int is_full_at(size_t count) {
-    return (count & (count - 1)) == 0;
-}
-
 int header_add_parameter(reference_entry *entry, source_text name, header_fault *fault) {
     if (entry->parameter_count == HEADER_MAXIMUM_LIST) {
         return header_fail(fault, name.line, "a list holds more than %u names", HEADER_MAXIMUM_LIST);
     }
-    if (is_full_at(entry->parameter_count)) {
-        size_t capacity = entry->parameter_count == 0 ? 1 : entry->parameter_count * 2;
-        entry->parameters = memory_resize(entry->parameters, capacity * sizeof *entry->parameters);
-    }
+    entry->parameters = memory_make_room(entry->parameters, entry->parameter_count, &entry->parameter_capacity,
+                                         sizeof *entry->parameters);
     entry->parameters[entry->parameter_count++] = name;
     return 1;
 }
