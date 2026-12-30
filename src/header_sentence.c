@@ -30,6 +30,12 @@ size_t header_reader_step(const header_reader *reader, size_t place) {
     return partner != REFERENCE_NONE && partner > place ? partner + 1 : place + 1;
 }
 
+void header_count_name(header_reader *reader, const source_text *name) {
+    if (reader->name_count++ == HEADER_MAXIMUM_NAMES) {
+        header_fail(&reader->fault, name->line, "the file declares more than %u names", HEADER_MAXIMUM_NAMES);
+    }
+}
+
 void header_pass_over(header_reader *reader, source_text text, source_text name) {
     reader->passed = memory_make_room(reader->passed, reader->passed_count, &reader->passed_capacity,
                                       sizeof *reader->passed);

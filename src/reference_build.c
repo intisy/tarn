@@ -107,17 +107,37 @@ static int read_file(const char *repo_root, const char *path, report *out, refer
     return is_read;
 }
 
+static int check_count(const string_list *paths, report *out) {
+    if (paths->count > SURFACE_MAXIMUM_FILES) {
+        report_add(out, SEVERITY_REFUSED, SETTINGS_FILE, 0, "surface-too-large", "\"surface\" names more than %u files",
+                   SURFACE_MAXIMUM_FILES);
+    }
+    return paths->count <= SURFACE_MAXIMUM_FILES;
+}
+
+/** Refuses the file with which a whole grows past its limit. */
+static int check_size(const char *path, const char *whole, size_t size, size_t limit, report *out) {
+    if (size > limit) {
+        report_add(out, SEVERITY_REFUSED, path, 0, "surface-too-large", "with it the %s holds more than %zu bytes",
+                   whole, limit);
+    }
+    return size <= limit;
+}
+
 int reference_surface_read(const char *repo_root, report *out, reference_surface *surface) {
     string_list paths;
+    size_t size = 0;
     int is_read;
     memset(surface, 0, sizeof *surface);
     string_list_init(&paths);
-    is_read = settings_read_surface(repo_root, out, &paths) && check_paths(&paths, out);
+    is_read = settings_read_surface(repo_root, out, &paths) && check_count(&paths, out) && check_paths(&paths, out);
     if (is_read) {
         surface->files = memory_allocate(paths.count * sizeof *surface->files);
-        for (; surface->count < paths.count; surface->count++) {
+        for (; surface->count < paths.count && size <= SURFACE_MAXIMUM_BYTES; surface->count++) {
             reference_file *file = &surface->files[surface->count];
             is_read = read_file(repo_root, paths.items[surface->count], out, file) && is_read;
+            size += file->length;
+            is_read = check_size(paths.items[surface->count], "surface", size, SURFACE_MAXIMUM_BYTES, out) && is_read;
         }
     }
     string_list_free(&paths);
@@ -181,21 +201,28 @@ static int write_page(const char *output, const char *page, const char *content,
 static int make_pages(const reference_surface *surface, char **pages, report *out) {
     reference_names names;
     size_t index;
+    size_t size = 0;
     int is_made = 1;
     reference_names_collect(surface->files, surface->count, &names);
-    for (index = 0; index < surface->count; index++) {
+    for (index = 0; index < surface->count && size <= SURFACE_MAXIMUM_PAGE_BYTES; index++) {
+        const char *path = surface->files[index].path;
         pages[index] = reference_write_page(surface->files, index, &names, out);
-        is_made = is_made && pages[index] != NULL;
+        size += pages[index] == NULL ? 0 : strlen(pages[index]);
+        is_made = check_size(path, "reference", size, SURFACE_MAXIMUM_PAGE_BYTES, out) && pages[index] != NULL && is_made;
     }
-    pages[surface->count] = reference_write_index(surface->files, surface->count, &names);
+    if (is_made) {
+        pages[surface->count] = reference_write_index(surface->files, surface->count, &names);
+    }
     reference_names_free(&names);
     return is_made;
 }
 
 int reference_surface_write(const reference_surface *surface, const char *output, report *out) {
     char **pages = memory_allocate((surface->count + 1) * sizeof *pages);
-    int is_written = make_pages(surface, pages, out);
+    int is_written;
     size_t index;
+    memset(pages, 0, (surface->count + 1) * sizeof *pages);
+    is_written = make_pages(surface, pages, out);
     if (is_written && directory_make_all(output) != 0) {
         report_add(out, SEVERITY_REFUSED, output, 0, "page-unwritable", "the folder cannot be made");
         is_written = 0;

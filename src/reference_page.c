@@ -48,7 +48,41 @@ typedef struct {
     text_builder text;
     const reference_file *file;
     reference_place place;
+    reference_work work;
+    /** How much of the text the steps taken cover. */
+    size_t counted;
+    /** The line of what is being written, where a page past a limit is refused. */
+    size_t line;
+    doc_comment_memo comment;
+    /** The declaration written as code last, kept since one can declare many names. */
+    source_text declaration;
+    int is_part;
+    text_builder code;
 } page_writer;
+
+/** Takes the steps of what was written since the last call; returns 1 when nothing more may be. */
+static int is_full(page_writer *writer) {
+    size_t written = writer->text.length - writer->counted;
+    writer->counted = writer->text.length;
+    return !reference_work_take(&writer->work, written) || writer->text.length > REFERENCE_MAXIMUM_PAGE_BYTES;
+}
+
+static const doc_comment *recall_comment(page_writer *writer, const source_text *comment) {
+    reference_work_take(&writer->work, comment->length);
+    return doc_comment_recall(&writer->comment, comment);
+}
+
+static const text_builder *recall_code(page_writer *writer, const source_text *declaration, int is_part) {
+    if (writer->declaration.start != declaration->start || writer->declaration.length != declaration->length ||
+        writer->is_part != is_part) {
+        reference_work_take(&writer->work, declaration->length);
+        text_builder_free(&writer->code);
+        writer->file->write_code(declaration, is_part, &writer->code);
+        writer->declaration = *declaration;
+        writer->is_part = is_part;
+    }
+    return &writer->code;
+}
 
 static void start_block(page_writer *writer, size_t indent) {
     text_builder_append_text(&writer->text, "\n\n");
@@ -113,16 +147,21 @@ static void write_section(page_writer *writer, const doc_section *section, const
 /** Writes a result, and each line after it that opens with a label of its own as a paragraph. */
 static void write_result(page_writer *writer, const doc_section *section, size_t indent) {
     const source_text *text = &section->text;
-    size_t start = doc_next_labelled_line(text, 0);
-    source_text result = source_text_from(text->start, start, text->line);
+    doc_code code;
+    size_t start;
+    source_text result;
+    doc_code_find(text->start, text->length, &code);
+    start = doc_next_labelled_line(text, &code, 0);
+    result = source_text_from(text->start, start, text->line);
     write_section(writer, section, &result, indent);
     while (start < text->length) {
-        size_t end = doc_next_labelled_line(text, start);
+        size_t end = doc_next_labelled_line(text, &code, start);
         source_text paragraph = source_text_from(text->start + start, end - start, 0);
         start_block(writer, indent);
         reference_write_text(&writer->text, &writer->place, &paragraph, indent, 0);
         start = end;
     }
+    doc_code_free(&code);
 }
 
 static void write_parameter(page_writer *writer, const doc_section *section, size_t indent) {
@@ -162,124 +201,21 @@ static void write_parameters(page_writer *writer, const doc_comment *comment, si
 
 /** Writes a comment: what it says, what stands under its words, the parameters, and last the result. */
 static void write_comment(page_writer *writer, const source_text *comment, size_t indent, const char *lead) {
-    doc_comment parsed;
+    const doc_comment *parsed = recall_comment(writer, comment);
     size_t index;
-    doc_comment_parse(comment, &parsed);
-    write_description(writer, &parsed, indent, lead);
-    for (index = 0; index < parsed.count; index++) {
-        const doc_section *section = &parsed.sections[index];
+    write_description(writer, parsed, indent, lead);
+    for (index = 0; index < parsed->count; index++) {
+        const doc_section *section = &parsed->sections[index];
         if (!is_description(section) && !is_result(section) && !doc_section_is(section, "param")) {
             write_section(writer, section, &section->text, indent);
         }
     }
-    write_parameters(writer, &parsed, indent);
-    for (index = 0; index < parsed.count; index++) {
-        if (is_result(&parsed.sections[index])) {
-            write_result(writer, &parsed.sections[index], indent);
+    write_parameters(writer, parsed, indent);
+    for (index = 0; index < parsed->count; index++) {
+        if (is_result(&parsed->sections[index])) {
+            write_result(writer, &parsed->sections[index], indent);
         }
     }
-    doc_comment_free(&parsed);
-}
-
-static void write_condition_line(page_writer *writer, const source_text *directive) {
-    char *line = source_text_summary(directive);
-    reference_write_code_span(&writer->text, line, strlen(line));
-    free(line);
-}
-
-/** Names the conditions from the innermost up to `outer`, which is not named. */
-static void write_conditions(page_writer *writer, size_t condition, size_t outer) {
-    const char *separator = "";
-    while (condition != REFERENCE_NONE && condition != outer) {
-        const reference_condition *current = &writer->file->conditions[condition];
-        text_builder_append_text(&writer->text, separator);
-        if (current->branch.length > 0) {
-            write_condition_line(writer, &current->branch);
-            text_builder_append_text(&writer->text, " of ");
-        }
-        write_condition_line(writer, &current->opening);
-        separator = ", inside ";
-        condition = current->outer;
-    }
-}
-
-/** Writes the anchor of a part: a global one by its name alone, any other by the names it stands inside. */
-static void write_part_anchor(page_writer *writer, const reference_entry *part, const source_text *const *names) {
-    size_t depth;
-    text_builder_append_text(&writer->text, "<a id=\"");
-    for (depth = 0; depth <= part->depth && !part->is_global; depth++) {
-        append_slice(writer, names[depth]);
-        text_builder_append_character(&writer->text, '.');
-    }
-    append_slice(writer, &part->name);
-    text_builder_append_text(&writer->text, "\"></a>");
-}
-
-static void write_part(page_writer *writer, const reference_declaration *item, const reference_entry *part,
-                       const source_text *const *names) {
-    text_builder code = {0};
-    text_builder_append_text(&writer->text, "- ");
-    write_part_anchor(writer, part, names);
-    writer->file->write_code(&part->declaration, 1, &code);
-    reference_write_code_span(&writer->text, code.text, code.length);
-    text_builder_free(&code);
-    if (part->condition != item->entry.condition && part->condition != REFERENCE_NONE) {
-        text_builder_append_text(&writer->text, " (under ");
-        write_conditions(writer, part->condition, item->entry.condition);
-        text_builder_append_character(&writer->text, ')');
-    }
-    if (part->comment.length > 0) {
-        write_comment(writer, &part->comment, PART_INDENT, ": ");
-    }
-}
-
-/** Whether a part has a line of its own: every value, and a member with a comment; the code shows the others already. */
-static int is_listed(const reference_declaration *item, const reference_entry *part) {
-    return item->kind == REFERENCE_ENUM || part->is_global || part->comment.length > 0;
-}
-
-static int has_listed_part(const reference_declaration *item) {
-    size_t index = 0;
-    while (index < item->part_count && !is_listed(item, &item->parts[index])) {
-        index++;
-    }
-    return index < item->part_count;
-}
-
-static void write_parts(page_writer *writer, const reference_declaration *item) {
-    const source_text *names[MAXIMUM_DEPTH + 1];
-    size_t index;
-    int is_first = 1;
-    names[0] = &item->entry.name;
-    for (index = 0; index < item->part_count; index++) {
-        const reference_entry *part = &item->parts[index];
-        if (part->depth < MAXIMUM_DEPTH) {
-            names[part->depth + 1] = &part->name;
-        }
-        if (!is_listed(item, part)) {
-            continue;
-        }
-        if (is_first) {
-            start_block(writer, 0);
-            text_builder_append_text(&writer->text,
-                                     item->kind == REFERENCE_ENUM ? "**Values**\n\n" : "**Members**\n\n");
-        } else {
-            text_builder_append_character(&writer->text, '\n');
-        }
-        write_part(writer, item, part, names);
-        is_first = 0;
-    }
-}
-
-static int is_too_large(const text_builder *text) {
-    return text->length > REFERENCE_MAXIMUM_PAGE_BYTES;
-}
-
-static void write_condition_sentence(page_writer *writer, size_t condition) {
-    start_block(writer, 0);
-    text_builder_append_text(&writer->text, "Under ");
-    write_conditions(writer, condition, REFERENCE_NONE);
-    text_builder_append_character(&writer->text, '.');
 }
 
 static void read_condition_path(const reference_file *file, size_t condition, condition_path *path) {
@@ -341,20 +277,123 @@ static void change_conditions(const reference_file *file, const condition_path *
     }
 }
 
+/** The length of a line of code with every line a `\\` joins to it. */
+static size_t joined_length(const char *code, size_t length) {
+    const char *newline = memchr(code, '\n', length);
+    while (newline != NULL && newline > code && newline[-1] == '\\') {
+        newline = memchr(newline + 1, '\n', length - (size_t)(newline + 1 - code));
+    }
+    return newline == NULL ? length : (size_t)(newline - code);
+}
+
+/** Names the lines that lead from one condition to another inside it, as they stand in the code. */
+static void write_conditions(page_writer *writer, size_t outer, size_t condition) {
+    condition_path open;
+    condition_path next;
+    text_builder code = {0};
+    size_t position = 0;
+    read_condition_path(writer->file, outer, &open);
+    read_condition_path(writer->file, condition, &next);
+    change_conditions(writer->file, &open, &next, &code);
+    while (position < code.length) {
+        size_t length = joined_length(code.text + position, code.length - position);
+        text_builder_append_text(&writer->text, position > 0 ? ", " : "");
+        reference_write_code_span(&writer->text, code.text + position, length);
+        position += length + 1;
+    }
+    text_builder_free(&code);
+}
+
+/** Writes the anchor of a part: a global one by its name alone, any other by the names it stands inside. */
+static void write_part_anchor(page_writer *writer, const reference_entry *part, const source_text *const *names) {
+    size_t depth;
+    text_builder_append_text(&writer->text, "<a id=\"");
+    for (depth = 0; depth <= part->depth && !part->is_global; depth++) {
+        append_slice(writer, names[depth]);
+        text_builder_append_character(&writer->text, '.');
+    }
+    append_slice(writer, &part->name);
+    text_builder_append_text(&writer->text, "\"></a>");
+}
+
+static void write_part(page_writer *writer, const reference_declaration *item, const reference_entry *part,
+                       const source_text *const *names) {
+    const text_builder *code = recall_code(writer, &part->declaration, 1);
+    text_builder_append_text(&writer->text, "- ");
+    write_part_anchor(writer, part, names);
+    reference_write_code_span(&writer->text, code->text, code->length);
+    if (part->condition != item->entry.condition && part->condition != REFERENCE_NONE) {
+        text_builder_append_text(&writer->text, " (under ");
+        write_conditions(writer, item->entry.condition, part->condition);
+        text_builder_append_character(&writer->text, ')');
+    }
+    if (part->comment.length > 0) {
+        write_comment(writer, &part->comment, PART_INDENT, ": ");
+    }
+}
+
+/** Whether a part has a line of its own: every value, and a member with a comment; the code shows the others already. */
+static int is_listed(const reference_declaration *item, const reference_entry *part) {
+    return item->kind == REFERENCE_ENUM || part->is_global || part->comment.length > 0;
+}
+
+static int has_listed_part(const reference_declaration *item) {
+    size_t index = 0;
+    while (index < item->part_count && !is_listed(item, &item->parts[index])) {
+        index++;
+    }
+    return index < item->part_count;
+}
+
+static void write_parts(page_writer *writer, const reference_declaration *item) {
+    const source_text *names[MAXIMUM_DEPTH + 1];
+    size_t index;
+    int is_first = 1;
+    names[0] = &item->entry.name;
+    for (index = 0; index < item->part_count && !is_full(writer); index++) {
+        const reference_entry *part = &item->parts[index];
+        if (part->depth < MAXIMUM_DEPTH) {
+            names[part->depth + 1] = &part->name;
+        }
+        if (!is_listed(item, part)) {
+            continue;
+        }
+        if (is_first) {
+            start_block(writer, 0);
+            text_builder_append_text(&writer->text,
+                                     item->kind == REFERENCE_ENUM ? "**Values**\n\n" : "**Members**\n\n");
+        } else {
+            text_builder_append_character(&writer->text, '\n');
+        }
+        write_part(writer, item, part, names);
+        is_first = 0;
+    }
+}
+
 /** Writes every declaration of a name as one block, each between the lines of its conditions. */
-static void write_forms(page_writer *writer, size_t index, text_builder *code) {
+static void write_forms(page_writer *writer, size_t index) {
     const reference_file *file = writer->file;
     condition_path open = {{0}, 0};
     condition_path next = {{0}, 0};
-    for (; index != REFERENCE_NONE && !is_too_large(code); index = file->declarations[index].next) {
+    text_builder code = {0};
+    int has_room = 1;
+    for (; index != REFERENCE_NONE && has_room; index = file->declarations[index].next) {
         const reference_entry *entry = &file->declarations[index].entry;
+        const text_builder *form = recall_code(writer, &entry->declaration, 0);
+        size_t written = code.length;
         read_condition_path(file, entry->condition, &next);
-        change_conditions(file, &open, &next, code);
-        write_code_line(file, &entry->declaration, code);
+        change_conditions(file, &open, &next, &code);
+        text_builder_append(&code, form->text, form->length);
+        text_builder_append_character(&code, '\n');
         open = next;
+        has_room = reference_work_take(&writer->work, code.length - written) &&
+                   code.length <= REFERENCE_MAXIMUM_PAGE_BYTES;
     }
     next.count = 0;
-    change_conditions(file, &open, &next, code);
+    change_conditions(file, &open, &next, &code);
+    start_block(writer, 0);
+    reference_write_code_block(&writer->text, file->language, code.text, code.length, 0);
+    text_builder_free(&code);
 }
 
 /** Writes the comment and parts of one form of an item; `shown` is the comment written last, which is not repeated. */
@@ -364,7 +403,10 @@ static void write_details(page_writer *writer, const reference_declaration *form
     int has_comment = comment->length > 0 && !source_text_equal(comment, shown);
     int is_own = has_listed_part(form) || (has_comment && shown->length > 0);
     if (has_other_forms && is_own && form->entry.condition != REFERENCE_NONE) {
-        write_condition_sentence(writer, form->entry.condition);
+        start_block(writer, 0);
+        text_builder_append_text(&writer->text, "Under ");
+        write_conditions(writer, REFERENCE_NONE, form->entry.condition);
+        text_builder_append_character(&writer->text, '.');
     }
     if (has_comment) {
         write_comment(writer, comment, 0, NULL);
@@ -376,9 +418,8 @@ static void write_details(page_writer *writer, const reference_declaration *form
 /** Writes an item with every declaration of its name. */
 static void write_item(page_writer *writer, const reference_declaration *item) {
     size_t index = (size_t)(item - writer->file->declarations);
-    int has_other_forms = item->next != REFERENCE_NONE;
     source_text shown = {NULL, 0, 0};
-    text_builder code = {0};
+    writer->line = item->entry.name.line;
     writer->place.item = item->entry.name;
     start_block(writer, 0);
     if (!item->is_anonymous) {
@@ -388,19 +429,9 @@ static void write_item(page_writer *writer, const reference_declaration *item) {
     }
     text_builder_append_text(&writer->text, "## ");
     reference_write_code_span(&writer->text, item->entry.name.start, item->entry.name.length);
-    if (has_other_forms) {
-        write_forms(writer, index, &code);
-    } else {
-        if (item->entry.condition != REFERENCE_NONE) {
-            write_condition_sentence(writer, item->entry.condition);
-        }
-        write_code_line(writer->file, &item->entry.declaration, &code);
-    }
-    start_block(writer, 0);
-    reference_write_code_block(&writer->text, writer->file->language, code.text, code.length, 0);
-    text_builder_free(&code);
-    for (; index != REFERENCE_NONE && !is_too_large(&writer->text); index = writer->file->declarations[index].next) {
-        write_details(writer, &writer->file->declarations[index], has_other_forms, &shown);
+    write_forms(writer, index);
+    for (; index != REFERENCE_NONE && !is_full(writer); index = writer->file->declarations[index].next) {
+        write_details(writer, &writer->file->declarations[index], item->next != REFERENCE_NONE, &shown);
     }
 }
 
@@ -465,13 +496,11 @@ static char *join_lines(const source_text *text) {
 
 /** Ends a line of a list with the first sentence of a comment, when it has one. */
 static void write_summary(page_writer *writer, const source_text *comment) {
-    doc_comment parsed;
     source_text sentence;
     if (comment->length == 0) {
         return;
     }
-    doc_comment_parse(comment, &parsed);
-    sentence = first_sentence(&parsed);
+    sentence = first_sentence(recall_comment(writer, comment));
     if (sentence.length > 0) {
         char *line = join_lines(&sentence);
         source_text joined = source_text_from(line, sentence.length, sentence.line);
@@ -479,7 +508,6 @@ static void write_summary(page_writer *writer, const source_text *comment) {
         reference_write_text(&writer->text, &writer->place, &joined, PART_INDENT, 1);
         free(line);
     }
-    doc_comment_free(&parsed);
 }
 
 /** What an item is; a macro of the same name only says how the item is found. */
@@ -496,6 +524,7 @@ static reference_kind overview_kind(const reference_file *file, const reference_
 static void write_overview_line(page_writer *writer, const reference_declaration *item) {
     source_text comment = reference_item_comment(writer->file, item);
     const reference_entry *target = item->is_anonymous && item->part_count > 0 ? &item->parts[0] : &item->entry;
+    writer->line = item->entry.name.line;
     writer->place.item = item->entry.name;
     text_builder_append_text(&writer->text, "- [");
     reference_write_code_span(&writer->text, item->entry.name.start, item->entry.name.length);
@@ -508,7 +537,7 @@ static void write_overview_line(page_writer *writer, const reference_declaration
 static void write_overview_group(page_writer *writer, const overview_group *group) {
     size_t index;
     int is_first = 1;
-    for (index = 0; index < writer->file->declaration_count && !is_too_large(&writer->text); index++) {
+    for (index = 0; index < writer->file->declaration_count && !is_full(writer); index++) {
         const reference_declaration *item = &writer->file->declarations[index];
         if (!item->is_first || (group->kinds & 1u << overview_kind(writer->file, item)) == 0) {
             continue;
@@ -536,12 +565,29 @@ static void write_overview(page_writer *writer) {
     }
 }
 
+static void refuse_page(const page_writer *writer, report *out) {
+    if (writer->text.length > REFERENCE_MAXIMUM_PAGE_BYTES) {
+        report_add(out, SEVERITY_REFUSED, writer->file->path, writer->line, "page-too-large",
+                   "here its page grows past %u bytes", REFERENCE_MAXIMUM_PAGE_BYTES);
+    } else {
+        report_add(out, SEVERITY_REFUSED, writer->file->path, writer->line, "too-many-steps",
+                   "writing its page takes more than %zu steps, too much is written again for each name here",
+                   writer->work.limit);
+    }
+}
+
+static void release_memory(page_writer *writer) {
+    doc_comment_memo_free(&writer->comment);
+    text_builder_free(&writer->code);
+}
+
 char *reference_write_page(const reference_file *files, size_t file, const reference_names *names, report *out) {
     page_writer writer;
     size_t index;
     char *page = reference_page_path(files[file].path);
     memset(&writer, 0, sizeof writer);
     writer.file = &files[file];
+    writer.work = reference_work_for(writer.file);
     writer.place.names = names;
     writer.place.files = files;
     writer.place.page = page;
@@ -549,7 +595,7 @@ char *reference_write_page(const reference_file *files, size_t file, const refer
     writer.place.language = files[file].language;
     write_head(&writer, page);
     write_overview(&writer);
-    for (index = 0; index < writer.file->declaration_count && !is_too_large(&writer.text); index++) {
+    for (index = 0; index < writer.file->declaration_count && !is_full(&writer); index++) {
         if (writer.file->declarations[index].is_first) {
             write_item(&writer, &writer.file->declarations[index]);
         }
@@ -557,13 +603,12 @@ char *reference_write_page(const reference_file *files, size_t file, const refer
     write_not_shown(&writer);
     text_builder_append_character(&writer.text, '\n');
     free(page);
-    if (is_too_large(&writer.text)) {
-        report_add(out, SEVERITY_REFUSED, files[file].path, 0, "page-too-large",
-                   "its page would hold more than %u bytes", REFERENCE_MAXIMUM_PAGE_BYTES);
+    if (is_full(&writer)) {
+        refuse_page(&writer, out);
         text_builder_free(&writer.text);
-        return NULL;
     }
-    return text_builder_take(&writer.text);
+    release_memory(&writer);
+    return writer.text.text;
 }
 
 static void write_index_line(page_writer *writer, const reference_file *file) {
@@ -591,5 +636,6 @@ char *reference_write_index(const reference_file *files, size_t file_count, cons
         write_index_line(&writer, &files[index]);
     }
     text_builder_append_character(&writer.text, '\n');
+    release_memory(&writer);
     return text_builder_take(&writer.text);
 }

@@ -4,6 +4,11 @@
 #include "reference.h"
 #include "report.h"
 
+/** The most files a surface may name, and the most bytes they, and the pages made of them, may hold together. */
+#define SURFACE_MAXIMUM_FILES 4096u
+#define SURFACE_MAXIMUM_BYTES (64u * 1024u * 1024u)
+#define SURFACE_MAXIMUM_PAGE_BYTES (256u * 1024u * 1024u)
+
 /** The public surface of one repo, read. */
 typedef struct {
     reference_file *files;

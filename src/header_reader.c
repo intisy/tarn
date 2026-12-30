@@ -54,6 +54,7 @@ static size_t add_declaration(header_reader *reader, reference_kind kind, refere
     declaration->entry = entry;
     declaration->next = REFERENCE_NONE;
     declaration->is_first = 1;
+    header_count_name(reader, &entry.name);
     reader->last_declaration = file->declaration_count;
     return file->declaration_count++;
 }
@@ -329,13 +330,15 @@ static int read_file(header_reader *reader) {
         return 0;
     }
     while (place < reader->tokens.count) {
-        if (!read_next(reader, &place)) {
+        if (!read_next(reader, &place) || reader->fault.text[0] != '\0') {
             return 0;
         }
     }
     join_same_names(file);
     header_account_for_all(reader);
-    return 1;
+    return file->not_shown_count <= HEADER_MAXIMUM_NAMES ||
+           header_fail(&reader->fault, file->not_shown[HEADER_MAXIMUM_NAMES].line,
+                       "more than %u texts of it cannot be shown", HEADER_MAXIMUM_NAMES);
 }
 
 static int load_content(header_reader *reader, const char *content, size_t length) {

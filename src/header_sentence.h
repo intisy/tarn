@@ -17,6 +17,7 @@ typedef struct {
     source_text pending;
     /** The declaration read last, to which a comment after it belongs, or REFERENCE_NONE. */
     size_t last_declaration;
+    size_t name_count;
     passed_text *passed;
     size_t passed_count;
     size_t passed_capacity;
@@ -41,6 +42,9 @@ int header_reader_is_kind(const header_reader *reader, size_t place, token_kind 
 source_text header_reader_text(const header_reader *reader, size_t place);
 /** The place after the token at `place`, or after its whole group when it opens a bracket. */
 size_t header_reader_step(const header_reader *reader, size_t place);
+
+/** Counts one more declared name; the header is refused at it past HEADER_MAXIMUM_NAMES. */
+void header_count_name(header_reader *reader, const source_text *name);
 
 /** Notes text that is left out of the page on purpose; `name` is that of the struct it announces, or no text. */
 void header_pass_over(header_reader *reader, source_text text, source_text name);

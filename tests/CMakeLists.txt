@@ -667,6 +667,8 @@ foreach(case IN ITEMS every-kind-in-the-headers-order declarators-as-c-writes-th
         no-comment-crosses-a-line-of-the-preprocessor a-comment-that-says-nothing-is-none
         one-unreadable-declaration-leaves-the-others no-link-is-read-through settings-behind-a-link-are-not-read
         nothing-is-written-through-a-link a-page-replaces-the-one-of-before two-files-never-make-one-page
+        hostile-headers-stay-within-their-steps what-takes-too-many-steps-is-refused-at-its-place
+        a-surface-has-limits-as-a-whole
         settings-past-their-limit-are-refused another-language-fits-the-model only-the-guard-is-taken-for-one)
     tarn_test_case(reference ${case})
 endforeach()

@@ -24,6 +24,22 @@ void reference_file_free(reference_file *file) {
     memset(file, 0, sizeof *file);
 }
 
+/** What each byte of a file allows, and every file whatever its size. */
+#define STEPS_FOR_EACH_BYTE 512u
+#define STEPS_FOR_EACH_FILE (1024u * 1024u)
+
+reference_work reference_work_for(const reference_file *file) {
+    reference_work work;
+    work.taken = 0;
+    work.limit = STEPS_FOR_EACH_FILE + file->length * STEPS_FOR_EACH_BYTE;
+    return work;
+}
+
+int reference_work_take(reference_work *work, size_t steps) {
+    work->taken = steps < work->limit - work->taken ? work->taken + steps : work->limit;
+    return work->taken < work->limit;
+}
+
 source_text reference_item_comment(const reference_file *file, const reference_declaration *first) {
     size_t index = (size_t)(first - file->declarations);
     source_text comment = {NULL, 0, 0};
@@ -48,6 +64,30 @@ int source_text_compare(const source_text *left, const source_text *right) {
         return order;
     }
     return left->length < right->length ? -1 : left->length > right->length;
+}
+
+static int compare_texts(const void *left, const void *right) {
+    return source_text_compare(left, right);
+}
+
+void source_text_sort(source_text *texts, size_t count) {
+    if (count > 1) {
+        qsort(texts, count, sizeof *texts, compare_texts);
+    }
+}
+
+size_t source_text_find(const source_text *sorted, size_t count, const source_text *wanted) {
+    size_t low = 0;
+    size_t high = count;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        if (source_text_compare(&sorted[middle], wanted) < 0) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low < count && source_text_equal(&sorted[low], wanted) ? low : REFERENCE_NONE;
 }
 
 int source_text_equal(const source_text *left, const source_text *right) {

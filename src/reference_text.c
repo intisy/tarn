@@ -1,6 +1,6 @@
 #include "reference_text.h"
 
-#include "doc_comment.h"
+#include "doc_code.h"
 #include "memory.h"
 #include "path.h"
 #include "text.h"
@@ -155,9 +155,9 @@ static void write_span(text_builder *out, const reference_place *place, const ch
 
 /** Writes the code span opened at `position` or its backticks as text; returns the position after it. */
 static size_t write_backticks(text_builder *out, const reference_place *place, const char *text, size_t length,
-                              size_t position) {
-    size_t end = doc_code_span_end(text, length, position);
-    size_t fence = doc_count_backticks(text, length, position);
+                              const doc_code *spans, size_t position) {
+    size_t end = doc_code_end(spans, position);
+    size_t fence = doc_count_run(text, length, position, '`');
     size_t first;
     size_t last;
     if (end == position) {
@@ -258,6 +258,8 @@ static int needs_escape(const char *text, size_t length, size_t position) {
 
 static void write_inline(text_builder *out, const reference_place *place, const char *text, size_t length) {
     size_t position = 0;
+    doc_code spans;
+    doc_code_find_spans(text, length, &spans);
     while (position < length) {
         size_t address = address_length(text + position, length - position);
         if (address > 0) {
@@ -266,7 +268,7 @@ static void write_inline(text_builder *out, const reference_place *place, const 
             text_builder_append_character(out, '>');
             position += address;
         } else if (text[position] == '`') {
-            position = write_backticks(out, place, text, length, position);
+            position = write_backticks(out, place, text, length, &spans, position);
         } else if (source_text_is_name_part(text[position])) {
             position = write_word(out, place, text, length, position);
         } else {
@@ -274,6 +276,7 @@ static void write_inline(text_builder *out, const reference_place *place, const 
             text_builder_append_character(out, text[position++]);
         }
     }
+    doc_code_free(&spans);
 }
 
 static size_t count_digits(const char *text, size_t length) {
@@ -341,23 +344,6 @@ static text_row read_row(const source_text *text, size_t position) {
     return row;
 }
 
-static size_t fence_length(const text_row *row) {
-    size_t count = 0;
-    if (row->length == 0 || (row->text[0] != '`' && row->text[0] != '~')) {
-        return 0;
-    }
-    while (count < row->length && row->text[count] == row->text[0]) {
-        count++;
-    }
-    return count >= 3 && (row->text[0] == '~' || memchr(row->text + count, '`', row->length - count) == NULL) ? count
-                                                                                                             : 0;
-}
-
-static int closes_fence(const text_row *row, const text_row *opening) {
-    size_t count = fence_length(row);
-    return count >= fence_length(opening) && row->text[0] == opening->text[0] && count == row->length;
-}
-
 /** Appends a line of code without the columns the block itself is indented by. */
 static void append_code_line(text_builder *code, const text_row *row, size_t indent) {
     if (row->length > 0) {
@@ -386,7 +372,7 @@ static size_t write_fenced(text_writer *writer, const text_row *opening, int is_
     while (position < writer->text->length) {
         text_row row = read_row(writer->text, position);
         position = row.next;
-        if (closes_fence(&row, opening)) {
+        if (doc_fence_closes(row.text, row.length, opening->text, opening->length)) {
             break;
         }
         append_code_line(&code, &row, opening->indent);
@@ -483,7 +469,7 @@ static size_t write_row(text_writer *writer, text_row row, int is_line_open) {
         end_paragraph(writer, is_line_open);
         return row.next;
     }
-    if (fence_length(&row) > 0) {
+    if (doc_fence_length(row.text, row.length) > 0) {
         end_paragraph(writer, is_line_open);
         close_levels(writer, row.indent, 0);
         return write_fenced(writer, &row, is_line_open);

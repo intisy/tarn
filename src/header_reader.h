@@ -8,6 +8,8 @@
 #define HEADER_MAXIMUM_BYTES (2u * 1024u * 1024u)
 /** The most bytes one comment may hold, since looking for the end of its code spans grows faster than its length. */
 #define HEADER_MAXIMUM_COMMENT_BYTES (64u * 1024u)
+/** The most names one header may declare, its members, values and what cannot be shown counted alike. */
+#define HEADER_MAXIMUM_NAMES (128u * 1024u)
 /** How deep brackets, and conditions, may nest. */
 #define HEADER_MAXIMUM_DEPTH 64u
 /** The most parameters one function, and the most names one declaration, may have. */

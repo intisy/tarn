@@ -102,28 +102,10 @@ static void strip_decoration(const source_text *comment, text_builder *out) {
     }
 }
 
-size_t doc_count_backticks(const char *text, size_t length, size_t position) {
-    size_t count = 0;
-    while (position + count < length && text[position + count] == '`') {
-        count++;
-    }
-    return count;
-}
-
-size_t doc_code_span_end(const char *text, size_t length, size_t position) {
-    size_t count = doc_count_backticks(text, length, position);
-    size_t at = position + count;
-    while (at < length) {
-        size_t closing = doc_count_backticks(text, length, at);
-        if (closing == count && count > 0) {
-            return at + count;
-        }
-        if (text[at] == '\n' && at + 1 < length && text[at + 1] == '\n') {
-            return position;
-        }
-        at += closing > 0 ? closing : 1;
-    }
-    return position;
+/** The position after the code, or the backticks nothing closes, that start at a position; the position itself else. */
+static size_t skip_code(const char *text, size_t length, const doc_code *code, size_t position) {
+    size_t after = text[position] == '`' || text[position] == '~' ? doc_code_end(code, position) : position;
+    return after > position ? after : position + doc_count_run(text, length, position, '`');
 }
 
 static int is_labelled(const char *line, size_t length) {
@@ -135,12 +117,11 @@ static int is_labelled(const char *line, size_t length) {
            (colon + 1 == length || source_text_is_space(line[colon + 1]));
 }
 
-size_t doc_next_labelled_line(const source_text *text, size_t position) {
+size_t doc_next_labelled_line(const source_text *text, const doc_code *code, size_t position) {
     while (position < text->length) {
-        size_t backticks = doc_count_backticks(text->start, text->length, position);
-        if (backticks > 0) {
-            size_t after = doc_code_span_end(text->start, text->length, position);
-            position = after > position ? after : position + backticks;
+        size_t after = skip_code(text->start, text->length, code, position);
+        if (after > position) {
+            position = after;
         } else if (text->start[position++] == '\n' && is_labelled(text->start + position, text->length - position)) {
             return position;
         }
@@ -274,12 +255,11 @@ static void open_section(doc_cursor *cursor, doc_comment *comment, size_t length
     }
 }
 
-/** Where the next section opens, or the end of the text; code spans and fenced blocks are passed over. */
-static size_t find_tag(const char *text, size_t length, size_t position) {
+/** Where the next section opens, or the end of the text; code is passed over. */
+static size_t find_tag(const char *text, size_t length, const doc_code *code, size_t position) {
     while (position < length && tag_length(text, length, position) == 0) {
-        size_t backticks = doc_count_backticks(text, length, position);
-        size_t after = backticks > 0 ? doc_code_span_end(text, length, position) : position;
-        position = after > position ? after : position + (backticks > 0 ? backticks : 1);
+        size_t after = skip_code(text, length, code, position);
+        position = after > position ? after : position + 1;
     }
     return position;
 }
@@ -298,25 +278,42 @@ static void read_section_text(doc_cursor *cursor, doc_section *section, size_t e
 
 void doc_comment_parse(const source_text *comment, doc_comment *out) {
     doc_cursor cursor;
+    doc_code code;
     memset(out, 0, sizeof *out);
     strip_decoration(comment, &out->text);
+    doc_code_find(out->text.text, out->text.length, &code);
     cursor.text = out->text.text;
     cursor.length = out->text.length;
     cursor.position = 0;
     cursor.line = comment->line;
     add_section(out);
-    read_section_text(&cursor, &out->sections[0], find_tag(cursor.text, cursor.length, 0));
+    read_section_text(&cursor, &out->sections[0], find_tag(cursor.text, cursor.length, &code, 0));
     while (cursor.position < cursor.length) {
         open_section(&cursor, out, tag_length(cursor.text, cursor.length, cursor.position));
         read_section_text(&cursor, &out->sections[out->count - 1],
-                          find_tag(cursor.text, cursor.length, cursor.position));
+                          find_tag(cursor.text, cursor.length, &code, cursor.position));
     }
+    doc_code_free(&code);
 }
 
 void doc_comment_free(doc_comment *comment) {
     text_builder_free(&comment->text);
     free(comment->sections);
     memset(comment, 0, sizeof *comment);
+}
+
+const doc_comment *doc_comment_recall(doc_comment_memo *memo, const source_text *comment) {
+    if (memo->comment.start != comment->start || memo->comment.length != comment->length) {
+        doc_comment_free(&memo->parsed);
+        doc_comment_parse(comment, &memo->parsed);
+        memo->comment = *comment;
+    }
+    return &memo->parsed;
+}
+
+void doc_comment_memo_free(doc_comment_memo *memo) {
+    doc_comment_free(&memo->parsed);
+    memo->comment.start = NULL;
 }
 
 int doc_section_is(const doc_section *section, const char *word) {

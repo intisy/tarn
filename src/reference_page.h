@@ -11,7 +11,8 @@
 
 /**
  * The page of one file as a new string: an overview, every item in the file's order under its name, which is also its
- * anchor, then what the file holds and the page does not show. Returns NULL, with the file refused, past the limit.
+ * anchor, then what the file holds and the page does not show. Returns NULL, with the file refused at the item
+ * reached, past that limit or what reference_work_for allows.
  */
 char *reference_write_page(const reference_file *files, size_t file, const reference_names *names, report *out);
 /** The page that lists the others, each with the first sentence of what its file says of itself. */

@@ -1,6 +1,7 @@
 #include "report.h"
 
 #include "memory.h"
+#include "text_builder.h"
 
 #include <stdarg.h>
 #include <stdlib.h>
@@ -89,19 +90,14 @@ static char *format_entry(const report_entry *entry) {
 }
 
 char *report_format(const report *out) {
+    text_builder text = {0};
     size_t index;
-    size_t length = 0;
-    char *text = memory_allocate(1);
-    text[0] = '\0';
     for (index = 0; index < out->count; index++) {
         char *line = format_entry(&out->entries[index]);
-        size_t line_length = strlen(line);
-        text = memory_resize(text, length + line_length + 1);
-        memcpy(text + length, line, line_length + 1);
-        length += line_length;
+        text_builder_append_text(&text, line);
         free(line);
     }
-    return text;
+    return text_builder_take(&text);
 }
 
 void report_write(const report *out, FILE *stream) {

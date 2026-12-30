@@ -6,6 +6,7 @@
 static reference_entry *add_part(const part_target *target, reference_entry entry) {
     reference_declaration *declaration = &target->reader->file->declarations[target->declaration];
     entry.depth = target->depth;
+    header_count_name(target->reader, &entry.name);
     declaration->parts = memory_make_room(declaration->parts, declaration->part_count, &declaration->part_capacity,
                                           sizeof *declaration->parts);
     declaration->parts[declaration->part_count] = entry;
@@ -81,7 +82,7 @@ static size_t pass_over_value(const part_target *target, size_t place, size_t en
 void header_values_read(const part_target *target, size_t place, size_t end) {
     header_reader *reader = target->reader;
     part_comments comments = no_comments;
-    while (place < end) {
+    while (place < end && reader->fault.text[0] == '\0') {
         comments = header_follows_line(reader, place) ? no_comments : comments;
         if (header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
             place = read_part_comment(target, place, end, &comments);
@@ -174,7 +175,7 @@ static size_t read_member(const part_target *target, size_t place, size_t end, p
 void header_members_read(const part_target *target, size_t place, size_t end) {
     header_reader *reader = target->reader;
     part_comments comments = no_comments;
-    while (place < end) {
+    while (place < end && reader->fault.text[0] == '\0') {
         size_t lone_end = header_lone_macro_end(reader, place, end);
         comments = header_follows_line(reader, place) ? no_comments : comments;
         if (header_reader_is_kind(reader, place, TOKEN_COMMENT)) {

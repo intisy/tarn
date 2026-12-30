@@ -51,6 +51,7 @@ add_library(tarn_objects OBJECT
     src/command_show.c
     src/config.c
     src/directory.c
+    src/doc_code.c
     src/doc_comment.c
     src/drift.c
     src/emit.c

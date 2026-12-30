@@ -106,6 +106,19 @@ typedef struct {
 } reference_file;
 
 void reference_file_free(reference_file *file);
+
+/**
+ * How much one stage may do with one file, in steps of about one byte looked at or written. It grows with the file, so
+ * that only work done again for each of many names can use it up, and is the same on every machine, as no time is.
+ */
+typedef struct {
+    size_t taken;
+    size_t limit;
+} reference_work;
+
+reference_work reference_work_for(const reference_file *file);
+/** Takes steps; returns 0 when they are more than were left. */
+int reference_work_take(reference_work *work, size_t steps);
 source_text source_text_from(const char *start, size_t length, size_t line);
 /** The first comment among the declarations of one name, which speaks for all of them; no text when none has one. */
 source_text reference_item_comment(const reference_file *file, const reference_declaration *first);
@@ -114,6 +127,10 @@ int source_text_equal(const source_text *left, const source_text *right);
 int source_text_is(const source_text *text, const char *expected);
 /** Orders by bytes, a shorter text before a longer one it begins. */
 int source_text_compare(const source_text *left, const source_text *right);
+/** Sorts texts for source_text_find. */
+void source_text_sort(source_text *texts, size_t count);
+/** The place of the first text equal to `wanted` among sorted ones, or REFERENCE_NONE. */
+size_t source_text_find(const source_text *sorted, size_t count, const source_text *wanted);
 /** The text on one line, each run of spaces one space, cut with `...` past SOURCE_TEXT_SUMMARY bytes; a new string. */
 char *source_text_summary(const source_text *text);
 #define SOURCE_TEXT_SUMMARY 80u

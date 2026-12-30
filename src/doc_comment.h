@@ -1,6 +1,7 @@
 #ifndef TARN_DOC_COMMENT_H
 #define TARN_DOC_COMMENT_H
 
+#include "doc_code.h"
 #include "reference.h"
 #include "text_builder.h"
 
@@ -34,15 +35,21 @@ int doc_comment_is_trailing(const source_text *comment);
  */
 void doc_comment_parse(const source_text *comment, doc_comment *out);
 void doc_comment_free(doc_comment *comment);
+
+/** The comment parsed last, kept since one comment can serve many names in a row. Starts zeroed. */
+typedef struct {
+    source_text comment;
+    doc_comment parsed;
+} doc_comment_memo;
+
+/** The comment parsed, good until the next call. */
+const doc_comment *doc_comment_recall(doc_comment_memo *memo, const source_text *comment);
+void doc_comment_memo_free(doc_comment_memo *memo);
 /** Whether a section's word is `word`, `@returns` counting as `@return`. */
 int doc_section_is(const doc_section *section, const char *word);
 /** The section of that word, or NULL. */
 const doc_section *doc_comment_find(const doc_comment *comment, const char *word);
-/** How many backticks stand in a row from `position` on. */
-size_t doc_count_backticks(const char *text, size_t length, size_t position);
 /** Where the first line of a text after `position` begins that opens with one word and a colon, or the text's end. */
-size_t doc_next_labelled_line(const source_text *text, size_t position);
-/** Where the code span opened at `position` ends, after its closing backticks; `position` when it is never closed. */
-size_t doc_code_span_end(const char *text, size_t length, size_t position);
+size_t doc_next_labelled_line(const source_text *text, const doc_code *code, size_t position);
 
 #endif

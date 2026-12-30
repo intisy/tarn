@@ -243,7 +243,7 @@ static void every_form_of_an_item_stands_in_one_block(const char *work_folder) {
                     "```c\n#ifdef __cplusplus\n#elif B\nint a;\n#endif\nint a;\n```\n");
     expect_page_has("#if A\n/** One. */\nstruct a { /** B. */ int b; };\n#else\n/** Two. */\nstruct a { /** C. */ int c; };\n#endif\n",
                     "```\n\nUnder `#if A`.\n\nOne.\n\n**Members**\n\n- <a id=\"a.b\"></a>`int b`: B.\n\n"
-                    "Under `#else` of `#if A`.\n\nTwo.\n\n**Members**\n\n- <a id=\"a.c\"></a>`int c`: C.\n");
+                    "Under `#if A`, `#else`.\n\nTwo.\n\n**Members**\n\n- <a id=\"a.c\"></a>`int c`: C.\n");
 }
 
 static void the_overview_lists_every_item_in_its_group(const char *work_folder) {
@@ -525,9 +525,116 @@ static void a_page_past_its_limit_is_refused(const char *work_folder) {
         text_builder_append_text(&text, ";\n");
     }
     page = page_of(text.text);
-    EXPECT_TEXT(page, "refused include/pond.h:0 page-too-large its page would hold more than 33554432 bytes\n");
+    EXPECT_TEXT(page, "refused include/pond.h:3 page-too-large here its page grows past 33554432 bytes\n");
     free(page);
     text_builder_free(&text);
+}
+
+/** Appends a text over and over until the header has that many bytes. */
+static void fill(text_builder *text, const char *part, size_t length) {
+    while (text->length + strlen(part) <= length) {
+        text_builder_append_text(text, part);
+    }
+}
+
+/** Reads, judges and writes a header, and expects that the first finding of any begins as given. */
+static void expect_bounded(text_builder *header, const char *read_as, const char *page_as) {
+    char *findings = findings_of(header->text);
+    char *page = page_of(header->text);
+    EXPECT_TRUE(strncmp(findings, read_as, strlen(read_as)) == 0);
+    EXPECT_TRUE(strncmp(page, page_as, strlen(page_as)) == 0);
+    if (test_failures > 0) {
+        printf("%.200s\n%.200s\n", findings, page);
+    }
+    free(findings);
+    free(page);
+    text_builder_free(header);
+}
+
+/**
+ * Inputs whose cost once grew with the square of their size. Each is refused, by its count of steps, as soon as
+ * something in them is read again for every name.
+ */
+static void hostile_headers_stay_within_their_steps(const char *work_folder) {
+    text_builder text = {0};
+    int count;
+    (void)work_folder;
+    text_builder_append_text(&text, "/**");
+    fill(&text, "x", 65000);
+    text_builder_append_text(&text, "*/");
+    fill(&text, "int a;", 700000);
+    expect_bounded(&text, "", "# pond.h");
+    text_builder_append_text(&text, "/**");
+    fill(&text, " `aaaaaaaaab`", 65000);
+    text_builder_append_text(&text, "*/enum e{");
+    fill(&text, "aaaaaaaaa,", 1200000);
+    text_builder_append_text(&text, "};");
+    expect_bounded(&text, "warned include/pond.h:1 part-without-comment ", "# pond.h");
+    for (count = 0; count < 30; count++) {
+        size_t start = text.length;
+        text_builder_append_text(&text, "/** A.");
+        fill(&text, " @param a", start + 65000);
+        text_builder_append_text(&text, "*/int f(int a);");
+    }
+    expect_bounded(&text, "warned include/pond.h:1 param-repeated ", "# pond.h");
+    text_builder_append_text(&text, "/** A. */struct a { struct {");
+    fill(&text, "int b;", 600000);
+    text_builder_append_text(&text, "} d;");
+    fill(&text, "/**< D. */", 1600000);
+    text_builder_append_text(&text, "};");
+    expect_bounded(&text, "warned include/pond.h:1 part-without-comment ", "# pond.h");
+    text_builder_append_text(&text, "/** A. */struct a { /** B. */struct {");
+    fill(&text, "int b;", 600000);
+    text_builder_append_text(&text, "} c0");
+    for (count = 1; count < 250; count++) {
+        text_builder_append_text(&text, ",c");
+    }
+    text_builder_append_text(&text, ";};");
+    expect_bounded(&text, "warned include/pond.h:1 part-without-comment ", "# pond.h");
+    for (count = 0; count < 30; count++) {
+        size_t ticks;
+        text_builder_append_text(&text, "/** ");
+        for (ticks = 1; ticks < 350; ticks++) {
+            text_builder_append_repeated(&text, '`', ticks);
+            text_builder_append_character(&text, ' ');
+        }
+        text_builder_append_text(&text, "*/int a;");
+    }
+    expect_bounded(&text, "", "# pond.h");
+}
+
+static void what_takes_too_many_steps_is_refused_at_its_place(const char *work_folder) {
+    text_builder text = {0};
+    int statement;
+    int count;
+    char *findings;
+    (void)work_folder;
+    text_builder_append_text(&text, "/** A. */\nint a;\n");
+    for (statement = 0; statement < 3; statement++) {
+        text_builder_append_text(&text, "/**");
+        fill(&text, " @param a", (size_t)(statement + 1) * 65000);
+        text_builder_append_text(&text, "*/\nint b");
+        for (count = 1; count < 250; count++) {
+            char name[32];
+            snprintf(name, sizeof name, ",b%d_%d", statement, count);
+            text_builder_append_text(&text, name);
+        }
+        text_builder_append_text(&text, ";\n");
+    }
+    findings = findings_of(text.text);
+    EXPECT_HAS(findings, "refused include/pond.h:4 too-many-steps ");
+    free(findings);
+    text_builder_free(&text);
+    text_builder_append_text(&text, "enum e {\n");
+    for (count = 0; count <= 131072; count++) {
+        text_builder_append_text(&text, count % 2 == 0 ? "a," : "a,\n");
+    }
+    text_builder_append_text(&text, "};");
+    expect_bounded(&text, "refused include/pond.h:65537 header-unreadable the file declares more than 131072 names\n",
+                   "refused include/pond.h:65537 header-unreadable ");
+    fill(&text, "POND_BEGIN\n\n", 131073 * 12);
+    expect_bounded(&text, "refused include/pond.h:262145 header-unreadable more than 131072 texts of it cannot be shown\n",
+                   "refused include/pond.h:262145 header-unreadable ");
 }
 
 /** A comment's text as the Markdown of an item named `pond_self`, with `pond_a`, `list` and `POND_B` to link. */
@@ -846,6 +953,35 @@ static void two_files_never_make_one_page(const char *work_folder) {
                  "refused docs/tarn.json:0 surface-path surface[0] is no plain path from the repo's root\n");
 }
 
+static void a_surface_has_limits_as_a_whole(const char *work_folder) {
+    text_builder settings = {0};
+    text_builder header = {0};
+    char name[64];
+    int count;
+    text_builder_append_text(&settings, "{\"surface\": [\"a0.h\"");
+    for (count = 1; count <= 4096; count++) {
+        snprintf(name, sizeof name, ",\"a%d.h\"", count);
+        text_builder_append_text(&settings, name);
+    }
+    text_builder_append_text(&settings, "]}");
+    expect_build(work_folder, settings.text,
+                 "refused docs/tarn.json:0 surface-too-large \"surface\" names more than 4096 files\n");
+    text_builder_free(&settings);
+    fill(&header, "//xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n", 2000000);
+    text_builder_append_text(&settings, "{\"surface\": [\"a0.h\"");
+    for (count = 0; count < 34; count++) {
+        snprintf(name, sizeof name, "a%d.h", count);
+        write_file(work_folder, name, header.text);
+        snprintf(name, sizeof name, ",\"a%d.h\"", count);
+        text_builder_append_text(&settings, count > 0 ? name : "");
+    }
+    text_builder_append_text(&settings, "]}");
+    expect_build(work_folder, settings.text,
+                 "refused a33.h:0 surface-too-large with it the surface holds more than 67108864 bytes\n");
+    text_builder_free(&settings);
+    text_builder_free(&header);
+}
+
 static void settings_past_their_limit_are_refused(const char *work_folder) {
     text_builder settings = {0};
     text_builder_append_text(&settings, "{\"surface\": [\"a.h\"]}");
@@ -927,6 +1063,7 @@ static void another_language_fits_the_model(const char *work_folder) {
     parameters[0] = text_of("self");
     parameters[1] = text_of("water");
     condition.opening = text_of("#[cfg(feature = \"rain\")]");
+    condition.previous = REFERENCE_NONE;
     condition.outer = REFERENCE_NONE;
     parts[0].name = text_of("fill");
     parts[0].declaration = text_of("fn fill(&mut self, water: u32) -> bool");
@@ -956,7 +1093,7 @@ static void another_language_fits_the_model(const char *work_folder) {
     text = reference_write_page(&file, 0, &names, &out);
     EXPECT_TEXT(text, "# src/pond.rs\n\nMade from `src/pond.rs` and the comments in it.\n\n"
                       "## Overview\n\n**Types**\n\n- [`Pond`](#Pond): Holds water.\n\n<a id=\"Pond\"></a>\n\n## `Pond`\n\n"
-                      "Under `#[cfg(feature = \"rain\")]`.\n\n```rust\npub trait Pond { ... }\n```\n\nHolds water.\n\n"
+                      "```rust\n#[cfg(feature = \"rain\")]\npub trait Pond { ... }\n```\n\nHolds water.\n\n"
                       "**Members**\n\n- <a id=\"Pond.fill\"></a>`fn fill(&mut self, water: u32) -> bool`: Fills it.\n\n"
                       "  **Parameters**\n\n  - `self`: the pond\n  - `water`: how much\n\n"
                       "  **Returns:** whether it fits\n");
@@ -995,6 +1132,9 @@ static const test_case cases[] = {
     {"one-unreadable-declaration-leaves-the-others", one_unreadable_declaration_leaves_the_others},
     {"limits-refuse-what-is-past-them", limits_refuse_what_is_past_them},
     {"a-page-past-its-limit-is-refused", a_page_past_its_limit_is_refused},
+    {"hostile-headers-stay-within-their-steps", hostile_headers_stay_within_their_steps},
+    {"what-takes-too-many-steps-is-refused-at-its-place", what_takes_too_many_steps_is_refused_at_its_place},
+    {"a-surface-has-limits-as-a-whole", a_surface_has_limits_as_a_whole},
     {"names-in-a-comment-become-links", names_in_a_comment_become_links},
     {"comments-keep-their-blocks", comments_keep_their_blocks},
     {"comments-open-nothing-of-their-own", comments_open_nothing_of_their_own},
