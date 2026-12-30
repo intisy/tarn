@@ -41,6 +41,7 @@ add_library(tarn_objects OBJECT
     src/command.c
     src/command_adopt.c
     src/command_ask.c
+    src/command_build.c
     src/command_check.c
     src/command_gaps.c
     src/command_index.c
@@ -50,6 +51,9 @@ add_library(tarn_objects OBJECT
     src/command_show.c
     src/config.c
     src/directory.c
+    src/doc_code.c
+    src/doc_comment.c
+    src/doc_words.c
     src/drift.c
     src/emit.c
     src/extract_helpers.c
@@ -59,6 +63,13 @@ add_library(tarn_objects OBJECT
     src/git_folder.c
     src/git_log.c
     src/git_refs.c
+    src/header_account.c
+    src/header_code.c
+    src/header_declarator.c
+    src/header_parts.c
+    src/header_reader.c
+    src/header_sentence.c
+    src/header_tokens.c
     src/history.c
     src/ignore.c
     src/indexer.c
@@ -81,9 +92,13 @@ add_library(tarn_objects OBJECT
     src/reading.c
     src/readme.c
     src/records.c
+    src/reference.c
+    src/reference_build.c
+    src/reference_check.c
+    src/reference_page.c
+    src/reference_text.c
     src/remote.c
     src/report.c
-    src/source_children.c
     src/rule_budget.c
     src/rule_duplicated.c
     src/rule_name_gone.c
@@ -91,12 +106,16 @@ add_library(tarn_objects OBJECT
     src/rule_purpose.c
     src/rules.c
     src/schema.c
+    src/settings.c
     src/shapes.c
     src/snapshot.c
+    src/source_children.c
+    src/source_content.c
     src/store.c
     src/string_list.c
     src/target.c
     src/text.c
+    src/text_builder.c
     src/walk.c
     src/written.c)
 target_include_directories(tarn_objects PUBLIC src ${TARN_GENERATED_FOLDER})

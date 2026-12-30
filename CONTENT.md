@@ -8,6 +8,9 @@ opening code until the last step.
 The standard defines every kind of file a docs tree may hold, versions those definitions, and ships `tarn`, a
 program whose `tarn check` command refuses a tree that breaks them and warns about drift no single push can show.
 
+`tarn build` writes the reference of a repo's public C headers as Markdown, from the declarations and the comments in
+them, and `tarn build --check` refuses a public declaration whose comment is missing or does not match it.
+
 ## What it is not
 
 It is not a docs website or renderer: GitHub renders Markdown. It does not document code outside a repo or org that

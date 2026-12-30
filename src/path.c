@@ -155,3 +155,10 @@ path_state path_lookup_exact(const char *repo_root, const char *relative) {
     string_list_free(&parts);
     return state;
 }
+
+int path_is_plain_file(const char *repo_root, const char *relative, unsigned long long *size) {
+    char *on_disk = path_on_disk(repo_root, relative);
+    int is_plain = path_lookup_exact(repo_root, relative) == PATH_FILE && directory_is_plain_file(on_disk, size);
+    free(on_disk);
+    return is_plain;
+}

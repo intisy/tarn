@@ -13,5 +13,7 @@ const char *path_base_name(const char *path);
 char *path_on_disk(const char *repo_root, const char *relative);
 /** Looks a relative path up component by component, comparing names byte for byte. */
 path_state path_lookup_exact(const char *repo_root, const char *relative);
+/** Whether a relative path is a file, named as on disk, with no link in any part below the root; sets its bytes. */
+int path_is_plain_file(const char *repo_root, const char *relative, unsigned long long *size);
 
 #endif

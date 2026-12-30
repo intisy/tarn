@@ -296,3 +296,57 @@ void text_strip_controls(char *text) {
     }
     *to = '\0';
 }
+
+/** How many continuation bytes a lead byte announces, or -1 for a byte that cannot start a character. */
+static int continuation_count(unsigned char lead) {
+    if (lead >= 0xC2 && lead <= 0xDF) {
+        return 1;
+    }
+    if (lead >= 0xE0 && lead <= 0xEF) {
+        return 2;
+    }
+    if (lead >= 0xF0 && lead <= 0xF4) {
+        return 3;
+    }
+    return -1;
+}
+
+/** Whether a byte may follow at position (1 for the first continuation), refusing overlong forms and surrogates. */
+static int continues(unsigned char lead, int position, unsigned char byte) {
+    unsigned char low = 0x80;
+    unsigned char high = 0xBF;
+    if (position == 1) {
+        low = lead == 0xE0 ? 0xA0 : lead == 0xF0 ? 0x90 : 0x80;
+        high = lead == 0xED ? 0x9F : lead == 0xF4 ? 0x8F : 0xBF;
+    }
+    return byte >= low && byte <= high;
+}
+
+int text_read_utf8(const char *text, size_t length, size_t *consumed) {
+    const unsigned char *bytes = (const unsigned char *)text;
+    int needed = bytes[0] < 0x80 ? 0 : continuation_count(bytes[0]);
+    int found = 0;
+    while (found < needed && (size_t)found + 1 < length && continues(bytes[0], found + 1, bytes[found + 1])) {
+        found++;
+    }
+    *consumed = (size_t)found + 1;
+    return found == needed;
+}
+
+static int ends_sentence(const char *text, size_t length, size_t index) {
+    int is_mark = text[index] == '.' || text[index] == '!' || text[index] == '?';
+    return is_mark && (index + 1 == length || text[index + 1] == ' ' || text[index + 1] == '\n');
+}
+
+size_t text_first_sentence(const char *text, size_t length) {
+    size_t index;
+    int in_code = 0;
+    for (index = 0; index < length; index++) {
+        if (text[index] == '`') {
+            in_code = !in_code;
+        } else if (!in_code && ends_sentence(text, length, index)) {
+            return index + 1;
+        }
+    }
+    return length;
+}

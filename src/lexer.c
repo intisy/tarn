@@ -68,7 +68,13 @@ static int is_identifier_part(char character) {
 }
 
 static int is_c_like(lexer_syntax syntax) {
-    return syntax == LEXER_C || syntax == LEXER_TRIPLE_QUOTED || syntax == LEXER_SCRIPT || syntax == LEXER_JSX;
+    return syntax == LEXER_C || syntax == LEXER_TRIPLE_QUOTED || syntax == LEXER_SCRIPT || syntax == LEXER_JSX ||
+           syntax == LEXER_C_DECLARATIONS;
+}
+
+/** Whether comments are skipped where they open, and not given as tokens. */
+static int skips_c_comments(lexer_syntax syntax) {
+    return is_c_like(syntax) && syntax != LEXER_C_DECLARATIONS;
 }
 
 static int is_script(lexer_syntax syntax) {
@@ -167,9 +173,9 @@ static void skip_ignored(tarn_lexer *lexer) {
             skip_heredoc(lexer);
         } else if (is_space(character)) {
             advance(lexer);
-        } else if (is_c_like(lexer->syntax) && character == '/' && peek(lexer, 1) == '/') {
+        } else if (skips_c_comments(lexer->syntax) && character == '/' && peek(lexer, 1) == '/') {
             skip_to_line_end(lexer);
-        } else if (is_c_like(lexer->syntax) && character == '/' && peek(lexer, 1) == '*') {
+        } else if (skips_c_comments(lexer->syntax) && character == '/' && peek(lexer, 1) == '*') {
             skip_block_comment(lexer);
         } else if (lexer->syntax == LEXER_SHELL && character == '#' && is_shell_word_boundary(lexer)) {
             skip_to_line_end(lexer);
@@ -539,8 +545,85 @@ static lexer_token read_expression_brace(tarn_lexer *lexer) {
     return read_punctuation(lexer);
 }
 
+static lexer_token end_token(const tarn_lexer *lexer, token_kind kind, size_t start, size_t line) {
+    size_t end = lexer->position;
+    while (end > start && is_space(lexer->text[end - 1])) {
+        end--;
+    }
+    return make_token(kind, lexer->text + start, end - start, line);
+}
+
+/** Whether only spaces stand before the lexer's position on its line, and the line before is not continued. */
+static int is_line_start(const tarn_lexer *lexer) {
+    size_t position = lexer->position;
+    while (position > lexer->first && is_space(lexer->text[position - 1]) && lexer->text[position - 1] != '\n') {
+        position--;
+    }
+    if (position == lexer->first) {
+        return 1;
+    }
+    if (lexer->text[position - 1] != '\n') {
+        return 0;
+    }
+    position--;
+    position -= position > lexer->first && lexer->text[position - 1] == '\r';
+    return position == lexer->first || lexer->text[position - 1] != '\\';
+}
+
+/** A `\` and the line end it takes away, skipped; returns 0 when none stands at the lexer's position. */
+static int skip_continued_line_end(tarn_lexer *lexer) {
+    size_t end = lexer->position + 1;
+    if (peek(lexer, 0) != '\\') {
+        return 0;
+    }
+    end += peek(lexer, 1) == '\r';
+    if (end >= lexer->length || lexer->text[end] != '\n') {
+        return 0;
+    }
+    lexer->position = end;
+    advance(lexer);
+    return 1;
+}
+
+static lexer_token read_directive(tarn_lexer *lexer) {
+    size_t line = lexer->line;
+    size_t start = lexer->position;
+    while (!at_end(lexer) && peek(lexer, 0) != '\n') {
+        char character = peek(lexer, 0);
+        if (character == '/' && peek(lexer, 1) == '*') {
+            skip_block_comment(lexer);
+        } else if (character == '/' && peek(lexer, 1) == '/') {
+            skip_to_line_end(lexer);
+        } else if (character == '"' || character == '\'') {
+            read_quoted(lexer, character, 0);
+        } else if (!skip_continued_line_end(lexer)) {
+            lexer->position++;
+        }
+    }
+    return end_token(lexer, TOKEN_DIRECTIVE, start, line);
+}
+
+static lexer_token read_comment(tarn_lexer *lexer) {
+    size_t line = lexer->line;
+    size_t start = lexer->position;
+    if (peek(lexer, 1) == '*') {
+        skip_block_comment(lexer);
+        return make_token(TOKEN_COMMENT, lexer->text + start, lexer->position - start, line);
+    }
+    skip_to_line_end(lexer);
+    return end_token(lexer, TOKEN_COMMENT, start, line);
+}
+
 static lexer_token read_code(tarn_lexer *lexer) {
     char character = peek(lexer, 0);
+    if (lexer->syntax == LEXER_C_DECLARATIONS) {
+        if (character == '/' && (peek(lexer, 1) == '/' || peek(lexer, 1) == '*')) {
+            return read_comment(lexer);
+        }
+        if (character == '#' && is_line_start(lexer)) {
+            return read_directive(lexer);
+        }
+    }
     if (is_script(lexer->syntax) && character == '`') {
         return read_template(lexer);
     }

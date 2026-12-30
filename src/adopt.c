@@ -10,6 +10,7 @@
 #include "rules.h"
 #include "source_children.h"
 #include "text.h"
+#include "text_builder.h"
 #include "walk.h"
 
 #include <stdarg.h>
@@ -54,11 +55,6 @@ static const char caller_template[] =
     "      default-branch: ${{ github.ref_name }}\n";
 
 typedef struct {
-    char *data;
-    size_t length;
-} text_builder;
-
-typedef struct {
     char *path;
     /** What adopting writes, or NULL when an entry of that name already exists and is kept. */
     char *content;
@@ -82,25 +78,9 @@ void adopt_outcome_free(adopt_outcome *outcome) {
     outcome->blocking = NULL;
 }
 
-static void builder_start(text_builder *builder) {
-    builder->data = memory_copy_string("");
-    builder->length = 0;
-}
-
-static void builder_append_bytes(text_builder *builder, const char *bytes, size_t count) {
-    builder->data = memory_resize(builder->data, builder->length + count + 1);
-    memcpy(builder->data + builder->length, bytes, count);
-    builder->length += count;
-    builder->data[builder->length] = '\0';
-}
-
-static void builder_append(text_builder *builder, const char *text) {
-    builder_append_bytes(builder, text, strlen(text));
-}
-
 static void builder_append_line(text_builder *builder, const char *text) {
-    builder_append(builder, text);
-    builder_append(builder, "\n");
+    text_builder_append_text(builder, text);
+    text_builder_append_character(builder, '\n');
 }
 
 int adopt_is_standard_ref(const char *text) {
@@ -118,17 +98,16 @@ int adopt_is_standard_ref(const char *text) {
 }
 
 char *adopt_caller_text(const char *standard_ref) {
-    text_builder builder;
+    text_builder builder = {0};
     const char *rest = caller_template;
     const char *found;
-    builder_start(&builder);
     while ((found = strstr(rest, standard_ref_placeholder)) != NULL) {
-        builder_append_bytes(&builder, rest, (size_t)(found - rest));
-        builder_append(&builder, standard_ref);
+        text_builder_append(&builder, rest, (size_t)(found - rest));
+        text_builder_append_text(&builder, standard_ref);
         rest = found + sizeof standard_ref_placeholder - 1;
     }
-    builder_append(&builder, rest);
-    return builder.data;
+    text_builder_append_text(&builder, rest);
+    return text_builder_take(&builder);
 }
 
 static char *format_text(const char *format, ...) REPORT_PRINTF(1, 2);
@@ -257,26 +236,25 @@ static const char *placeholder_for(const char *name) {
 
 /** A README of a placeholder paragraph, then the hand-written child lines, then the block of kind what, if any. */
 static char *readme_skeleton(const string_list *child_lines, const char *what, const string_list *block_lines) {
-    text_builder builder;
+    text_builder builder = {0};
     size_t index;
-    builder_start(&builder);
     builder_append_line(&builder, TEXT_PLACEHOLDER);
     if (child_lines->count > 0) {
-        builder_append(&builder, "\n");
+        text_builder_append_text(&builder, "\n");
         for (index = 0; index < child_lines->count; index++) {
             builder_append_line(&builder, child_lines->items[index]);
         }
     }
     if (what != NULL) {
-        builder_append(&builder, "\n<!-- generated: ");
-        builder_append(&builder, what);
+        text_builder_append_text(&builder, "\n<!-- generated: ");
+        text_builder_append_text(&builder, what);
         builder_append_line(&builder, " -->");
         for (index = 0; index < block_lines->count; index++) {
             builder_append_line(&builder, block_lines->items[index]);
         }
         builder_append_line(&builder, "<!-- end generated -->");
     }
-    return builder.data;
+    return text_builder_take(&builder);
 }
 
 static void plan_docs_readme(const check_context *context, adoption_plan *plan) {

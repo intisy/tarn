@@ -54,5 +54,12 @@ int markdown_next_link(const char *line, size_t *position, markdown_link *out);
  * move the cursor or change the terminal.
  */
 void text_strip_controls(char *text);
+/**
+ * Whether a UTF-8 character starts at text, overlong forms and surrogates refused; `consumed` is set to its bytes, or to
+ * those before the first that cannot belong to one.
+ */
+int text_read_utf8(const char *text, size_t length, size_t *consumed);
+/** How long the first sentence of a text is, never ending inside inline code; all of it when none ends. */
+size_t text_first_sentence(const char *text, size_t length);
 
 #endif

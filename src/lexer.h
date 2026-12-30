@@ -6,9 +6,18 @@
 /**
  * The syntaxes the lexical extractors read: C and its kin (also JSON); the same with triple-quoted strings, as Java,
  * Kotlin and Scala write them; JavaScript and TypeScript, whose template literals are strings; the same with JSX,
- * whose text is a string too; shell, whose heredoc is text; and CMake.
+ * whose text is a string too; shell, whose heredoc is text; CMake; and C read for what it declares, whose comments and
+ * preprocessor lines are tokens too.
  */
-typedef enum { LEXER_C, LEXER_TRIPLE_QUOTED, LEXER_SCRIPT, LEXER_JSX, LEXER_SHELL, LEXER_CMAKE } lexer_syntax;
+typedef enum {
+    LEXER_C,
+    LEXER_TRIPLE_QUOTED,
+    LEXER_SCRIPT,
+    LEXER_JSX,
+    LEXER_SHELL,
+    LEXER_CMAKE,
+    LEXER_C_DECLARATIONS
+} lexer_syntax;
 
 typedef enum {
     TOKEN_END,
@@ -18,7 +27,11 @@ typedef enum {
     /** A CMake unquoted argument that is not identifier-shaped, such as `${OUT}/x.txt`. */
     TOKEN_WORD,
     TOKEN_NUMBER,
-    TOKEN_PUNCTUATION
+    TOKEN_PUNCTUATION,
+    /** A comment with its delimiters, as LEXER_C_DECLARATIONS alone gives it. */
+    TOKEN_COMMENT,
+    /** A preprocessor line from its `#` on, continued lines and comments included, as LEXER_C_DECLARATIONS gives it. */
+    TOKEN_DIRECTIVE
 } token_kind;
 
 typedef struct {
@@ -33,8 +46,9 @@ typedef struct {
 #define LEXER_MAX_NESTING 64
 
 /**
- * Splits text into tokens and skips comments: line and block comments in C and its kin, `#` at a word's start in
- * shell, `#` and bracket comments in CMake. An unterminated string or comment ends at the end of the text.
+ * Splits text into tokens and skips comments, but for LEXER_C_DECLARATIONS: line and block comments in C and its kin,
+ * `#` at a word's start in shell, `#` and bracket comments in CMake. An unterminated string or comment ends at the end of
+ * the text.
  */
 typedef struct {
     const char *text;

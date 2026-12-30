@@ -30,3 +30,11 @@ char *memory_copy_bytes(const char *bytes, size_t length) {
 char *memory_copy_string(const char *text) {
     return memory_copy_bytes(text, strlen(text));
 }
+
+void *memory_make_room(void *items, size_t count, size_t *capacity, size_t item_size) {
+    if (count < *capacity) {
+        return items;
+    }
+    *capacity = *capacity == 0 ? 8 : *capacity * 2;
+    return memory_resize(items, *capacity * item_size);
+}
