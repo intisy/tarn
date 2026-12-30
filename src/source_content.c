@@ -29,7 +29,7 @@ static size_t skip_byte_order_mark(const char *bytes, size_t length) {
 
 /** How many bytes the character at the start takes; `*is_broken` when they are none, which NUL is not either. */
 static size_t read_character(const char *bytes, size_t length, int *is_broken) {
-    size_t consumed;
+    size_t consumed = 1;
     *is_broken = bytes[0] == '\0' || !text_read_utf8(bytes, length, &consumed);
     return *is_broken ? 1 : consumed;
 }
