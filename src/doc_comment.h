@@ -31,7 +31,7 @@ int doc_comment_is_empty(const source_text *comment);
 int doc_comment_is_trailing(const source_text *comment);
 /**
  * Splits a comment at each `@word` outside backticks. A word begins a line or follows a space, and `\word` counts
- * for the few words C projects write that way. What `@brief` and `@details` open is a section without a word.
+ * for the few words C projects write that way. The words of doc_words_to_code become code first. What `@brief` and `@details` open is a section without a word.
  */
 void doc_comment_parse(const source_text *comment, doc_comment *out);
 void doc_comment_free(doc_comment *comment);

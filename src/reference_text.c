@@ -249,6 +249,8 @@ static int needs_escape(const char *text, size_t length, size_t position) {
     switch (text[position]) {
     case '&':
         return next == '#' || (next != '_' && source_text_is_name_part(next));
+    case '!':
+        return next == '[' || next == '`' || source_text_is_name_part(next);
     case ':':
         return next == '/' && position + 2 < length && text[position + 2] == '/';
     default:

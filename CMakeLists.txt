@@ -53,6 +53,7 @@ add_library(tarn_objects OBJECT
     src/directory.c
     src/doc_code.c
     src/doc_comment.c
+    src/doc_words.c
     src/drift.c
     src/emit.c
     src/extract_helpers.c

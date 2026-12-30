@@ -182,6 +182,11 @@ static void only_the_guard_is_taken_for_one(const char *work_folder) {
     expect_outline("#if A\n#endif\n#define A\n", "C A()\n");
     expect_outline("#ifdef A\n#else\n#define A\n#endif\n", "C A()\n");
     expect_outline("#ifndef A\n#define A 1\n#endif\n", "C A()\n");
+    expect_outline("#ifndef A\n#define A\n#endif\nint b;\n", "C A()\nV b()\n");
+    expect_outline("/* a */\n#pragma once\n#ifndef A\n#define A 1\nint b;\n#endif /* A */\n// end\n", "V b()\n");
+    expect_outline("#ifndef A\n#define A 1\n#define B 2\n#endif\nint b;\n", "C A()\nC B()\nV b()\n");
+    expect_outline("#ifndef A\n#define A\nint b;\n#endif\nint c;\n", "V b()\nV c()\n");
+    expect_outline("#ifndef A\n#define A 1\nint b;\n#else\nint c;\n#endif\n", "C A()\nV b()\nV c()\n");
     expect_outline("#if !defined(A)\n#define A\n#ifndef B\n#define B\n#endif\n#endif\n", "C B()\n");
 }
 
@@ -693,7 +698,10 @@ static void comments_keep_their_blocks(const char *work_folder) {
 static void comments_open_nothing_of_their_own(const char *work_folder) {
     (void)work_folder;
     expect_markdown("<script>x</script> <javascript:x> [a](javascript:x) ![b](c) &lt; a & b",
-                    "\\<script>x\\</script> \\<javascript:x> \\[a](javascript:x) !\\[b](c) \\&lt; a & b");
+                    "\\<script>x\\</script> \\<javascript:x> \\[a](javascript:x) \\!\\[b](c) \\&lt; a & b");
+    expect_markdown("!pond_a !`list` ![x] a! b != c !", "\\![pond_a](#pond_a) \\![`list`](#list) \\!\\[x] a! b != c !");
+    expect_markdown("&#60; &#x3c; &copy; &_ www.x.example @a ```x`y", "\\&#60; \\&#x3c; \\&copy; &\\_ www\\.x.example \\@a \\`\\`\\`x\\`y");
+    expect_markdown("1234567890. a\n\n123456789. b\n\n`  ` ` ` ` c `", "1234567890\\. a\n\n123456789. b\n\n`  ` ` ` `c`");
     expect_markdown("# a\n\n> b\n\n---\n\n1) c\n\n- # d\n\n_e_ *f* ~g~ |h| __i\\",
                     "\\# a\n\n\\> b\n\n\\---\n\n1. c\n\n- \\# d\n\n\\_e\\_ \\*f\\* \\~g\\~ \\|h\\| \\_\\_i\\\\");
     expect_markdown("a ` b\n\n``c", "a \\` b\n\n\\`\\`c");
@@ -732,6 +740,36 @@ static void words_are_split_outside_code(const char *work_folder) {
     EXPECT_TRUE(parsed.sections[2].word.length == 0 && source_text_is(&parsed.sections[2].text, "i"));
     EXPECT_TRUE(doc_comment_find(&parsed, "return") == &parsed.sections[3]);
     doc_comment_free(&parsed);
+}
+
+static void marks_of_code_become_code(const char *work_folder) {
+    (void)work_folder;
+    expect_page_has("/** Fills @p into, see (@ref pond_b) or @c pond_b(). \\p by. `@p x` and me@p y. @p */\nvoid pond_a(int into, int by);\n"
+                    "int pond_b;\n",
+                    "\n\nFills `into`, see ([`pond_b`](#pond_b)) or [`pond_b()`](#pond_b). `by`. `@p x` and me\\@p y.\n\n**P**\n");
+    expect_page_has("/** A:\n * @code{.c}\n * a @b (1);\n *\n *   x();\n * @endcode\n * Then @code a() @endcode ends.\n */\nint a;\n",
+                    "\n\nA:\n\n```c\na @b (1);\n\n  x();\n```\n\nThen `a()` ends.\n");
+    expect_page_has("/** A @code\n * b\n * @endcode c */\nint a;\n", "\n\nA\n\n```c\nb\n```\n\nc\n");
+    expect_page_has("/** A\n * @code\n * @b ` c\n */\nint a;\n", "\n\nA\n\n```c\n@b ` c\n```\n");
+    expect_page_has("/** A\n * ```\n * @b\n *\n * @c d\n * ```\n */\nint a;\n", "\n\nA\n\n```c\n@b\n\n@c d\n```\n");
+}
+
+static void bytes_that_are_not_utf8_cost_one_comment(const char *work_folder) {
+    (void)work_folder;
+    expect_findings("/** A. */\nint a;\n/**\n * B\xfc. */\nint b; // \xe4\n#define C 1 /**< \xf6 */\n/** D. */\n"
+                    "#define D 1 // \xe4\n",
+                    "refused include/pond.h:5 item-without-comment b has no comment\n"
+                    "refused include/pond.h:6 item-without-comment C has no comment\n"
+                    "warned include/pond.h:3 not-shown /** * B\xef\xbf\xbd. */ is not on the page\n"
+                    "warned include/pond.h:6 not-shown /**< \xef\xbf\xbd */ is not on the page\n");
+    expect_findings("/** A. */\nint a;\n#define A \"\xfc\"\n",
+                    "refused include/pond.h:3 header-unreadable a byte here is not UTF-8\n");
+    expect_findings("int a;\nint b\xfc;\n", "refused include/pond.h:2 header-unreadable a byte here is not UTF-8\n");
+}
+
+static void marks_that_mislead_a_reader_are_spaces(const char *work_folder) {
+    (void)work_folder;
+    expect_page_has("/** A\xe2\x80\xae" "b\xe2\x81\xa6" "c\x1b[31md\x7f" "e. */\nint a;\n", "\n\nA b c \\[31md e.\n");
 }
 
 static void pages_have_steady_addresses(const char *work_folder) {
@@ -1140,6 +1178,9 @@ static const test_case cases[] = {
     {"comments-open-nothing-of-their-own", comments_open_nothing_of_their_own},
     {"code-spans-hold-any-backticks", code_spans_hold_any_backticks},
     {"words-are-split-outside-code", words_are_split_outside_code},
+    {"marks-of-code-become-code", marks_of_code_become_code},
+    {"bytes-that-are-not-utf8-cost-one-comment", bytes_that_are_not_utf8_cost_one_comment},
+    {"marks-that-mislead-a-reader-are-spaces", marks_that_mislead_a_reader_are_spaces},
     {"pages-have-steady-addresses", pages_have_steady_addresses},
     {"a-surface-is-written-with-links-between-its-pages", a_surface_is_written_with_links_between_its_pages},
     {"line-ends-do-not-change-a-page", line_ends_do_not_change_a_page},

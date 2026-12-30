@@ -1,5 +1,6 @@
 #include "doc_comment.h"
 
+#include "doc_words.h"
 #include "memory.h"
 
 #include <stdlib.h>
@@ -161,6 +162,8 @@ typedef struct {
     size_t length;
     size_t position;
     size_t line;
+    const doc_added_lines *added;
+    size_t passed_lines;
 } doc_cursor;
 
 static source_text slice(const doc_cursor *cursor, size_t length) {
@@ -169,7 +172,12 @@ static source_text slice(const doc_cursor *cursor, size_t length) {
 
 static void move_to(doc_cursor *cursor, size_t position) {
     for (; cursor->position < position; cursor->position++) {
-        cursor->line += cursor->text[cursor->position] == '\n';
+        if (cursor->passed_lines < cursor->added->count &&
+            cursor->added->places[cursor->passed_lines] == cursor->position) {
+            cursor->passed_lines++;
+        } else {
+            cursor->line += cursor->text[cursor->position] == '\n';
+        }
     }
 }
 
@@ -279,13 +287,19 @@ static void read_section_text(doc_cursor *cursor, doc_section *section, size_t e
 void doc_comment_parse(const source_text *comment, doc_comment *out) {
     doc_cursor cursor;
     doc_code code;
+    doc_added_lines added = {NULL, 0, 0};
+    text_builder plain = {0};
     memset(out, 0, sizeof *out);
-    strip_decoration(comment, &out->text);
+    strip_decoration(comment, &plain);
+    doc_words_to_code(&plain, &out->text, &added);
+    text_builder_free(&plain);
     doc_code_find(out->text.text, out->text.length, &code);
     cursor.text = out->text.text;
     cursor.length = out->text.length;
     cursor.position = 0;
     cursor.line = comment->line;
+    cursor.added = &added;
+    cursor.passed_lines = 0;
     add_section(out);
     read_section_text(&cursor, &out->sections[0], find_tag(cursor.text, cursor.length, &code, 0));
     while (cursor.position < cursor.length) {
@@ -294,6 +308,7 @@ void doc_comment_parse(const source_text *comment, doc_comment *out) {
                           find_tag(cursor.text, cursor.length, &code, cursor.position));
     }
     doc_code_free(&code);
+    doc_added_lines_free(&added);
 }
 
 void doc_comment_free(doc_comment *comment) {

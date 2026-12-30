@@ -669,6 +669,7 @@ foreach(case IN ITEMS every-kind-in-the-headers-order declarators-as-c-writes-th
         nothing-is-written-through-a-link a-page-replaces-the-one-of-before two-files-never-make-one-page
         hostile-headers-stay-within-their-steps what-takes-too-many-steps-is-refused-at-its-place
         a-surface-has-limits-as-a-whole
+        marks-of-code-become-code bytes-that-are-not-utf8-cost-one-comment marks-that-mislead-a-reader-are-spaces
         settings-past-their-limit-are-refused another-language-fits-the-model only-the-guard-is-taken-for-one)
     tarn_test_case(reference ${case})
 endforeach()
