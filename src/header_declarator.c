@@ -8,10 +8,13 @@
 static const char *const type_words[] = {"void",  "char",     "short",    "int",      "long",     "float",
                                          "double", "signed",   "unsigned", "_Bool",    "bool",     "_Complex",
                                          "const",  "volatile", "restrict", "_Atomic",  "struct",   "union",
-                                         "enum",   "register", "static",   "__inline", "__inline__"};
+                                         "enum",   "register", "static",   "__inline", "__inline__",
+                                         "__int8", "__int16",  "__int32",  "__int64",  "__int128",
+                                         "__signed__"};
 static const char *const words_before_a_type[] = {"extern", "static",   "inline",   "const",   "volatile",
                                                   "typedef", "__inline", "register", "_Atomic", "__inline__",
-                                                  "_Noreturn", "_Thread_local", "restrict"};
+                                                  "_Noreturn", "_Thread_local", "restrict", "__const", "__volatile__",
+                                                  "__restrict", "__restrict__"};
 
 void header_statement_add(header_statement *statement, size_t place) {
     statement->places = memory_make_room(statement->places, statement->count, &statement->capacity,
@@ -130,43 +133,62 @@ static size_t find_plain_name(const header_statement *statement, size_t first, s
     return has_type && words < 2 ? REFERENCE_NONE : name;
 }
 
-typedef enum { LIST_NO_PARAMETERS, LIST_UNCERTAIN, LIST_VOID, LIST_NAMED } list_reading;
+/** What brackets hold, read as parameters; the one that says most last. */
+typedef enum { LIST_NO_PARAMETERS, LIST_PLAIN, LIST_TYPED, LIST_NAMED } list_reading;
 
-/** Whether [first, end) can be one parameter: words, pointers and brackets that a word opens, or `...`. */
-static int can_be_parameter(const header_statement *statement, size_t first, size_t end) {
-    size_t index;
-    if (header_statement_is(statement, first, ".")) {
-        return 1;
-    }
-    for (index = first; index < end; index = header_statement_step(statement, index)) {
-        if (!is_identifier(statement, index) &&
-            (index == first || !(is_opening(statement, index) || is_pointer_mark(statement, index)))) {
-            return 0;
-        }
-    }
-    return first < end;
+/** Whether [first, end) is one group in brackets, as what a macro such as `PARAMS((int a))` takes. */
+static int is_one_group(const header_statement *statement, size_t first, size_t end) {
+    return header_statement_is(statement, first, "(") && header_statement_step(statement, first) == end;
 }
 
-/** What the brackets at an index hold, read as parameters; named ones are what no macro is given. */
+static int is_size_word(const header_statement *statement, size_t index) {
+    return header_statement_is(statement, index, "sizeof") || header_statement_is(statement, index, "_Alignof") ||
+           header_statement_is(statement, index, "alignof");
+}
+
+/** Reads [first, end) as one parameter: words, pointers and brackets that a word opens, or `...`. */
+static list_reading read_as_parameter(const header_statement *statement, size_t first, size_t end) {
+    list_reading reading = LIST_PLAIN;
+    size_t index;
+    int ignored;
+    if (header_statement_is(statement, first, ".")) {
+        return LIST_NAMED;
+    }
+    if (is_one_group(statement, first, end)) {
+        return LIST_PLAIN;
+    }
+    if (first == end || !is_identifier(statement, first) || is_size_word(statement, first)) {
+        return LIST_NO_PARAMETERS;
+    }
+    for (index = first; index < end; index = header_statement_step(statement, index)) {
+        int is_pointer = is_pointer_mark(statement, index) ||
+                         (is_opening(statement, index) && is_pointer_mark(statement, index + 1));
+        if (!is_identifier(statement, index) && !is_opening(statement, index) && !is_pointer) {
+            return LIST_NO_PARAMETERS;
+        }
+        if (is_pointer || header_is_type_word(header_statement_token(statement, index))) {
+            reading = LIST_TYPED;
+        }
+    }
+    return find_plain_name(statement, first, end, 1, &ignored) != REFERENCE_NONE ? LIST_NAMED : reading;
+}
+
+static int is_void_list(const header_statement *statement, size_t opening) {
+    return header_statement_is(statement, opening + 1, "void") && header_statement_is(statement, opening + 2, ")");
+}
+
+/** What the brackets at an index hold, as the parameter that says most does; empty ones are those of a function. */
 static list_reading read_list(const header_statement *statement, size_t opening) {
     size_t end = header_statement_step(statement, opening) - 1;
     size_t first = opening + 1;
-    list_reading reading = LIST_UNCERTAIN;
-    if (end - first == 1 && header_statement_is(statement, first, "void")) {
-        return LIST_VOID;
-    }
-    if (header_statement_is(statement, first, "(") && header_statement_step(statement, first) == end) {
-        return LIST_UNCERTAIN;
-    }
+    list_reading reading = first == end ? LIST_TYPED : LIST_PLAIN;
     while (first < end) {
         size_t comma = header_statement_find(statement, first, end, ",");
-        if (!can_be_parameter(statement, first, comma)) {
+        list_reading parameter = read_as_parameter(statement, first, comma);
+        if (parameter == LIST_NO_PARAMETERS) {
             return LIST_NO_PARAMETERS;
         }
-        if (header_statement_is(statement, first, ".") ||
-            header_declarator_read(statement, first, comma, 1).name != REFERENCE_NONE) {
-            reading = LIST_NAMED;
-        }
+        reading = parameter > reading ? parameter : reading;
         first = comma + 1;
     }
     return reading;
@@ -180,19 +202,15 @@ static int holds_declarator(const header_statement *statement, size_t opening, s
                            (after >= end || header_statement_is(statement, after, "[")));
 }
 
-/** Whether brackets after other brackets hold one plain word, which may be what a macro before them declares. */
-static int holds_plain_word(const header_statement *statement, size_t opening) {
-    return header_statement_is(statement, opening + 2, ")") && is_identifier(statement, opening + 1) &&
-           !header_is_type_word(header_statement_token(statement, opening + 1));
-}
-
-/** Whether a macro may have taken the name at `opening`, where what follows says no better. */
+/** Whether a macro may have taken the one word at `opening` as in `EXPORT(pond)(p)`, where nothing says no. */
 static int is_name_doubtful(const header_statement *statement, size_t opening, size_t after) {
+    list_reading reading = read_list(statement, after);
     int follows_word = opening > 0 && is_identifier(statement, opening - 1) &&
                        !header_is_type_word(header_statement_token(statement, opening - 1));
-    return read_list(statement, after) == LIST_NO_PARAMETERS || (follows_word && holds_plain_word(statement, after));
+    return reading == LIST_NO_PARAMETERS || (reading == LIST_PLAIN && follows_word && after - opening == 3);
 }
 
+/** Reads the declarator in the group at `opening`. Before a parameter list its last word is the name. */
 static header_declarator read_inside(const header_statement *statement, size_t opening, size_t end) {
     size_t after = header_statement_step(statement, opening);
     size_t first = opening + 1;
@@ -207,6 +225,7 @@ static header_declarator read_inside(const header_statement *statement, size_t o
     if (inner.parameters == REFERENCE_NONE && is_followed) {
         inner.parameters = after;
         inner.is_function = !is_pointer;
+        inner.is_ambiguous = inner.is_ambiguous && inner.name == REFERENCE_NONE;
     }
     return inner;
 }
@@ -217,57 +236,53 @@ static size_t declarator_end(const header_statement *statement, size_t first, si
     return header_statement_find(statement, first, before_value, ":");
 }
 
-/** The brackets in a declarator that can be the parameters of a function. */
+/** The brackets in a declarator that can be the parameters of a function: those that say most, the first of them. */
 typedef struct {
     size_t opening;
     list_reading reading;
     size_t count;
-    size_t named_count;
 } parameter_lists;
 
-/** Keeps the brackets that say most: named parameters before any other, else the first. */
 static void add_list(parameter_lists *lists, size_t opening, list_reading reading) {
-    if (reading == LIST_NO_PARAMETERS) {
-        return;
-    }
-    if (lists->count++ == 0 || (reading == LIST_NAMED && lists->named_count == 0)) {
+    lists->count += reading != LIST_NO_PARAMETERS;
+    if (reading > lists->reading) {
         lists->opening = opening;
         lists->reading = reading;
     }
-    lists->named_count += reading == LIST_NAMED;
 }
 
-/** Whether a type word or a pointer stands in [first, end), after which no macro stands for the type. */
-static int has_written_type(const header_statement *statement, size_t first, size_t end) {
+/** Whether one word that may be a macro as well as the type is all that stands in [first, end). */
+static int is_type_doubtful(const header_statement *statement, size_t first, size_t end) {
+    size_t words = 0;
     for (; first < end; first++) {
         const lexer_token *token = header_statement_token(statement, first);
         if (is_pointer_mark(statement, first) || (is_type_word(token) && !is_word_before_type(token))) {
-            return 1;
+            return 0;
         }
+        words += is_identifier(statement, first) && !is_word_before_type(token);
     }
-    return 0;
+    return words == 1;
 }
 
 /** Whether the chosen brackets may as well be those of a macro, beside another name or list. */
 static int is_list_doubtful(const header_statement *statement, const parameter_lists *lists, size_t start, size_t end,
                             int has_type) {
     size_t name = lists->opening - 1;
+    size_t after = header_statement_step(statement, lists->opening);
     int ignored;
-    int is_followed = find_plain_name(statement, header_statement_step(statement, lists->opening), end, 0,
-                                      &ignored) != REFERENCE_NONE;
-    if (lists->reading == LIST_NAMED) {
-        return lists->named_count > 1;
+    if (lists->reading == LIST_NAMED || is_void_list(statement, lists->opening)) {
+        return 0;
     }
-    if (lists->reading == LIST_VOID) {
-        return (is_followed || lists->count > 1) && !has_written_type(statement, start, name);
+    if (lists->reading == LIST_TYPED) {
+        return has_type && after < end && is_type_doubtful(statement, start, name);
     }
-    return is_followed || lists->count > 1 ||
+    return after < end || lists->count > 1 ||
            find_plain_name(statement, start, name, has_type, &ignored) != REFERENCE_NONE;
 }
 
 header_declarator header_declarator_read(const header_statement *statement, size_t first, size_t end, int has_type) {
     header_declarator result = {REFERENCE_NONE, REFERENCE_NONE, 0, 0};
-    parameter_lists lists = {0, LIST_NO_PARAMETERS, 0, 0};
+    parameter_lists lists = {0, LIST_NO_PARAMETERS, 0};
     size_t opening;
     size_t start = first;
     int starts_after_macro = 0;
@@ -323,6 +338,9 @@ static int read_parameter(const header_statement *statement, size_t first, size_
         entry->is_variadic = 1;
         return 1;
     }
+    if (is_one_group(statement, first, end)) {
+        return 0;
+    }
     declarator = header_declarator_read(statement, first, end, 1);
     if (declarator.is_ambiguous && declarator.name == REFERENCE_NONE) {
         return 0;
@@ -339,11 +357,8 @@ static int read_parameter(const header_statement *statement, size_t first, size_
 int header_parameters_read(const header_statement *statement, size_t opening, reference_entry *entry) {
     size_t end = header_statement_step(statement, opening) - 1;
     size_t first = opening + 1;
-    if (end - first == 1 && header_statement_is(statement, first, "void")) {
+    if (is_void_list(statement, opening)) {
         return 1;
-    }
-    if (header_statement_is(statement, first, "(") && header_statement_step(statement, first) == end) {
-        return 0;
     }
     while (first < end) {
         size_t comma = header_statement_find(statement, first, end, ",");

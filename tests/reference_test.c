@@ -258,8 +258,9 @@ static void a_labelled_line_after_the_result_stands_alone(const char *work_folde
 
 static void two_readings_that_fit_are_not_shown(const char *work_folder) {
     static const char *const hidden[] = {
-        "API EXPORT(int) p(int);",  "API EXPORT(void) p(int);", "API EXPORT(int) p;",      "API pond p(other);",
-        "API pond p() NOTHROW;",    "int CALL(x) p(int);",      "int p(int a) q(int b);",  "EXPORT(pond)(*p)(int);",
+        "API EXPORT(int) p(int);",  "API EXPORT() p(int);",     "API EXPORT(int) p;",      "API pond p(other);",
+        "pond p(int) NOTHROW;",     "int p(other) LAST;",       "int CALL(x) p(other);",   "EXPORT(pond)(*p)(int);",
+        "int CALL(p, (int a), q);", "int CALL(p, (int a)) LAST;", "int CALL(p, 1) NONNULL((1)) LAST;",
         "int p(void (*a)(int), API pond b(other));",            "extern int p LAST;",      "extern API pond p;",
         "EXPORT(pond)(p)(int);",    "int EXPORT(pond)(p);",
         "typedef struct { int a; } PACKED p;",
@@ -284,6 +285,22 @@ static void one_reading_that_fits_is_shown(const char *work_folder) {
                    "int ALIGNED(16) h;\nAPI EXPORT(int) i(int j);\nint k(void) NOTHROW(x);\nother l(other);\n"
                    "API pond m(IN pond n, struct o *p);\nextern const pond q;\n",
                    "F a()\nF b()\nF c(d...)\nV g()\nV h()\nF i(j)\nF k()\nF l()\nF m(n,p)\nV q()\n");
+    expect_outline("API pond a(void) CONST;\npond b(void) CONST NOTHROW(x);\npond *c(other d) LAST;\nAPI pond e(other f) LAST;\n"
+                   "extern int g(char *h, int) NONNULL((1)) LAST;\nAPI pond i() NOTHROW;\nint CALL(x) j(int);\n"
+                   "API void CALL k(other l);\nint m(other (*n)(other));\n",
+                   "F a()\nF b()\nF c(d)\nF e(f)\nF g(h,)\nF i()\nF j()\nF k(l)\nF m(n)\n");
+    expect_outline("pond a(other b) LAST;\nstatic pond c(int d) NONNULL((1));\n", "F a(b)\nF c(d)\n");
+    expect_outline("typedef void (CALLP a)(int b);\ntypedef pond (CALLP c)(other);\nvoid (CALL d)(other e);\n"
+                   "typedef unsigned __int32 f;\nstruct g { char ALIGNED(sizeof(int)) h; };\n",
+                   "T a(b)\nT c()\nF d(e)\nT f()\nS g(){h}\n");
+}
+
+/** What docs/definitions/reference.md says of the shapes that are read wrong, held so that it stays true. */
+static void the_two_shapes_that_are_read_wrong(const char *work_folder) {
+    (void)work_folder;
+    expect_outline("API WRAP(void) a(int);\nint WRAP(int) b(int);\n", "F WRAP()\nF WRAP()\n");
+    expect_outline("int (a LAST)(int b);\n", "F LAST(b)\n");
+    expect_outline("API WRAP(void) a(int b);\nint WRAP(int) c(int d);\n", "F a(b)\nF c(d)\n");
 }
 
 static void a_page_is_exact(const char *work_folder) {
@@ -820,6 +837,7 @@ static const test_case cases[] = {
     {"a-labelled-line-after-the-result-stands-alone", a_labelled_line_after_the_result_stands_alone},
     {"two-readings-that-fit-are-not-shown", two_readings_that_fit_are_not_shown},
     {"one-reading-that-fits-is-shown", one_reading_that_fits_is_shown},
+    {"the-two-shapes-that-are-read-wrong", the_two_shapes_that_are_read_wrong},
     {"a-page-is-exact", a_page_is_exact},
     {"the-check-refuses-each-fault-at-its-line", the_check_refuses_each_fault_at_its_line},
     {"one-comment-serves-every-declaration-of-a-name", one_comment_serves_every_declaration_of_a_name},
