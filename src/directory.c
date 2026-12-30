@@ -211,6 +211,22 @@ int directory_is_file(const char *path) {
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
+int directory_is_plain_file(const char *path, unsigned long long *size) {
+    wchar_t *wide = widen(path);
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    int found;
+    if (wide == NULL) {
+        return 0;
+    }
+    found = GetFileAttributesExW(wide, GetFileExInfoStandard, &data) != 0;
+    free(wide);
+    if (!found || (data.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0) {
+        return 0;
+    }
+    *size = ((unsigned long long)data.nFileSizeHigh << 32) | data.nFileSizeLow;
+    return 1;
+}
+
 char *directory_working(void) {
     DWORD length = GetCurrentDirectoryW(0, NULL);
     wchar_t *wide;
@@ -309,6 +325,15 @@ int directory_remove_folder(const char *path) {
 long long directory_modified_time(const char *path) {
     struct stat status;
     return stat(path, &status) == 0 ? (long long)status.st_mtime : 0;
+}
+
+int directory_is_plain_file(const char *path, unsigned long long *size) {
+    struct stat status;
+    if (lstat(path, &status) != 0 || !S_ISREG(status.st_mode)) {
+        return 0;
+    }
+    *size = (unsigned long long)status.st_size;
+    return 1;
 }
 
 char *directory_working(void) {

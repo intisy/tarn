@@ -41,6 +41,8 @@ int directory_remove_file(const char *path);
 /** Removes an empty folder; returns 0 when it was removed. */
 int directory_remove_folder(const char *path);
 int directory_is_file(const char *path);
+/** Whether a path is a regular file and no link to one; `size` is set to its bytes. */
+int directory_is_plain_file(const char *path, unsigned long long *size);
 /** The working directory as a new string the caller frees, or NULL when it cannot be read. */
 char *directory_working(void);
 /** The time a file was last written, in seconds since 1970, or 0 when it does not exist. */

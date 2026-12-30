@@ -260,26 +260,6 @@ void tarn_written_index(tarn_store *store, const tarn_written_source *source) {
     markdown_document_free(&document);
 }
 
-static int ends_sentence(const char *text, size_t index) {
-    char next = text[index + 1];
-    return (text[index] == '.' || text[index] == '!' || text[index] == '?') &&
-           (next == '\0' || next == ' ' || next == '\n');
-}
-
-/** The first sentence of text, never ending inside inline code. */
-static char *first_sentence(const char *text) {
-    size_t index;
-    int in_code = 0;
-    for (index = 0; text[index] != '\0'; index++) {
-        if (text[index] == '`') {
-            in_code = !in_code;
-        } else if (!in_code && ends_sentence(text, index)) {
-            return memory_copy_bytes(text, index + 1);
-        }
-    }
-    return memory_copy_string(text);
-}
-
 char *tarn_written_purpose(const char *content, size_t length) {
     markdown_document document;
     char *paragraph;
@@ -287,7 +267,7 @@ char *tarn_written_purpose(const char *content, size_t length) {
     markdown_parse(content, length, "README.md", &document);
     paragraph = markdown_first_paragraph(&document);
     if (paragraph != NULL && paragraph[0] != '\0') {
-        sentence = first_sentence(paragraph);
+        sentence = memory_copy_bytes(paragraph, text_first_sentence(paragraph, strlen(paragraph)));
         if (strstr(sentence, TEXT_PLACEHOLDER) != NULL) {
             free(sentence);
             sentence = NULL;
