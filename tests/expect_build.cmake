@@ -34,6 +34,13 @@ if(NOT after STREQUAL kept)
     message(FATAL_ERROR "a broken header changed the page of before")
 endif()
 
+file(WRITE "${repo}/include/pond.h" "/** Fills it. */\nint pond_fill(void);\n")
+file(WRITE "${repo}/docs/tarn.json" "{\"surface\": [\"include/pond.h\", \"../pond.h\"]}")
+expect_tarn(1 "^refused docs/tarn.json:[0-9]+ surface-path [^\n]*\n$" --output "${WORK}/refused" "${repo}")
+if(EXISTS "${WORK}/refused")
+    message(FATAL_ERROR "a surface with a refused path was written")
+endif()
+
 expect_tarn(2 "^usage: tarn build" "${repo}")
 expect_tarn(2 "^usage: tarn build" --check --output "${WORK}/out" "${repo}")
 expect_tarn(2 "is not a folder" --check "${WORK}/none")

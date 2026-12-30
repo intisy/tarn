@@ -40,8 +40,9 @@ system: line ends do not count, and a page holds no date and no version.
    page as `<a id="...">`, so it does not depend on how a host makes anchors from headings.
 3. A documentation comment is `/** */`, `/*! */`, `///` or `//!`, before what it documents, or after it when it begins
    with `<`. One with `@file` is about the whole file.
-4. A `@word` opens a part of the comment when it begins a line or follows a space, and stands outside code. `@param`,
-   `@return` and `@file` have a meaning; any other word is shown under its own name.
+4. A `@word` opens a part of the comment when it begins a line or follows a space, unless it stands between backticks: an
+   indented code block does not shield it. `@param`, `@return` and `@file` have a meaning; any other word is shown under
+   its own name.
 5. Paragraphs, lists, code spans and code blocks of a comment are kept. Everything else is shown as it is written, so no
    comment can open HTML or a link of its own, but for an `https:` address.
 6. A name of the surface becomes a link: in a code span of its own, before a `(`, and in prose when it does not look like

@@ -387,7 +387,7 @@ static void code_spans_hold_any_backticks(const char *work_folder) {
 }
 
 static void words_are_split_outside_code(const char *work_folder) {
-    static const char text[] = "/**\n * A `@b` c@d @e, f.\n * \\param g h\n * @brief i\n * @returns j\n */";
+    static const char text[] = "/**\n * A `x @b y` c@d @e, f.\n * \\param g h\n * @brief i\n * @returns j\n */";
     source_text comment;
     doc_comment parsed;
     (void)work_folder;
@@ -396,7 +396,7 @@ static void words_are_split_outside_code(const char *work_folder) {
     comment.line = 5;
     doc_comment_parse(&comment, &parsed);
     EXPECT_TRUE(parsed.count == 4);
-    EXPECT_TRUE(source_text_is(&parsed.sections[0].text, "A `@b` c@d @e, f."));
+    EXPECT_TRUE(source_text_is(&parsed.sections[0].text, "A `x @b y` c@d @e, f."));
     EXPECT_TRUE(source_text_is(&parsed.sections[1].argument, "g") && parsed.sections[1].argument.line == 7);
     EXPECT_TRUE(source_text_is(&parsed.sections[1].text, "h"));
     EXPECT_TRUE(parsed.sections[2].word.length == 0 && source_text_is(&parsed.sections[2].text, "i"));
