@@ -30,8 +30,12 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [context.h](../../../src/context.h) - what every rule module knows about the tree being checked, the snapshot and the checked repo's line in it included
 - [directory.c](../../../src/directory.c) - the one place that talks to the OS: folder listings that never follow a folder link, file reads, the folder and exclusive file creation adoption writes with, the removal of a file or an empty folder, and a folder only its owner may enter, on Windows and POSIX
 - [directory.h](../../../src/directory.h) - a folder listing, sorted by byte order, with names exactly as stored
+- [doc_code.c](../../../src/doc_code.c) - where the code spans and fenced blocks of a text are, found in one pass however many backticks nothing closes
+- [doc_code.h](../../../src/doc_code.h) - those places, asked by position, and what opens and closes a fence
 - [doc_comment.c](../../../src/doc_comment.c) - a documentation comment without its decoration, split at each `@word` that stands outside code, with the name a `@param` gives and the line of each part
-- [doc_comment.h](../../../src/doc_comment.h) - the parts of a documentation comment, what counts as one, and where a code span ends
+- [doc_comment.h](../../../src/doc_comment.h) - the parts of a documentation comment, what counts as one, and the one parsed last, kept
+- [doc_words.c](../../../src/doc_words.c) - `@p`, `@c`, `@ref` and `@code` of a comment written as code spans and blocks, with the line ends that adds
+- [doc_words.h](../../../src/doc_words.h) - that rewriting
 - [drift.c](../../../src/drift.c) - the warnings a single push cannot see: an `org-repos` block missing a repo or naming one that left, and a `source/` doc whose folder has commits more than 14 days newer by author date, asked of git through the process runner and skipped in a shallow clone
 - [drift.h](../../../src/drift.h) - the two drift checks and the staleness window
 - [emit.c](../../../src/emit.c) - the emitter: one insert per fact kind prepared when first used, every fact carrying the repo, file, blob, line and extractor of the content being read (the extractor stored only when more than one may emit the kind), a posting's name interned once, and the count of constructs left unread
@@ -64,7 +68,7 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [header_reader.h](../../../src/header_reader.h) - `header_read`, the limits of a header, and what is read, left out and refused
 - [header_sentence.c](../../../src/header_sentence.c) - one statement of a header up to its `;` or the body of its function, attributes skipped, a macro that stands alone told apart, and the comments between statements
 - [header_sentence.h](../../../src/header_sentence.h) - the state of a header being read, one statement of it, and what its declarators declare
-- [header_tokens.c](../../../src/header_tokens.c) - the tokens of a header with brackets matched and each one's condition: the include guard, `#if 0` and C++ branches left out and noted, and the first fault with its line
+- [header_tokens.c](../../../src/header_tokens.c) - the tokens of a header with brackets matched and each one's condition: the include guard told by what it holds, `#if 0` and C++ branches left out and noted, code that is not UTF-8 refused, and the first fault with its line
 - [header_tokens.h](../../../src/header_tokens.h) - those tokens, the first fault, and text that has no place on a page
 - [history.c](../../../src/history.c) - the History class: the newest commits that changed a repo, folder or file at the commit the scope reads it at, asked of git in the repo's first checkout (`log` from that commit, after a day or past a commit), each a `change` item with its commit, author day, author and subject
 - [history.h](../../../src/history.h) - `history_add_changes` and the forms `since` takes, a day or a commit id
@@ -112,11 +116,11 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [readme.h](../../../src/readme.h) - the children a README must list and where the README sits
 - [records.c](../../../src/records.c) - the records' rows: tasks in the heading form with a `- state:` line and in the table form with the `##` state above, decisions by their `(rev <n>)` line, and FAQ entries with the targets they link, a link in an entry's `Today` half kept as provenance and never a target
 - [records.h](../../../src/records.h) - the task, decision and FAQ readers
-- [reference.c](../../../src/reference.c) - the names of a surface sorted and looked up, texts compared and cut to one line, and a read file freed
+- [reference.c](../../../src/reference.c) - the names of a surface sorted and looked up, texts compared and cut to one line, and a read file freed, and the count of steps one stage may take
 - [reference.h](../../../src/reference.h) - the model of a public file that no language is named in: declarations with comment, place, condition, parameters and parts, what is not shown, and the names of a surface
-- [reference_build.c](../../../src/reference_build.c) - the surface of a repo read from the disk, no link followed and no two files on one page, and its pages written once every one is made
+- [reference_build.c](../../../src/reference_build.c) - the surface of a repo read from the disk, no link followed in any part of a path and no two files on one page, within the limits of a run, and its pages written beside the ones of before and renamed once every one is made
 - [reference_build.h](../../../src/reference_build.h) - the surface of a repo, read and written
-- [reference_check.c](../../../src/reference_check.c) - the check of comments: an item without one, each `@param` held against the parameters, and one count of the parameters without
+- [reference_check.c](../../../src/reference_check.c) - the check of comments: an item without one, each `@param` held against the parameters, and one count of the parameters without; a comment several declarations share is judged once against all of them
 - [reference_check.h](../../../src/reference_check.h) - the rules of that check
 - [reference_page.c](../../../src/reference_page.c) - the page of a public file and the index of the pages, as Markdown: the overview, every form of an item in one block under its conditions, comments, parameters, members and what is not shown
 - [reference_page.h](../../../src/reference_page.h) - the two pages, and the most bytes one may hold
@@ -150,7 +154,7 @@ The program `tarn`. `main.c` hands its first argument to `command.c`, which runs
 - [snapshot.h](../../../src/snapshot.h) - a snapshot line with its purpose, the snapshot, and the name helpers the rules share
 - [source_children.c](../../../src/source_children.c) - the lines of a `source-children` block, built from the real source folder, with the text of each kept by name
 - [source_children.h](../../../src/source_children.h) - the block lines and the placeholder test
-- [source_content.c](../../../src/source_content.c) - text from outside made the same on every system: UTF-8 checked, line ends made one, control characters and direction marks turned into spaces
+- [source_content.c](../../../src/source_content.c) - text from outside made the same on every system: U+FFFD for each byte that is no UTF-8, line ends made one, control characters and direction marks turned into spaces
 - [source_content.h](../../../src/source_content.h) - that normalization
 - [store.c](../../../src/store.c) - the index file: opened or created in its folder, deleted and created again when its schema digest differs, one transaction per repo, and the deletion of every row a repo owns, of a file's content no role points at any more, and of the facts and `content` row read from it
 - [store.h](../../../src/store.h) - the store, its per-repo transaction and the `meta` values

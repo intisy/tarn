@@ -67,11 +67,6 @@ static int is_full(page_writer *writer) {
     return !reference_work_take(&writer->work, written) || writer->text.length > REFERENCE_MAXIMUM_PAGE_BYTES;
 }
 
-static const doc_comment *recall_comment(page_writer *writer, const source_text *comment) {
-    reference_work_take(&writer->work, comment->length);
-    return doc_comment_recall(&writer->comment, comment);
-}
-
 static const text_builder *recall_code(page_writer *writer, const source_text *declaration, int is_part) {
     if (writer->declaration.start != declaration->start || writer->declaration.length != declaration->length ||
         writer->is_part != is_part) {
@@ -201,7 +196,7 @@ static void write_parameters(page_writer *writer, const doc_comment *comment, si
 
 /** Writes a comment: what it says, what stands under its words, the parameters, and last the result. */
 static void write_comment(page_writer *writer, const source_text *comment, size_t indent, const char *lead) {
-    const doc_comment *parsed = recall_comment(writer, comment);
+    const doc_comment *parsed = doc_comment_recall(&writer->comment, comment, &writer->work);
     size_t index;
     write_description(writer, parsed, indent, lead);
     for (index = 0; index < parsed->count; index++) {
@@ -237,7 +232,7 @@ static void write_code_line(const reference_file *file, const source_text *line,
     }
 }
 
-/** Writes the lines that lead from the branch `after`, or from outside with REFERENCE_NONE, to another of a condition. */
+/** Writes the lines that lead from the branch `after`, or REFERENCE_NONE for outside, to another of a condition. */
 static void write_branches(const reference_file *file, size_t condition, size_t after, text_builder *code) {
     size_t *branches = NULL;
     size_t count = 0;
@@ -500,7 +495,7 @@ static void write_summary(page_writer *writer, const source_text *comment) {
     if (comment->length == 0) {
         return;
     }
-    sentence = first_sentence(recall_comment(writer, comment));
+    sentence = first_sentence(doc_comment_recall(&writer->comment, comment, &writer->work));
     if (sentence.length > 0) {
         char *line = join_lines(&sentence);
         source_text joined = source_text_from(line, sentence.length, sentence.line);

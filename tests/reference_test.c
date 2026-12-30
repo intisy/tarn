@@ -371,6 +371,8 @@ static void one_comment_serves_every_declaration_of_a_name(const char *work_fold
     expect_findings("typedef struct a a;\n/** An a. */\nstruct a { /** B. */ int b; };\n"
                     "/** C.\n * @param ... the rest.\n */\nvoid c(char d, ...);\n",
                     "warned include/pond.h:7 param-missing 1 parameter has no @param, it is d of c\n");
+    expect_findings("#if A\n/** D.\n * @param e one.\n * @param g none.\n */\n#define D()\n#else\n#define D(e)\n#endif\n",
+                    "refused include/pond.h:4 param-names-nothing D has no parameter g\n");
 }
 
 static void a_trailing_comment_belongs_to_what_stands_before(const char *work_folder) {
@@ -754,6 +756,25 @@ static void marks_of_code_become_code(const char *work_folder) {
     expect_page_has("/** A\n * ```\n * @b\n *\n * @c d\n * ```\n */\nint a;\n", "\n\nA\n\n```c\n@b\n\n@c d\n```\n");
 }
 
+static void a_comment_is_parsed_once_for_its_names(const char *work_folder) {
+    source_text comment = source_text_from("/** A. */", 9, 1);
+    doc_comment_memo memo;
+    reference_work work = {0, 100};
+    (void)work_folder;
+    memset(&memo, 0, sizeof memo);
+    doc_comment_recall(&memo, &comment, &work);
+    EXPECT_TRUE(doc_comment_recall(&memo, &comment, &work)->count == 1);
+    EXPECT_TRUE(work.taken == comment.length);
+    doc_comment_memo_free(&memo);
+}
+
+/** Code written as a block of its own adds lines the comment has not. */
+static void findings_after_code_keep_their_line(const char *work_folder) {
+    (void)work_folder;
+    expect_findings("/** A @code b\n * c @endcode d\n * @param e none.\n */\nint a(void);\n",
+                    "refused include/pond.h:3 param-names-nothing a has no parameter e\n");
+}
+
 static void bytes_that_are_not_utf8_cost_one_comment(const char *work_folder) {
     (void)work_folder;
     expect_findings("/** A. */\nint a;\n/**\n * B\xfc. */\nint b; // \xe4\n#define C 1 /**< \xf6 */\n/** D. */\n"
@@ -770,6 +791,42 @@ static void bytes_that_are_not_utf8_cost_one_comment(const char *work_folder) {
 static void marks_that_mislead_a_reader_are_spaces(const char *work_folder) {
     (void)work_folder;
     expect_page_has("/** A\xe2\x80\xae" "b\xe2\x81\xa6" "c\x1b[31md\x7f" "e. */\nint a;\n", "\n\nA b c \\[31md e.\n");
+}
+
+static void rare_shapes_are_read_as_c_reads_them(const char *work_folder) {
+    (void)work_folder;
+    expect_outline("#ifndef __cplusplus\nint a;\n#else\nint b;\n#endif\n#if defined __cplusplus\nint c;\n#endif\n",
+                   "V a()\n? int b;\n? int c;\n");
+    expect_page_has("#ifdef A\nint a;\n#elifdef B\nint b;\n#elifndef C\nint c;\n#endif\n",
+                    "```c\n#ifdef A\n#elifdef B\n#elifndef C\nint c;\n#endif\n```");
+    expect_outline("[[nodiscard]] int a(void);\nint b [[maybe_unused]];\n__extension__ typedef int c;\n"
+                   "[[gnu::format(printf, 1)]] void d(int e);\nstruct [[gnu::aligned(8)]] f { int g; };\n",
+                   "F a()\nV b()\nT c()\nF d(e)\nS f(){g}\n");
+    expect_outline("static_assert(1, \"a\");\n_Static_assert(1, \"b\");\nint a;\n", "V a()\n");
+    expect_findings("/** A. */\nstruct a {\n    /** One of both. */\n    union { int b; int c; };\n};\n",
+                    "warned include/pond.h:4 part-without-comment b of a has no comment\n"
+                    "warned include/pond.h:4 part-without-comment c of a has no comment\n");
+    expect_page_has("/** A. */\nstruct a {\n    /** One of both. */\n    union { int b; int c; };\n};\n",
+                    "</a>`union { ... }`: One of both.\n");
+    expect_page_has("int/**/a;\n", "```c\nint a;\n```");
+    expect_comments("/** Lone. */\nPOND_BEGIN\n\nint a;\n", "? /** Lone. */\n? POND_BEGIN\n");
+    expect_comments("struct a {\n    /** Not of b. */\n#define C 1\n    int b;\n};\n", "C /** Not of b. */\n");
+}
+
+static void rare_comments_keep_their_meaning(const char *work_folder) {
+    (void)work_folder;
+    expect_findings("/** A.\n * @param ... none\n * @param\n */\nint a(void);\n",
+                    "refused include/pond.h:2 param-names-nothing a has no parameter ...\n"
+                    "refused include/pond.h:3 param-names-nothing a @param of a has no name\n");
+    expect_page_has("/** A.\n * @param b: the b\n * @retval 0 fine\n */\nint a(int b);\n", "- `b`: the b\n\n**Returns:** 0 fine\n");
+    expect_page_has("/** A.\n     First:\n\n         code\n */\nint a;\n", "\n\nA. First:\n\n```c\ncode\n```\n");
+    expect_page_has("/** @file\n * One. */\n/** @file\n * Two. */\nint a;\n", "# pond.h\n\nOne.\n");
+    expect_page_has("#if A \\\n  && B\n#ifdef C\n/** A. */\nstruct a;\n#endif\n#else\n#if D\n/** B. */\nstruct a;\n"
+                    "#endif\n#endif\n",
+                    "A.\n\nUnder `#if A \\   && B`, `#else`, `#if D`.\n\nB.");
+    expect_markdown("- a\n\n\tb", "- a\n\n  b");
+    expect_page_has("/** A ` b.\n *\n * @e f ` g. */\nint a;\n", "A \\` b.\n\n**E:** f \\` g.\n");
+    expect_markdown("``` a ` b\nc", "\\`\\`\\` a \\` b c");
 }
 
 static void pages_have_steady_addresses(const char *work_folder) {
@@ -848,6 +905,18 @@ static void a_surface_is_written_with_links_between_its_pages(const char *work_f
     free(page);
     page = read_file(work_folder, "out/reference/b.md");
     EXPECT_HAS(page, "See [`a_one`](pond/a.md#a_one).");
+    free(page);
+}
+
+/** A name both files have leads to the page it is read on. */
+static void a_link_prefers_the_page_it_stands_on(const char *work_folder) {
+    static const char header[] = "/** One. */\nint pond_a;\n/** See pond_a. */\nint b;\n";
+    char *page;
+    write_file(work_folder, "a.h", header);
+    write_file(work_folder, "b.h", header);
+    expect_build(work_folder, "{\"surface\": [\"a.h\", \"b.h\"]}", "");
+    page = read_file(work_folder, "out/reference/b.md");
+    EXPECT_HAS(page, "See [pond_a](#pond_a).");
     free(page);
 }
 
@@ -1016,6 +1085,7 @@ static void a_surface_has_limits_as_a_whole(const char *work_folder) {
     text_builder_append_text(&settings, "]}");
     expect_build(work_folder, settings.text,
                  "refused a33.h:0 surface-too-large with it the surface holds more than 67108864 bytes\n");
+    expect_file(work_folder, "out/reference/a0.md", "(missing)");
     text_builder_free(&settings);
     text_builder_free(&header);
 }
@@ -1179,8 +1249,13 @@ static const test_case cases[] = {
     {"code-spans-hold-any-backticks", code_spans_hold_any_backticks},
     {"words-are-split-outside-code", words_are_split_outside_code},
     {"marks-of-code-become-code", marks_of_code_become_code},
+    {"a-comment-is-parsed-once-for-its-names", a_comment_is_parsed_once_for_its_names},
+    {"findings-after-code-keep-their-line", findings_after_code_keep_their_line},
     {"bytes-that-are-not-utf8-cost-one-comment", bytes_that_are_not_utf8_cost_one_comment},
     {"marks-that-mislead-a-reader-are-spaces", marks_that_mislead_a_reader_are_spaces},
+    {"rare-shapes-are-read-as-c-reads-them", rare_shapes_are_read_as_c_reads_them},
+    {"rare-comments-keep-their-meaning", rare_comments_keep_their_meaning},
+    {"a-link-prefers-the-page-it-stands-on", a_link_prefers_the_page_it_stands_on},
     {"pages-have-steady-addresses", pages_have_steady_addresses},
     {"a-surface-is-written-with-links-between-its-pages", a_surface_is_written_with_links_between_its_pages},
     {"line-ends-do-not-change-a-page", line_ends_do_not_change_a_page},

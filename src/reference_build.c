@@ -208,7 +208,8 @@ static int make_pages(const reference_surface *surface, char **pages, report *ou
         const char *path = surface->files[index].path;
         pages[index] = reference_write_page(surface->files, index, &names, out);
         size += pages[index] == NULL ? 0 : strlen(pages[index]);
-        is_made = check_size(path, "reference", size, SURFACE_MAXIMUM_PAGE_BYTES, out) && pages[index] != NULL && is_made;
+        is_made = is_made && pages[index] != NULL;
+        is_made = check_size(path, "reference", size, SURFACE_MAXIMUM_PAGE_BYTES, out) && is_made;
     }
     if (is_made) {
         pages[surface->count] = reference_write_index(surface->files, surface->count, &names);

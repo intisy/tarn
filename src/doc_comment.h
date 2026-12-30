@@ -31,7 +31,8 @@ int doc_comment_is_empty(const source_text *comment);
 int doc_comment_is_trailing(const source_text *comment);
 /**
  * Splits a comment at each `@word` outside backticks. A word begins a line or follows a space, and `\word` counts
- * for the few words C projects write that way. The words of doc_words_to_code become code first. What `@brief` and `@details` open is a section without a word.
+ * for the few words C projects write that way. The words of doc_words_to_code become code
+ * first. What `@brief` and `@details` open is a section without a word.
  */
 void doc_comment_parse(const source_text *comment, doc_comment *out);
 void doc_comment_free(doc_comment *comment);
@@ -42,8 +43,8 @@ typedef struct {
     doc_comment parsed;
 } doc_comment_memo;
 
-/** The comment parsed, good until the next call. */
-const doc_comment *doc_comment_recall(doc_comment_memo *memo, const source_text *comment);
+/** The comment parsed, good until the next call; it takes steps when it is not the one of before. */
+const doc_comment *doc_comment_recall(doc_comment_memo *memo, const source_text *comment, reference_work *work);
 void doc_comment_memo_free(doc_comment_memo *memo);
 /** Whether a section's word is `word`, `@returns` counting as `@return`. */
 int doc_section_is(const doc_section *section, const char *word);

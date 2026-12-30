@@ -16,8 +16,9 @@ no kind of file a tree may hold; it says what the command reads, what it writes,
 { "surface": ["include/pond.h", "include/pond/fish.h"] }
 ```
 
-1. A path is relative, without `.` or `..`, and holds only letters, digits and `._+-/`. No link in the file system is
-   followed. The order of the list is the order of the index.
+1. A path is relative, without `.` or `..` and without a part that ends in a dot, and holds only letters, digits and
+   `._+-/`. No link in the file system is followed in any part of a path, neither to read nor to write. The order of the
+   list is the order of the index.
 2. Only C headers (`.h`) are read so far.
 3. `tarn build` reads no other member of the file. The file stands beside `docs/VERSION` and nowhere else, and like that
    one it is no child its README lists.
@@ -25,8 +26,9 @@ no kind of file a tree may hold; it says what the command reads, what it writes,
 ## The commands
 
 - `tarn build --output <folder> [<repo root>]` writes `<folder>/reference/README.md`, which lists the pages, and one page
-  for each file: `include/pond/fish.h` becomes `reference/pond/fish.md`. A page of before is replaced and none is
-  removed, so an empty folder is given for a clean build. When one file cannot be read, nothing is written.
+  for each file: `include/pond/fish.h` becomes `reference/pond/fish.md`. A page is written
+  beside the one of before and then takes its name. None is removed, so an empty folder is given for a clean build. When
+  one file is refused, nothing is written.
 - `tarn build --check [<repo root>]` writes nothing and judges the comments, for a repo's CI.
 
 Both exit 0 when nothing is refused, 1 when something is and 2 on bad usage. The same files give the same bytes on every
@@ -42,10 +44,12 @@ system: line ends do not count, and a page holds no date and no version.
 3. The anchor of an item is its name, of an enum value its name, and of a member `<item>.<member>`. It stands in the
    page as `<a id="...">`, so it does not depend on how a host makes anchors from headings.
 4. A documentation comment is `/** */`, `/*! */`, `///` or `//!`, before what it documents, or after it when it begins
-   with `<`. One with `@file` is about the whole file.
+   with `<`. One after a name belongs to the last name at the depth of brackets where it stands. No comment crosses a
+   line of the preprocessor or a branch that is left out. One with `@file` is about the whole file, and one that holds
+   nothing but its own marks is none.
 5. A `@word` opens a part of the comment when it begins a line or follows a space, unless it stands between backticks: an
    indented code block does not shield it. `@param`, `@return` and `@file` have a meaning; any other word is shown under
-   its own name. A later line of a `@return` that opens with one word and a colon, as `Water: any.`, is a paragraph of
+   its own name. What `@p`, `@c` or `@ref` names, and what stands between `@code` and `@endcode`, is code. A later line of a `@return` that opens with one word and a colon, as `Water: any.`, is a paragraph of
    its own, as written.
 6. Paragraphs, lists, code spans and code blocks of a comment are kept. Everything else is shown as it is written, so no
    comment can open HTML or a link of its own, but for an `https:` address.
@@ -53,16 +57,23 @@ system: line ends do not count, and a page holds no date and no version.
    an ordinary word (it holds `_`, a digit or a capital after the first letter).
 8. What the reader cannot show stands at the end of the page under "Not shown", with its line: what only a macro names, a
    branch under `#if 0` or for C++ alone, a `#undef`, a struct that is only announced, a documentation comment that
-   belongs to nothing, and a declaration that can be read in two ways. A member without a comment is seen in the code of
+   belongs to nothing, is longer than its limit or holds a byte that is not UTF-8, and a declaration that is no C as it
+   stands or can be read in two ways. A member without a comment is seen in the code of
    its struct and is not listed again.
+9. The include guard is no condition. A `#define` in the first condition of the file is one when the condition asks for
+   its name, has no other branch and holds more than it; one with a value must also hold the rest of the file. Otherwise
+   it is a constant with a value another file may have given it.
 
 ## What the check refuses
 
 | rule | what it finds |
 |---|---|
 | `item-without-comment` | an item none of whose declarations has a documentation comment |
-| `param-names-nothing` | a `@param` that names no parameter |
-| `header-unreadable` | a broken header, or one past a limit, at the line of the first fault |
+| `param-names-nothing` | a `@param` that names no parameter of any declaration its comment serves |
+| `header-unreadable` | brackets, conditions, strings or comments that do not close, code that is not UTF-8, or a header past a limit, at the line of the first fault |
+| `too-many-steps` | a file whose check or page takes more than its size allows, at the declaration reached |
+| `page-too-large` | a file whose page grows past its limit, at the declaration reached |
+| `surface-too-large` | a surface past a limit, at the file with which it is |
 
 It warns, and the exit code stays 0, of:
 
@@ -78,20 +89,33 @@ A comment belongs to one declaration: one written over a group documents the fir
 
 ## Limits
 
-A header holds at most 2 MiB, a comment 64 KiB, and a page 32 MiB. Brackets and conditions nest at most 64 deep, and one
-declaration has at most 256 names and 256 parameters. A declaration whose brackets open in one branch of a condition and
+A surface holds at most 4,096 files, 64 MiB of headers and 256 MiB of pages; a header at most 2 MiB and 131,072 names, a
+comment 64 KiB, and a page 32 MiB. Brackets and conditions nest at most 64 deep, and one declaration has at most 256 names
+and 256 parameters. Judging a file and writing its page may each take 512 steps for every byte of it and a million more,
+a step being about one byte read or written again. They are counted, not timed, so the same file is refused everywhere.
+
+A declaration whose brackets open in one branch of a condition and
 close in another is refused, since reading it takes a preprocessor.
 
-Without a preprocessor some declarations can be read in two ways, since a macro looks like a word or a call. One is shown
-only when a single reading fits, and stands under "Not shown" otherwise:
+Without a preprocessor some declarations can be read in two ways, since a macro looks like a word or a call. Brackets are
+those of a function when they are `(void)`, or when one parameter in them has a type word or a `*`; what follows them is
+then an attribute. One that still has two readings stands under "Not shown":
 
 | written | the two readings | what makes it one |
 |---|---|---|
-| `API EXPORT(int) p(int);` | a function `p`, or a function `EXPORT` with a macro after it | a named parameter: `p(int by)` |
-| `API pond p(other);` | a function `p`, or a variable `pond` with a macro after it | a named parameter |
+| `API pond p(other);` | a function `p`, or a variable `pond` with a macro after it | a named parameter: `p(other by)` |
+| `pond p(int) LAST;` | a function `p`, or a variable `LAST` with macros before it | a named parameter |
+| `API EXPORT(int) p(int);` | a function `p`, or a function `EXPORT` with a macro after it | a named parameter |
 | `EXPORT(pond)(p);` | a function `pond`, or a variable `p` of a type `EXPORT` makes | a named parameter |
 | `extern int p LAST;` | `LAST` or `p` is the name | no macro there |
 | `struct pond { ... } PACKED;` | a variable, or a macro (`PACKED` alone is not shown) | the macro before the name of the struct |
+
+Two shapes are read wrong, since they look like something far more common:
+
+| written | read as | what helps |
+|---|---|---|
+| `int WRAP(int) p(int);` | a function `WRAP` with an attribute after it | a named parameter: `p(int by)` |
+| `int (p LAST)(int by);` | a function `LAST`, as in `void (CALL p)(int by)` | the macro before the name |
 
 Brackets with a named parameter, or `...`, are always read as those of the function, though a macro could be given the
 same. Of two words after a type in a parameter (`int IN by`) the last is taken for the name. A macro that changes what

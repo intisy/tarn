@@ -155,7 +155,7 @@ static void add_members(const part_target *target, const header_sentence *senten
     }
 }
 
-/** Reads one statement among members, or records what has no end before that of the body; returns the place after it. */
+/** Reads one statement among members, or records what has no end in the body; returns the place after it. */
 static size_t read_member(const part_target *target, size_t place, size_t end, part_comments *comments) {
     header_reader *reader = target->reader;
     header_sentence sentence;

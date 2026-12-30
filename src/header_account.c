@@ -91,6 +91,15 @@ static void add_left_over(header_reader *reader, size_t place, size_t *previous)
     *previous = place;
 }
 
+/** Whether a token is on the page or need not be; asked in the order the tokens stand. */
+static int is_accounted_for(const header_reader *reader, size_t place, text_ranges *shown, text_ranges *comments) {
+    source_text text = header_reader_text(reader, place);
+    if (!header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
+        return is_covered(shown, &text);
+    }
+    return !doc_comment_is(&text) || doc_comment_is_empty(&text) || is_covered(comments, &text);
+}
+
 void header_account_for_all(header_reader *reader) {
     text_ranges shown = {NULL, 0, 0, 0, NULL};
     text_ranges comments = {NULL, 0, 0, 0, NULL};
@@ -101,9 +110,7 @@ void header_account_for_all(header_reader *reader) {
     sort_by_place(shown.items, shown.count);
     sort_by_place(comments.items, comments.count);
     for (place = 0; place < reader->tokens.count; place++) {
-        source_text text = header_reader_text(reader, place);
-        int is_comment = header_reader_is_kind(reader, place, TOKEN_COMMENT);
-        if (is_comment ? doc_comment_is(&text) && !doc_comment_is_empty(&text) && !is_covered(&comments, &text) : !is_covered(&shown, &text)) {
+        if (!is_accounted_for(reader, place, &shown, &comments)) {
             add_left_over(reader, place, &previous);
         }
     }

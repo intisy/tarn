@@ -317,8 +317,9 @@ void doc_comment_free(doc_comment *comment) {
     memset(comment, 0, sizeof *comment);
 }
 
-const doc_comment *doc_comment_recall(doc_comment_memo *memo, const source_text *comment) {
+const doc_comment *doc_comment_recall(doc_comment_memo *memo, const source_text *comment, reference_work *work) {
     if (memo->comment.start != comment->start || memo->comment.length != comment->length) {
+        reference_work_take(work, comment->length);
         doc_comment_free(&memo->parsed);
         doc_comment_parse(comment, &memo->parsed);
         memo->comment = *comment;

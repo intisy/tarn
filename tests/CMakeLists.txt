@@ -670,6 +670,8 @@ foreach(case IN ITEMS every-kind-in-the-headers-order declarators-as-c-writes-th
         hostile-headers-stay-within-their-steps what-takes-too-many-steps-is-refused-at-its-place
         a-surface-has-limits-as-a-whole
         marks-of-code-become-code bytes-that-are-not-utf8-cost-one-comment marks-that-mislead-a-reader-are-spaces
+        a-comment-is-parsed-once-for-its-names findings-after-code-keep-their-line
+        rare-shapes-are-read-as-c-reads-them rare-comments-keep-their-meaning a-link-prefers-the-page-it-stands-on
         settings-past-their-limit-are-refused another-language-fits-the-model only-the-guard-is-taken-for-one)
     tarn_test_case(reference ${case})
 endforeach()

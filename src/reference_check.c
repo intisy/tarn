@@ -17,6 +17,8 @@ typedef struct {
     const reference_file *file;
     report *out;
     reference_work work;
+    /** 1 once the file was refused for its steps. */
+    int is_refused;
     doc_comment_memo comment;
     size_t missing_count;
     source_text first_missing;
@@ -36,12 +38,14 @@ typedef struct {
 
 /** Takes the steps of one comment; the first time none are left the file is refused at the comment. */
 static int may_judge(reference_judge *judge, size_t line, size_t steps) {
-    int had_steps = judge->work.taken < judge->work.limit;
-    if (had_steps && !reference_work_take(&judge->work, steps)) {
+    int has_steps = reference_work_take(&judge->work, steps);
+    if (!has_steps && !judge->is_refused) {
+        judge->is_refused = 1;
         report_add(judge->out, SEVERITY_REFUSED, judge->file->path, line, "too-many-steps",
-                   "judging it takes more than %zu steps, too much is read again for each name here", judge->work.limit);
+                   "judging it takes more than %zu steps, too much is read again for each name here",
+                   judge->work.limit);
     }
-    return judge->work.taken < judge->work.limit;
+    return has_steps;
 }
 
 static void collect_names(documented_entries *documented) {
@@ -110,10 +114,10 @@ static void check_comment(reference_judge *judge, const source_text *comment, co
     memset(&documented, 0, sizeof documented);
     documented.entries = entries;
     documented.entry_count = count;
-    if (!may_judge(judge, entries[0]->name.line, comment->length)) {
+    if (!may_judge(judge, entries[0]->name.line, 0)) {
         return;
     }
-    parsed = doc_comment_recall(&judge->comment, comment);
+    parsed = doc_comment_recall(&judge->comment, comment, &judge->work);
     collect_names(&documented);
     for (index = 0; index < parsed->count; index++) {
         if (doc_section_is(&parsed->sections[index], "param") &&
@@ -173,7 +177,7 @@ static const source_text *comment_of(const reference_declaration *form, const so
     return form->entry.comment.length > 0 ? &form->entry.comment : shared;
 }
 
-/** Judges each comment among the declarations of a name; one without a comment of its own is served by the shared one. */
+/** Judges each comment among the declarations of a name; the shared one serves those without their own. */
 static void check_item(reference_judge *judge, const reference_file *file, const reference_declaration *first) {
     source_text shared = reference_item_comment(file, first);
     const reference_entry **served = NULL;
