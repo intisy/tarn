@@ -4,9 +4,10 @@
 
 #include <stdlib.h>
 
-/** Every token as `<kind letter>:<text>@<line>`, separated by spaces: I identifier, S string, W word, N number, P punctuation. */
+/** Every token as `<kind letter>:<text>@<line>`, separated by spaces: I identifier, S string, W word, N number, P
+ * punctuation, C comment, D directive. */
 static char *tokens_of(const char *text, lexer_syntax syntax) {
-    static const char letters[] = "?ISWNP";
+    static const char letters[] = "?ISWNPCD";
     tarn_lexer lexer;
     lexer_token token;
     char *joined = memory_copy_string("");
@@ -77,6 +78,12 @@ static void triple_quotes_run_over_lines(const char *work_folder) {
     expect_tokens("s = \"\"\"\nx \"y\"\n\"\"\"; t", LEXER_TRIPLE_QUOTED, "I:s@1 P:=@1 S:\nx \"y\"\n@1 P:;@3 I:t@3");
 }
 
+static void declarations_keep_comments_and_directives(const char *work_folder) {
+    (void)work_folder;
+    expect_tokens("a // b \n#define C(d) \\\r\n  # d \"/*\" /* e\n*/ f\r\n/**\n g */ x # y\n  #if h", LEXER_C_DECLARATIONS,
+                  "I:a@1 C:// b@1 D:#define C(d) \\\r\n  # d \"/*\" /* e\n*/ f@2 C:/**\n g */@5 I:x@6 P:#@6 I:y@6 D:#if h@7");
+}
+
 static const test_case cases[] = {
     {"c-comments-and-strings", c_comments_and_strings},
     {"shell-comments-and-quotes", shell_comments_and_quotes},
@@ -86,6 +93,7 @@ static const test_case cases[] = {
     {"jsx-text-is-skipped", jsx_text_is_skipped},
     {"shell-heredoc-is-skipped", shell_heredoc_is_skipped},
     {"triple-quotes-run-over-lines", triple_quotes_run_over_lines},
+    {"declarations-keep-comments-and-directives", declarations_keep_comments_and_directives},
 };
 
 int main(int argument_count, char **arguments) {
