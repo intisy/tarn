@@ -19,7 +19,7 @@ static char *read_settings(const char *repo_root, size_t *length) {
     char *path = path_on_disk(repo_root, SETTINGS_FILE);
     char *content = NULL;
     unsigned long long size;
-    if (!directory_is_plain_file(path, &size) || size > SETTINGS_MAXIMUM_BYTES ||
+    if (!path_is_plain_file(repo_root, SETTINGS_FILE, &size) || size > SETTINGS_MAXIMUM_BYTES ||
         directory_read_file(path, &content, length) != 0) {
         content = NULL;
     }
@@ -50,13 +50,18 @@ static int is_plain_character(char character) {
            (character >= '0' && character <= '9') || (character != '\0' && strchr("._+-/", character) != NULL);
 }
 
+/** Whether a part of a path ends in a dot, which Windows takes away. */
+static int is_part_cut(const char *path, size_t index) {
+    return path[index] == '.' && (path[index + 1] == '/' || path[index + 1] == '\0');
+}
+
 /** Whether a path leads down from the root and can stand in a link as it is. */
 static int is_plain_path(const char *path) {
     char *normalized;
     int is_plain;
     size_t index;
     for (index = 0; path[index] != '\0'; index++) {
-        if (!is_plain_character(path[index])) {
+        if (!is_plain_character(path[index]) || is_part_cut(path, index)) {
             return 0;
         }
     }

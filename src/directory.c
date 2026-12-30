@@ -123,6 +123,26 @@ int directory_is_directory(const char *path) {
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 }
 
+int directory_is_plain_directory(const char *path) {
+    wchar_t *wide = widen(path);
+    DWORD attributes;
+    if (wide == NULL) {
+        return 0;
+    }
+    attributes = GetFileAttributesW(wide);
+    free(wide);
+    return attributes != INVALID_FILE_ATTRIBUTES && is_real_directory(attributes);
+}
+
+int directory_rename_file(const char *path, const char *new_path) {
+    wchar_t *wide = widen(path);
+    wchar_t *new_wide = widen(new_path);
+    int is_renamed = wide != NULL && new_wide != NULL && MoveFileExW(wide, new_wide, MOVEFILE_REPLACE_EXISTING) != 0;
+    free(wide);
+    free(new_wide);
+    return is_renamed ? 0 : -1;
+}
+
 static FILE *open_for_reading(const char *path) {
     wchar_t *wide = widen(path);
     FILE *file;
@@ -292,6 +312,14 @@ int directory_list(const char *path, directory_listing *out) {
 int directory_is_directory(const char *path) {
     struct stat status;
     return stat(path, &status) == 0 && S_ISDIR(status.st_mode);
+}
+
+int directory_is_plain_directory(const char *path) {
+    return is_real_directory(path);
+}
+
+int directory_rename_file(const char *path, const char *new_path) {
+    return rename(path, new_path) == 0 ? 0 : -1;
 }
 
 static FILE *open_for_reading(const char *path) {

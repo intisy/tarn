@@ -12,6 +12,13 @@
 
 #include <stdlib.h>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
+
 #define EXPECT_HAS(text, part) EXPECT_TRUE(strstr((text), (part)) != NULL)
 #define EXPECT_LACKS(text, part) EXPECT_TRUE(strstr((text), (part)) == NULL)
 
@@ -718,6 +725,136 @@ static void a_broken_header_writes_nothing(const char *work_folder) {
     expect_file(work_folder, "out/reference/a.md", "(missing)");
 }
 
+/** Makes a link at `path` that leads to `target`, both below the work folder; returns 0 where this user may not. */
+static int make_link(const char *work_folder, const char *path, const char *target) {
+    char *link = path_on_disk(work_folder, path);
+    char *leads_to = path_on_disk(work_folder, target);
+    int is_made;
+#ifdef _WIN32
+    char *at;
+    for (at = leads_to; *at != '\0'; at++) {
+        *at = *at == '/' ? '\\' : *at;
+    }
+    is_made = CreateSymbolicLinkA(link, leads_to, directory_is_directory(leads_to) ? 3 : 2) != 0;
+#else
+    is_made = symlink(leads_to, link) == 0;
+#endif
+    if (!is_made) {
+        puts("no link can be made here");
+    }
+    free(leads_to);
+    free(link);
+    return is_made;
+}
+
+static void remove_link(const char *work_folder, const char *path) {
+    char *link = path_on_disk(work_folder, path);
+    EXPECT_TRUE(directory_remove_file(link) == 0 || directory_remove_folder(link) == 0);
+    free(link);
+}
+
+/** Whether links can be made; the case is passed over where they cannot. */
+static int can_link(const char *work_folder) {
+    write_file(work_folder, "probe/a", "");
+    return make_link(work_folder, "probe/b", "probe/a");
+}
+
+static void no_link_is_read_through(const char *work_folder) {
+    if (!can_link(work_folder)) {
+        return;
+    }
+    write_file(work_folder, "away/a.h", "int a;\n");
+    make_link(work_folder, "b.h", "away/a.h");
+    make_link(work_folder, "include", "away");
+    expect_build(work_folder, "{\"surface\": [\"b.h\"]}",
+                 "refused b.h:0 surface-missing the file is not there, or a link leads to it\n");
+    expect_build(work_folder, "{\"surface\": [\"include/a.h\"]}",
+                 "refused include/a.h:0 surface-missing the file is not there, or a link leads to it\n");
+}
+
+static void settings_behind_a_link_are_not_read(const char *work_folder) {
+    char *findings;
+    char *other;
+    if (!can_link(work_folder)) {
+        return;
+    }
+    write_file(work_folder, "away/a.h", "int a;\n");
+    write_file(work_folder, "away/tarn.json", "{\"surface\": [\"away/a.h\"]}");
+    make_link(work_folder, "docs", "away");
+    findings = build(work_folder);
+    EXPECT_TEXT(findings, "refused docs/tarn.json:0 settings-unreadable the file cannot be read\n");
+    free(findings);
+    write_file(work_folder, "other/docs/kept", "");
+    make_link(work_folder, "other/docs/tarn.json", "away/tarn.json");
+    make_link(work_folder, "other/away", "away");
+    other = path_join(work_folder, "other");
+    findings = build(other);
+    EXPECT_TEXT(findings, "refused docs/tarn.json:0 settings-unreadable the file cannot be read\n");
+    free(findings);
+    free(other);
+}
+
+static void nothing_is_written_through_a_link(const char *work_folder) {
+    static const char settings[] = "{\"surface\": [\"pond/a.h\"]}";
+    if (!can_link(work_folder)) {
+        return;
+    }
+    write_file(work_folder, "pond/a.h", "int a;\n");
+    write_file(work_folder, "away/a.md", "kept");
+    write_file(work_folder, "away/pond/a.md", "kept");
+    write_file(work_folder, "away/README.md", "kept");
+    write_file(work_folder, "out/kept", "");
+    make_link(work_folder, "out/reference", "away");
+    expect_build(work_folder, settings, "refused pond/a.md:0 page-unwritable the page cannot be written\n");
+    expect_file(work_folder, "away/pond/a.md", "kept");
+    remove_link(work_folder, "out/reference");
+    write_file(work_folder, "out/reference/kept", "");
+    make_link(work_folder, "out/reference/pond", "away");
+    expect_build(work_folder, settings, "refused pond/a.md:0 page-unwritable the page cannot be written\n");
+    expect_file(work_folder, "away/a.md", "kept");
+    remove_link(work_folder, "out/reference/pond");
+    write_file(work_folder, "out/reference/pond/kept", "");
+    make_link(work_folder, "out/reference/pond/a.md", "away/a.md");
+    expect_build(work_folder, settings, "refused pond/a.md:0 page-unwritable the page cannot be written\n");
+    expect_file(work_folder, "away/a.md", "kept");
+    remove_link(work_folder, "out/reference/pond/a.md");
+    make_link(work_folder, "out/reference/pond/a.md.new", "away/a.md");
+    expect_build(work_folder, settings, "");
+    expect_file(work_folder, "away/a.md", "kept");
+    expect_file(work_folder, "out/reference/pond/a.md.new", "(missing)");
+}
+
+static void a_page_replaces_the_one_of_before(const char *work_folder) {
+    char *page;
+    write_file(work_folder, "a.h", "int a;\n");
+    write_file(work_folder, "out/reference/a.md", "of before, and longer than the page that replaces it");
+    write_file(work_folder, "out/reference/a.md.new", "left by a build that was stopped");
+    expect_build(work_folder, "{\"surface\": [\"a.h\"]}", "");
+    page = read_file(work_folder, "out/reference/a.md");
+    EXPECT_HAS(page, "# a.h\n");
+    EXPECT_LACKS(page, "of before");
+    free(page);
+    expect_file(work_folder, "out/reference/a.md.new", "(missing)");
+}
+
+static void two_files_never_make_one_page(const char *work_folder) {
+    expect_build(work_folder, "{\"surface\": [\"a.h\", \"b.h\", \"A.h\", \"include/a.h\", \"readme.h\"]}",
+                 "refused docs/tarn.json:0 surface-path surface[2] makes the same page as a.h\n"
+                 "refused docs/tarn.json:0 surface-path surface[3] makes the same page as A.h\n"
+                 "refused docs/tarn.json:0 surface-path surface[4] makes the same page as the index\n");
+    expect_build(work_folder, "{\"surface\": [\"pond./a.h\"]}",
+                 "refused docs/tarn.json:0 surface-path surface[0] is no plain path from the repo's root\n");
+}
+
+static void settings_past_their_limit_are_refused(const char *work_folder) {
+    text_builder settings = {0};
+    text_builder_append_text(&settings, "{\"surface\": [\"a.h\"]}");
+    text_builder_append_repeated(&settings, ' ', 1024 * 1024);
+    write_file(work_folder, "a.h", "int a;\n");
+    expect_build(work_folder, settings.text, "refused docs/tarn.json:0 settings-unreadable the file cannot be read\n");
+    text_builder_free(&settings);
+}
+
 static void settings_are_not_trusted(const char *work_folder) {
     char *findings = build(work_folder);
     EXPECT_TEXT(findings, "refused docs/tarn.json:0 settings-unreadable the file cannot be read\n");
@@ -867,6 +1004,12 @@ static const test_case cases[] = {
     {"a-surface-is-written-with-links-between-its-pages", a_surface_is_written_with_links_between_its_pages},
     {"line-ends-do-not-change-a-page", line_ends_do_not_change_a_page},
     {"a-broken-header-writes-nothing", a_broken_header_writes_nothing},
+    {"no-link-is-read-through", no_link_is_read_through},
+    {"settings-behind-a-link-are-not-read", settings_behind_a_link_are_not_read},
+    {"nothing-is-written-through-a-link", nothing_is_written_through_a_link},
+    {"a-page-replaces-the-one-of-before", a_page_replaces_the_one_of_before},
+    {"two-files-never-make-one-page", two_files_never_make_one_page},
+    {"settings-past-their-limit-are-refused", settings_past_their_limit_are_refused},
     {"settings-are-not-trusted", settings_are_not_trusted},
     {"nothing-is-left-out-in-silence", nothing_is_left_out_in_silence},
     {"another-language-fits-the-model", another_language_fits_the_model},
