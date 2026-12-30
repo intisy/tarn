@@ -453,6 +453,16 @@ static source_text first_sentence(const doc_comment *comment) {
     return sentence;
 }
 
+/** The text with each line end a space, so that no line of it opens a list or a block of code. */
+static char *join_lines(const source_text *text) {
+    char *line = memory_copy_bytes(text->start, text->length);
+    size_t index;
+    for (index = 0; index < text->length; index++) {
+        line[index] = line[index] == '\n' ? ' ' : line[index];
+    }
+    return line;
+}
+
 /** Ends a line of a list with the first sentence of a comment, when it has one. */
 static void write_summary(page_writer *writer, const source_text *comment) {
     doc_comment parsed;
@@ -463,10 +473,23 @@ static void write_summary(page_writer *writer, const source_text *comment) {
     doc_comment_parse(comment, &parsed);
     sentence = first_sentence(&parsed);
     if (sentence.length > 0) {
+        char *line = join_lines(&sentence);
+        source_text joined = source_text_from(line, sentence.length, sentence.line);
         text_builder_append_text(&writer->text, ": ");
-        reference_write_text(&writer->text, &writer->place, &sentence, PART_INDENT, 1);
+        reference_write_text(&writer->text, &writer->place, &joined, PART_INDENT, 1);
+        free(line);
     }
     doc_comment_free(&parsed);
+}
+
+/** What an item is; a macro of the same name only says how the item is found. */
+static reference_kind overview_kind(const reference_file *file, const reference_declaration *item) {
+    size_t index = item->next;
+    reference_kind kind = item->kind;
+    for (; index != REFERENCE_NONE && kind == REFERENCE_CONSTANT; index = file->declarations[index].next) {
+        kind = file->declarations[index].kind;
+    }
+    return kind;
 }
 
 /** Lists an item under its name; one without a name leads to the first of its values. */
@@ -487,7 +510,7 @@ static void write_overview_group(page_writer *writer, const overview_group *grou
     int is_first = 1;
     for (index = 0; index < writer->file->declaration_count && !is_too_large(&writer->text); index++) {
         const reference_declaration *item = &writer->file->declarations[index];
-        if (!item->is_first || (group->kinds & 1u << item->kind) == 0) {
+        if (!item->is_first || (group->kinds & 1u << overview_kind(writer->file, item)) == 0) {
             continue;
         }
         if (is_first) {

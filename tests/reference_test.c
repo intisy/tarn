@@ -248,6 +248,13 @@ static void the_overview_lists_every_item_in_its_group(const char *work_folder) 
                     "**Variables**\n\n- [`b`](#b): The b of it, see [`d`](#d).\n\n<a id=\"A\">");
 }
 
+static void the_overview_keeps_one_line_for_each_item(const char *work_folder) {
+    (void)work_folder;
+    expect_page_has("/** Resets, in order:\n * - the water\n * - the fish. And more.\n */\nvoid a(void);\nvoid b(void);\n",
+                    "- [`a`](#a): Resets, in order: - the water - the fish.\n- [`b`](#b)\n\n");
+    expect_page_has("#define a prefix_a\n/** Fills. */\nvoid a(void);\n", "**Functions**\n\n- [`a`](#a): Fills.\n\n<a");
+}
+
 static void a_labelled_line_after_the_result_stands_alone(const char *work_folder) {
     (void)work_folder;
     expect_page_has("/**\n * A.\n * @return whether it fits,\n *   or not: never.\n * Water: any.\n *   Salt: too.\n * Two words: no.\n"
@@ -834,6 +841,7 @@ static const test_case cases[] = {
     {"conditions-are-shown-and-never-decided", conditions_are_shown_and_never_decided},
     {"every-form-of-an-item-stands-in-one-block", every_form_of_an_item_stands_in_one_block},
     {"the-overview-lists-every-item-in-its-group", the_overview_lists_every_item_in_its_group},
+    {"the-overview-keeps-one-line-for-each-item", the_overview_keeps_one_line_for_each_item},
     {"a-labelled-line-after-the-result-stands-alone", a_labelled_line_after_the_result_stands_alone},
     {"two-readings-that-fit-are-not-shown", two_readings_that_fit_are_not_shown},
     {"one-reading-that-fits-is-shown", one_reading_that_fits_is_shown},

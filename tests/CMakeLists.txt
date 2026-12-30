@@ -653,6 +653,7 @@ tarn_strict_warnings(reference_test)
 foreach(case IN ITEMS every-kind-in-the-headers-order declarators-as-c-writes-them structs-inside-structs
         names-only-a-macro-makes-are-not-shown conditions-are-shown-and-never-decided
         every-form-of-an-item-stands-in-one-block the-overview-lists-every-item-in-its-group
+        the-overview-keeps-one-line-for-each-item
         a-labelled-line-after-the-result-stands-alone two-readings-that-fit-are-not-shown
         one-reading-that-fits-is-shown the-two-shapes-that-are-read-wrong a-page-is-exact
         the-check-refuses-each-fault-at-its-line one-comment-serves-every-declaration-of-a-name
