@@ -107,6 +107,42 @@ static void expect_outline(const char *header, const char *expected) {
     free(actual);
 }
 
+static void append_comment(text_builder *out, const reference_entry *entry) {
+    if (entry->comment.start != NULL) {
+        append_slice(out, &entry->name);
+        text_builder_append_text(out, " ");
+        append_slice(out, &entry->comment);
+        text_builder_append_character(out, '\n');
+    }
+}
+
+/** Expects `<name> <comment>` for each declaration and part that has one, then `? <text>` for what is not shown. */
+static void expect_comments(const char *header, const char *expected) {
+    reference_file file;
+    report out;
+    text_builder comments = {0};
+    size_t index;
+    size_t part;
+    report_init(&out);
+    EXPECT_TRUE(header_read("include/pond.h", header, strlen(header), &out, &file));
+    text_builder_append_text(&comments, "");
+    for (index = 0; index < file.declaration_count; index++) {
+        append_comment(&comments, &file.declarations[index].entry);
+        for (part = 0; part < file.declarations[index].part_count; part++) {
+            append_comment(&comments, &file.declarations[index].parts[part]);
+        }
+    }
+    for (index = 0; index < file.not_shown_count; index++) {
+        text_builder_append_text(&comments, "? ");
+        append_slice(&comments, &file.not_shown[index]);
+        text_builder_append_character(&comments, '\n');
+    }
+    EXPECT_TEXT(comments.text, expected);
+    text_builder_free(&comments);
+    reference_file_free(&file);
+    report_free(&out);
+}
+
 static void every_kind_in_the_headers_order(const char *work_folder) {
     (void)work_folder;
     expect_outline("#ifndef POND_H\n#define POND_H\n#include <stdint.h>\n"
@@ -306,6 +342,23 @@ static void a_trailing_comment_belongs_to_what_stands_before(const char *work_fo
     expect_findings("int a; /**< The a. */\n#define B 1 /**< The b. */\nint c; ///< The c,\n       ///< on two lines.\n"
                     "/// The d.\n///\n/// @param e it.\nvoid d(int e);\n/*! The f. */ extern int f;\n",
                     "");
+}
+
+static void a_trailing_comment_belongs_to_the_last_name_at_its_depth(const char *work_folder) {
+    (void)work_folder;
+    expect_comments("struct a { struct { int b; int c; } d; /**< The d. */ };\n", "d /**< The d. */\n");
+    expect_comments("struct a { struct { int b; }; /**< The struct. */ int c; /**< The c. */ };\n",
+                    "struct /**< The struct. */\nc /**< The c. */\n");
+    expect_comments("struct a { int b, /**< The b. */ c; /**< The c. */ int d /**< The d. */, e /**< The e. */; };\n",
+                    "b /**< The b. */\nc /**< The c. */\nd /**< The d. */\ne /**< The e. */\n");
+    expect_comments("int a, /**< The a. */ b; /**< The b. */\n/** Both. */ int c, /** The d. */ d;\n",
+                    "a /**< The a. */\nb /**< The b. */\nc /** Both. */\nd /** The d. */\n");
+    expect_comments("int a, b; /**< The b. */\nint c(int d /**< The d. */); /**< The c. */\n",
+                    "b /**< The b. */\nc /**< The c. */\n? /**< The d. */\n");
+    expect_comments("typedef struct a { int b; } a, *c; /**< The c. */\n", "c /**< The c. */\n");
+    expect_comments("enum { A, B = 2, /**< The B. */ C /**< The C. */ };\n", "B /**< The B. */\nC /**< The C. */\n");
+    expect_comments("struct a { int b; MAKE(c); /**< Of nothing. */ enum { /**< Of nothing. */ D }; };\n",
+                    "? MAKE(c);\n? /**< Of nothing. */\n? /**< Of nothing. */\n");
 }
 
 static void broken_headers_are_refused_with_their_place(const char *work_folder) {
@@ -707,6 +760,8 @@ static const test_case cases[] = {
     {"the-check-refuses-each-fault-at-its-line", the_check_refuses_each_fault_at_its_line},
     {"one-comment-serves-every-declaration-of-a-name", one_comment_serves_every_declaration_of_a_name},
     {"a-trailing-comment-belongs-to-what-stands-before", a_trailing_comment_belongs_to_what_stands_before},
+    {"a-trailing-comment-belongs-to-the-last-name-at-its-depth",
+     a_trailing_comment_belongs_to_the_last_name_at_its_depth},
     {"broken-headers-are-refused-with-their-place", broken_headers_are_refused_with_their_place},
     {"limits-refuse-what-is-past-them", limits_refuse_what_is_past_them},
     {"a-page-past-its-limit-is-refused", a_page_past_its_limit_is_refused},

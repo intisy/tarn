@@ -18,8 +18,13 @@ static size_t part_count(const part_target *target) {
     return target->reader->file->declarations[target->declaration].part_count;
 }
 
-/** Reads a comment among parts; one that trails belongs to the parts from `previous` on. */
-static int read_part_comment(const part_target *target, size_t *place, size_t end, size_t previous,
+/** The part added last since there were `count` of them, or REFERENCE_NONE. */
+static size_t last_since(const part_target *target, size_t count) {
+    return part_count(target) > count ? part_count(target) - 1 : REFERENCE_NONE;
+}
+
+/** Reads a comment among parts; one that trails belongs to the part `last`, unless that is REFERENCE_NONE. */
+static int read_part_comment(const part_target *target, size_t *place, size_t end, size_t last,
                              source_text *pending) {
     reference_declaration *declaration = &target->reader->file->declarations[target->declaration];
     source_text comment;
@@ -27,8 +32,8 @@ static int read_part_comment(const part_target *target, size_t *place, size_t en
         return 0;
     }
     if (doc_comment_is(&comment) && doc_comment_is_trailing(&comment)) {
-        for (; previous < declaration->part_count; previous++) {
-            header_give_comment(&declaration->parts[previous], &comment);
+        if (last != REFERENCE_NONE) {
+            header_give_comment(&declaration->parts[last], &comment);
         }
     } else if (doc_comment_is(&comment)) {
         *pending = comment;
@@ -66,16 +71,18 @@ static size_t read_value(const part_target *target, size_t place, size_t end, so
 int header_values_read(const part_target *target, size_t place, size_t end) {
     header_reader *reader = target->reader;
     source_text pending = no_text;
+    size_t last = REFERENCE_NONE;
     while (place < end) {
         if (header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
-            size_t count = part_count(target);
-            if (!read_part_comment(target, &place, end, count == 0 ? 0 : count - 1, &pending)) {
+            if (!read_part_comment(target, &place, end, last, &pending)) {
                 return 0;
             }
         } else if (header_reader_is(reader, place, ",") || header_reader_is_kind(reader, place, TOKEN_DIRECTIVE)) {
             place++;
         } else if (header_reader_is_kind(reader, place, TOKEN_IDENTIFIER)) {
+            size_t count = part_count(target);
             place = read_value(target, place, end, pending);
+            last = last_since(target, count);
             pending = no_text;
         } else {
             return header_fail(&reader->fault, header_reader_token(reader, place)->line,
@@ -106,13 +113,17 @@ static void add_unnamed_member(const part_target *target, const header_sentence 
     add_part(target, entry);
 }
 
-static int add_members(const part_target *target, const header_sentence *sentence, source_text comment) {
+/** Adds what a statement declares; `last` is the part of its last name, or REFERENCE_NONE when that is not shown. */
+static int add_members(const part_target *target, const header_sentence *sentence, source_text comment, size_t *last) {
     declarator_range range = {0, 0, 0};
     int has_body = sentence->body != REFERENCE_NONE;
+    *last = REFERENCE_NONE;
     if (has_body) {
         range.first = header_statement_step(&sentence->tokens, sentence->body);
-        if (range.first >= sentence->tokens.count && comment.start != NULL) {
+        if (range.first >= sentence->tokens.count &&
+            (comment.start != NULL || header_trailing_comment_at(target->reader, sentence->next))) {
             add_unnamed_member(target, sentence, comment);
+            *last = part_count(target) - 1;
         }
     }
     while (header_next_declarator(target->reader, sentence, &range)) {
@@ -122,9 +133,11 @@ static int add_members(const part_target *target, const header_sentence *sentenc
             return 0;
         }
         if (declared.is_shown) {
-            declared.entry.comment = comment;
+            declared.entry.comment = header_declarator_comment(target->reader, sentence, &range);
+            header_give_comment(&declared.entry, &comment);
             add_part(target, declared.entry);
         }
+        *last = declared.is_shown ? part_count(target) - 1 : REFERENCE_NONE;
     }
     return target->reader->fault.text[0] == '\0' &&
            (!has_body || read_inner_body(target, sentence, range.count > 0));
@@ -133,13 +146,13 @@ static int add_members(const part_target *target, const header_sentence *sentenc
 int header_members_read(const part_target *target, size_t place, size_t end) {
     header_reader *reader = target->reader;
     source_text pending = no_text;
-    size_t previous = part_count(target);
+    size_t last = REFERENCE_NONE;
     while (place < end) {
         size_t lone_end = header_lone_macro_end(reader, place, end);
         header_sentence sentence;
         int is_read;
         if (header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
-            if (!read_part_comment(target, &place, end, previous, &pending)) {
+            if (!read_part_comment(target, &place, end, last, &pending)) {
                 return 0;
             }
             continue;
@@ -152,11 +165,12 @@ int header_members_read(const part_target *target, size_t place, size_t end) {
         if (lone_end > place + 1) {
             header_add_not_shown(reader->file, header_token_range(&reader->tokens, place, lone_end - 1));
             pending = no_text;
+            last = REFERENCE_NONE;
             place = lone_end;
             continue;
         }
-        previous = part_count(target);
-        is_read = header_sentence_read(reader, place, end, &sentence) && add_members(target, &sentence, pending);
+        is_read = header_sentence_read(reader, place, end, &sentence) &&
+                  add_members(target, &sentence, pending, &last);
         place = sentence.next;
         header_sentence_free(&sentence);
         pending = no_text;

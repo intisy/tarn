@@ -29,7 +29,6 @@ static int documents_file(const source_text *comment) {
 
 static int read_item_comment(header_reader *reader, size_t *place) {
     source_text comment;
-    size_t index;
     if (!header_reader_comment(reader, place, reader->tokens.count, &comment)) {
         return 0;
     }
@@ -37,8 +36,8 @@ static int read_item_comment(header_reader *reader, size_t *place) {
         return 1;
     }
     if (doc_comment_is_trailing(&comment)) {
-        for (index = reader->previous_first; index < reader->file->declaration_count; index++) {
-            header_give_comment(&reader->file->declarations[index].entry, &comment);
+        if (reader->last_declaration != REFERENCE_NONE) {
+            header_give_comment(&reader->file->declarations[reader->last_declaration].entry, &comment);
         }
     } else if (documents_file(&comment)) {
         reader->file->comment = reader->file->comment.start == NULL ? comment : reader->file->comment;
@@ -59,6 +58,7 @@ static size_t add_declaration(header_reader *reader, reference_kind kind, refere
     declaration->entry = entry;
     declaration->next = REFERENCE_NONE;
     declaration->is_first = 1;
+    reader->last_declaration = file->declaration_count;
     return file->declaration_count++;
 }
 
@@ -158,12 +158,14 @@ static int add_items(header_reader *reader, const header_sentence *sentence, sou
     }
     while (header_next_declarator(reader, sentence, &range)) {
         declared_entry declared;
+        reader->last_declaration = REFERENCE_NONE;
         if (!header_declared_entry(reader, sentence, range.first, range.end, !has_body && range.count == 1,
                                    &declared)) {
             return 0;
         }
         if (declared.is_shown) {
-            declared.entry.comment = comment;
+            declared.entry.comment = header_declarator_comment(reader, sentence, &range);
+            header_give_comment(&declared.entry, &comment);
             add_declaration(reader, declared_kind(statement, &declared), declared.entry);
         }
     }
@@ -250,8 +252,10 @@ static int read_item(header_reader *reader, size_t *place) {
     header_sentence sentence;
     source_text comment = take_pending(reader);
     int is_read = header_sentence_read(reader, *place, reader->tokens.count, &sentence) &&
-                  add_items(reader, &sentence, comment) &&
-                  read_inner_definitions(reader, sentence.first, sentence.last);
+                  add_items(reader, &sentence, comment);
+    size_t last = reader->last_declaration;
+    is_read = is_read && read_inner_definitions(reader, sentence.first, sentence.last);
+    reader->last_declaration = last;
     *place = sentence.next;
     header_sentence_free(&sentence);
     return is_read;
@@ -262,7 +266,7 @@ static int read_next(header_reader *reader, size_t *place) {
     if (header_reader_is_kind(reader, *place, TOKEN_COMMENT)) {
         return read_item_comment(reader, place);
     }
-    reader->previous_first = reader->file->declaration_count;
+    reader->last_declaration = REFERENCE_NONE;
     if (header_reader_is_kind(reader, *place, TOKEN_DIRECTIVE)) {
         return read_definition(reader, (*place)++, take_pending(reader));
     }
@@ -343,6 +347,7 @@ int header_read(const char *path, const char *content, size_t length, report *ou
     int is_read;
     memset(&reader, 0, sizeof reader);
     memset(file, 0, sizeof *file);
+    reader.last_declaration = REFERENCE_NONE;
     file->path = memory_copy_string(path);
     file->language = "c";
     file->write_code = header_write_code;

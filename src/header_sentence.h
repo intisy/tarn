@@ -15,8 +15,8 @@ typedef struct {
     header_fault fault;
     /** The documentation comment that waits for what it documents. */
     source_text pending;
-    /** The first declaration of the statement read last, to which a comment after it belongs. */
-    size_t previous_first;
+    /** The declaration read last, to which a comment after it belongs, or REFERENCE_NONE. */
+    size_t last_declaration;
     passed_text *passed;
     size_t passed_count;
     size_t passed_capacity;
@@ -47,6 +47,8 @@ void header_pass_over(header_reader *reader, source_text text, source_text name)
 
 /** Reads the comment at `*place`; documentation that runs over several `///` lines is one comment. */
 int header_reader_comment(header_reader *reader, size_t *place, size_t end, source_text *comment);
+/** Whether a comment that belongs to what stands before it follows at a place. */
+int header_trailing_comment_at(const header_reader *reader, size_t place);
 /** Gives an entry its comment unless it has one. */
 void header_give_comment(reference_entry *entry, const source_text *comment);
 /** The place after a macro nothing after it goes on from, or `place` when none stands there. */
@@ -71,6 +73,10 @@ typedef struct {
 
 /** Goes on to the next declarator; returns 0 after the last, and past HEADER_MAXIMUM_LIST in the fault. */
 int header_next_declarator(header_reader *reader, const header_sentence *sentence, declarator_range *range);
+
+/** The comment one declarator has inside its statement: right before its name, or after it and opened with `<`. */
+source_text header_declarator_comment(header_reader *reader, const header_sentence *sentence,
+                                      const declarator_range *range);
 
 typedef struct {
     reference_entry entry;

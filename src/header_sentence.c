@@ -62,6 +62,15 @@ int header_reader_comment(header_reader *reader, size_t *place, size_t end, sour
                        HEADER_MAXIMUM_COMMENT_BYTES);
 }
 
+int header_trailing_comment_at(const header_reader *reader, size_t place) {
+    source_text comment;
+    if (!header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
+        return 0;
+    }
+    comment = header_reader_text(reader, place);
+    return doc_comment_is(&comment) && doc_comment_is_trailing(&comment);
+}
+
 void header_give_comment(reference_entry *entry, const source_text *comment) {
     if (entry->comment.start == NULL) {
         entry->comment = *comment;
@@ -252,6 +261,26 @@ int header_next_declarator(header_reader *reader, const header_sentence *sentenc
                            "a list holds more than %u names", HEADER_MAXIMUM_LIST);
     }
     return 1;
+}
+
+source_text header_declarator_comment(header_reader *reader, const header_sentence *sentence,
+                                      const declarator_range *range) {
+    const header_statement *statement = &sentence->tokens;
+    size_t name = statement->places[range->first];
+    size_t place = range->count == 1 ? name : statement->places[range->first - 1] + 1;
+    size_t end = range->end + 1 < statement->count ? statement->places[range->end + 1] : sentence->last + 1;
+    source_text found = {NULL, 0, 0};
+    while (place < end && found.start == NULL) {
+        int is_before = place < name;
+        source_text comment;
+        if (!header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
+            place = header_reader_step(reader, place);
+        } else if (header_reader_comment(reader, &place, end, &comment) && doc_comment_is(&comment) &&
+                   doc_comment_is_trailing(&comment) != is_before) {
+            found = comment;
+        }
+    }
+    return found;
 }
 
 int header_declared_entry(header_reader *reader, const header_sentence *sentence, size_t first, size_t end,
