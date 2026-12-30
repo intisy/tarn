@@ -20,6 +20,14 @@ int doc_comment_is(const source_text *comment) {
     return comment->length > 4 && (text[2] == '!' || (text[2] == '*' && text[3] != '*'));
 }
 
+int doc_comment_is_empty(const source_text *comment) {
+    size_t index = 0;
+    while (index < comment->length && strchr("/*!< \t\n", comment->start[index]) != NULL) {
+        index++;
+    }
+    return index == comment->length;
+}
+
 int doc_comment_is_trailing(const source_text *comment) {
     return comment->length > 3 && comment->start[3] == '<';
 }

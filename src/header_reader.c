@@ -27,13 +27,10 @@ static int documents_file(const source_text *comment) {
     return found;
 }
 
-static int read_item_comment(header_reader *reader, size_t *place) {
-    source_text comment;
-    if (!header_reader_comment(reader, place, reader->tokens.count, &comment)) {
-        return 0;
-    }
-    if (!doc_comment_is(&comment)) {
-        return 1;
+static void read_item_comment(header_reader *reader, size_t *place) {
+    source_text comment = header_reader_comment(reader, place, reader->tokens.count);
+    if (comment.start == NULL) {
+        return;
     }
     if (doc_comment_is_trailing(&comment)) {
         if (reader->last_declaration != REFERENCE_NONE) {
@@ -44,7 +41,6 @@ static int read_item_comment(header_reader *reader, size_t *place) {
     } else {
         reader->pending = comment;
     }
-    return 1;
 }
 
 static size_t add_declaration(header_reader *reader, reference_kind kind, reference_entry entry) {
@@ -192,10 +188,9 @@ static void read_line_comments(reference_file *file, tarn_lexer *lexer, referenc
         if (token.kind != TOKEN_COMMENT || !doc_comment_is(&text)) {
             continue;
         }
-        if (entry->comment.start == NULL && doc_comment_is_trailing(&text) &&
-            text.length <= HEADER_MAXIMUM_COMMENT_BYTES) {
+        if (entry->comment.start == NULL && doc_comment_is_trailing(&text) && header_is_documentation(&text)) {
             entry->comment = text;
-        } else {
+        } else if (!doc_comment_is_empty(&text)) {
             header_add_not_shown(file, text);
         }
     }
@@ -233,17 +228,19 @@ static int read_definition(header_reader *reader, size_t place, source_text comm
 
 /** Reads the `#define` lines inside a statement, each with the comment right before it. */
 static int read_inner_definitions(header_reader *reader, size_t place, size_t end) {
-    for (; place < end; place++) {
-        source_text comment = no_text;
+    source_text pending = no_text;
+    while (place < end) {
+        pending = header_follows_line(reader, place) ? no_text : pending;
         if (header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
-            if (!header_reader_comment(reader, &place, end, &comment)) {
-                return 0;
-            }
-            comment = doc_comment_is(&comment) && !doc_comment_is_trailing(&comment) ? comment : no_text;
+            source_text comment = header_reader_comment(reader, &place, end);
+            pending = comment.start == NULL || doc_comment_is_trailing(&comment) ? pending : comment;
+            continue;
         }
-        if (header_reader_is_kind(reader, place, TOKEN_DIRECTIVE) && !read_definition(reader, place, comment)) {
+        if (header_reader_is_kind(reader, place, TOKEN_DIRECTIVE) && !read_definition(reader, place, pending)) {
             return 0;
         }
+        pending = no_text;
+        place++;
     }
     return 1;
 }
@@ -263,15 +260,22 @@ static int read_item(header_reader *reader, size_t *place) {
 
 static int read_next(header_reader *reader, size_t *place) {
     size_t lone_end = header_lone_macro_end(reader, *place, reader->tokens.count);
+    if (header_follows_line(reader, *place)) {
+        reader->pending = no_text;
+        reader->last_declaration = REFERENCE_NONE;
+    }
     if (header_reader_is_kind(reader, *place, TOKEN_COMMENT)) {
-        return read_item_comment(reader, place);
+        read_item_comment(reader, place);
+        return 1;
     }
     reader->last_declaration = REFERENCE_NONE;
     if (header_reader_is_kind(reader, *place, TOKEN_DIRECTIVE)) {
         return read_definition(reader, (*place)++, take_pending(reader));
     }
     if (header_reader_is(reader, *place, "extern") && header_reader_is_kind(reader, *place + 1, TOKEN_STRING)) {
-        size_t length = header_reader_is(reader, *place + 2, "{") ? 3 : 2;
+        int is_block = header_reader_is(reader, *place + 2, "{");
+        size_t length = is_block ? 3 : 2;
+        reader->pending = is_block ? no_text : reader->pending;
         header_pass_over(reader, header_token_range(&reader->tokens, *place, *place + length - 1), no_text);
         *place += length;
         return 1;

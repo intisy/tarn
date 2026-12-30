@@ -197,7 +197,7 @@ static void conditions_are_shown_and_never_decided(const char *work_folder) {
     char *page;
     (void)work_folder;
     page = page_of("#ifdef __cplusplus\nextern \"C\" {\n#endif\n"
-                   "/** Marks what is public. */\n#if defined(_WIN32)\n#define POND_API __declspec(dllexport)\n"
+                   "#if defined(_WIN32)\n/** Marks what is public. */\n#define POND_API __declspec(dllexport)\n"
                    "#elif defined(__GNUC__)\n#define POND_API __attribute__((x))\n#else\n#define POND_API\n#endif\n"
                    "#if 0\nint never(void);\n#endif\n#if 0\n#else\nint always(void);\n#endif\n"
                    "struct a {\n#ifdef B\n/** The c. */\nint c;\n#endif\n};\n"
@@ -225,7 +225,7 @@ static void expect_page_has(const char *header, const char *part) {
 static void every_form_of_an_item_stands_in_one_block(const char *work_folder) {
     (void)work_folder;
     expect_page_has("#if A\n#if B\n#define P 1\n#elif C\n#error no\n#else\n#define P 2\n#endif\n#elif D\n#define P 3\n#endif\n"
-                    "/** The p. */\n#ifndef P\n#define P 4\n#endif\n",
+                    "#ifndef P\n/** The p. */\n#define P 4\n#endif\n",
                     "```c\n#if A\n#if B\n#define P 1\n#elif C\n#else\n#define P 2\n#endif\n#elif D\n#define P 3\n#endif\n"
                     "#ifndef P\n#define P 4\n#endif\n```\n\nThe p.\n");
     expect_page_has("#if A\n/** One. */\nint a;\n#else\n/** One. */\nint a;\n#endif\n/** Two. */\nint b;\n",
@@ -361,6 +361,37 @@ static void a_trailing_comment_belongs_to_the_last_name_at_its_depth(const char 
                     "? MAKE(c);\n? /**< Of nothing. */\n? /**< Of nothing. */\n");
 }
 
+static void no_comment_crosses_a_line_of_the_preprocessor(const char *work_folder) {
+    (void)work_folder;
+    expect_comments("/** Of the file. */\n#ifndef A\n#define A\nint b;\n#endif\n", "? /** Of the file. */\n");
+    expect_comments("/** Of old. */\n#if 0\nint old;\n#endif\nint b;\n", "? /** Of old. */\n? #if 0\n");
+    expect_comments("/** Of both. */\n#if A\nint b;\n#endif\n", "? /** Of both. */\n");
+    expect_comments("#if A\n/** Of the one. */\n#else\nint b;\n#endif\n", "? /** Of the one. */\n");
+    expect_comments("/** Of b. */\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nint b;\n#ifdef __cplusplus\n}\n#endif\n",
+                    "? /** Of b. */\n");
+    expect_comments("/** Of b. */\n#pragma pack(1)\nint b;\n", "? /** Of b. */\n");
+    expect_comments("int b;\n#if A\n/**< Of what? */\n#endif\n", "? /**< Of what? */\n");
+    expect_comments("struct a {\nint b;\n#if A\n/**< Of what? */\n/** Of c. */\nint c;\n/** Of d. */\n#endif\nint d;\n};\n",
+                    "c /** Of c. */\n? /**< Of what? */\n? /** Of d. */\n");
+    expect_comments("enum {\nA,\n#if A\n/**< Of what? */\n/** Of B. */\nB,\n/** Of C. */\n#endif\nC\n#if C\n/**< Of what? */\n"
+                    "#endif\n};\n",
+                    "B /** Of B. */\n? /**< Of what? */\n? /** Of C. */\n? /**< Of what? */\n");
+    expect_comments("int a,\n#if A\n/**< Of what? */\n#endif\nb,\n/** Of c. */\n#if A\nc\n#endif\n;\n",
+                    "? /**< Of what? */\n? /** Of c. */\n");
+    expect_comments("/** Of the block. */\nextern \"C\" {\nint b;\n}\n/** Of c. */\nextern \"C\" int c;\n",
+                    "c /** Of c. */\n? /** Of the block. */\n");
+    expect_comments("/** Of b. */\n/* plain */\nint b;\n", "b /** Of b. */\n");
+}
+
+static void a_comment_that_says_nothing_is_none(const char *work_folder) {
+    (void)work_folder;
+    expect_findings("/** */\nint a;\n/***/\nint b;\n/**\n *\n */\nint c;\n///\nint d;\n///\n/// The e.\nint e;\n/**< */\n",
+                    "refused include/pond.h:2 item-without-comment a has no comment\n"
+                    "refused include/pond.h:4 item-without-comment b has no comment\n"
+                    "refused include/pond.h:8 item-without-comment c has no comment\n"
+                    "refused include/pond.h:10 item-without-comment d has no comment\n");
+}
+
 static void broken_headers_are_refused_with_their_place(const char *work_folder) {
     text_builder deep = {0};
     int level;
@@ -388,6 +419,7 @@ static void broken_headers_are_refused_with_their_place(const char *work_folder)
 static void limits_refuse_what_is_past_them(const char *work_folder) {
     text_builder text = {0};
     size_t count;
+    char *findings;
     (void)work_folder;
     text_builder_append_text(&text, "int a(");
     for (count = 0; count <= HEADER_MAXIMUM_LIST; count++) {
@@ -401,7 +433,9 @@ static void limits_refuse_what_is_past_them(const char *work_folder) {
         text_builder_append_text(&text, " word");
     }
     text_builder_append_text(&text, "*/ int a;");
-    expect_findings(text.text, "refused include/pond.h:1 header-unreadable a comment holds more than 65536 bytes\n");
+    findings = findings_of(text.text);
+    EXPECT_HAS(findings, "refused include/pond.h:1 item-without-comment a has no comment\nwarned include/pond.h:1 not-shown ");
+    free(findings);
     while (text.length <= HEADER_MAXIMUM_BYTES) {
         text_builder_append_text(&text, "int a;\n");
     }
@@ -762,6 +796,8 @@ static const test_case cases[] = {
     {"a-trailing-comment-belongs-to-what-stands-before", a_trailing_comment_belongs_to_what_stands_before},
     {"a-trailing-comment-belongs-to-the-last-name-at-its-depth",
      a_trailing_comment_belongs_to_the_last_name_at_its_depth},
+    {"no-comment-crosses-a-line-of-the-preprocessor", no_comment_crosses_a_line_of_the_preprocessor},
+    {"a-comment-that-says-nothing-is-none", a_comment_that_says_nothing_is_none},
     {"broken-headers-are-refused-with-their-place", broken_headers_are_refused_with_their_place},
     {"limits-refuse-what-is-past-them", limits_refuse_what_is_past_them},
     {"a-page-past-its-limit-is-refused", a_page_past_its_limit_is_refused},

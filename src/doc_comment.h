@@ -24,6 +24,8 @@ typedef struct {
 
 /** Whether a comment, delimiters included, is a documentation comment. */
 int doc_comment_is(const source_text *comment);
+/** Whether it holds nothing but decoration. */
+int doc_comment_is_empty(const source_text *comment);
 /** Whether it documents what stands before it. */
 int doc_comment_is_trailing(const source_text *comment);
 /**

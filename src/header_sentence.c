@@ -7,6 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const source_text no_text = {NULL, 0, 0};
+
 const lexer_token *header_reader_token(const header_reader *reader, size_t place) {
     return header_token_at(&reader->tokens, place);
 }
@@ -39,16 +41,18 @@ static int is_line_comment(const lexer_token *token) {
     return token->kind == TOKEN_COMMENT && token->start[1] == '/';
 }
 
-int header_reader_comment(header_reader *reader, size_t *place, size_t end, source_text *comment) {
+int header_is_documentation(const source_text *comment) {
+    return doc_comment_is(comment) && !doc_comment_is_empty(comment) &&
+           comment->length <= HEADER_MAXIMUM_COMMENT_BYTES;
+}
+
+source_text header_reader_comment(const header_reader *reader, size_t *place, size_t end) {
     size_t first = *place;
-    int is_trailing;
-    *comment = header_reader_text(reader, first);
-    is_trailing = doc_comment_is_trailing(comment);
+    source_text comment = header_reader_text(reader, first);
+    int is_trailing = doc_comment_is_trailing(&comment);
+    int runs_on = is_line_comment(header_reader_token(reader, first)) && doc_comment_is(&comment);
     *place = first + 1;
-    if (!is_line_comment(header_reader_token(reader, first)) || !doc_comment_is(comment)) {
-        return 1;
-    }
-    while (*place < end && is_line_comment(header_reader_token(reader, *place)) &&
+    while (runs_on && *place < end && is_line_comment(header_reader_token(reader, *place)) &&
            header_reader_token(reader, *place)->line == header_reader_token(reader, *place - 1)->line + 1) {
         source_text next = header_reader_text(reader, *place);
         if (!doc_comment_is(&next) || doc_comment_is_trailing(&next) != is_trailing) {
@@ -56,19 +60,21 @@ int header_reader_comment(header_reader *reader, size_t *place, size_t end, sour
         }
         (*place)++;
     }
-    *comment = header_token_range(&reader->tokens, first, *place - 1);
-    return comment->length <= HEADER_MAXIMUM_COMMENT_BYTES ||
-           header_fail(&reader->fault, comment->line, "a comment holds more than %u bytes",
-                       HEADER_MAXIMUM_COMMENT_BYTES);
+    comment = header_token_range(&reader->tokens, first, *place - 1);
+    return header_is_documentation(&comment) ? comment : no_text;
+}
+
+int header_follows_line(const header_reader *reader, size_t place) {
+    return reader->tokens.items[place].follows_line;
 }
 
 int header_trailing_comment_at(const header_reader *reader, size_t place) {
     source_text comment;
-    if (!header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
+    if (!header_reader_is_kind(reader, place, TOKEN_COMMENT) || header_follows_line(reader, place)) {
         return 0;
     }
     comment = header_reader_text(reader, place);
-    return doc_comment_is(&comment) && doc_comment_is_trailing(&comment);
+    return header_is_documentation(&comment) && doc_comment_is_trailing(&comment);
 }
 
 void header_give_comment(reference_entry *entry, const source_text *comment) {
@@ -172,9 +178,8 @@ static void open_sentence(const header_reader *reader, size_t place, header_sent
 static int read_braces(header_reader *reader, header_sentence *sentence, size_t place, int has_value) {
     size_t keyword = has_value ? REFERENCE_NONE : find_aggregate(&sentence->tokens);
     if (!has_value && keyword == REFERENCE_NONE) {
-        source_text no_name = {NULL, 0, 0};
         sentence->next = header_reader_step(reader, place);
-        header_pass_over(reader, header_token_range(&reader->tokens, place, sentence->next - 1), no_name);
+        header_pass_over(reader, header_token_range(&reader->tokens, place, sentence->next - 1), no_text);
         return 1;
     }
     if (keyword != REFERENCE_NONE && sentence->body == REFERENCE_NONE) {
@@ -263,24 +268,43 @@ int header_next_declarator(header_reader *reader, const header_sentence *sentenc
     return 1;
 }
 
-source_text header_declarator_comment(header_reader *reader, const header_sentence *sentence,
+/** The comment right before the declarator that starts at `name`, among what stands from `place` on. */
+static source_text comment_before(const header_reader *reader, size_t place, size_t name) {
+    source_text found = no_text;
+    while (place < name) {
+        if (header_follows_line(reader, place) || header_reader_is_kind(reader, place, TOKEN_DIRECTIVE)) {
+            found = no_text;
+        }
+        if (header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
+            source_text comment = header_reader_comment(reader, &place, name);
+            found = comment.start == NULL || doc_comment_is_trailing(&comment) ? found : comment;
+        } else {
+            place = header_reader_step(reader, place);
+        }
+    }
+    return header_follows_line(reader, name) ? no_text : found;
+}
+
+static source_text comment_after(const header_reader *reader, size_t place, size_t end) {
+    while (place < end && !header_reader_is_kind(reader, place, TOKEN_DIRECTIVE)) {
+        if (header_trailing_comment_at(reader, place)) {
+            return header_reader_comment(reader, &place, end);
+        }
+        place = header_reader_step(reader, place);
+    }
+    return no_text;
+}
+
+source_text header_declarator_comment(const header_reader *reader, const header_sentence *sentence,
                                       const declarator_range *range) {
     const header_statement *statement = &sentence->tokens;
     size_t name = statement->places[range->first];
-    size_t place = range->count == 1 ? name : statement->places[range->first - 1] + 1;
     size_t end = range->end + 1 < statement->count ? statement->places[range->end + 1] : sentence->last + 1;
-    source_text found = {NULL, 0, 0};
-    while (place < end && found.start == NULL) {
-        int is_before = place < name;
-        source_text comment;
-        if (!header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
-            place = header_reader_step(reader, place);
-        } else if (header_reader_comment(reader, &place, end, &comment) && doc_comment_is(&comment) &&
-                   doc_comment_is_trailing(&comment) != is_before) {
-            found = comment;
-        }
+    source_text before = no_text;
+    if (range->count > 1) {
+        before = comment_before(reader, statement->places[range->first - 1] + 1, name);
     }
-    return found;
+    return before.start != NULL ? before : comment_after(reader, name, end);
 }
 
 int header_declared_entry(header_reader *reader, const header_sentence *sentence, size_t first, size_t end,

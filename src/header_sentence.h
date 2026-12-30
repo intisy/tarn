@@ -45,8 +45,15 @@ size_t header_reader_step(const header_reader *reader, size_t place);
 /** Notes text that is left out of the page on purpose; `name` is that of the struct it announces, or no text. */
 void header_pass_over(header_reader *reader, source_text text, source_text name);
 
-/** Reads the comment at `*place`; documentation that runs over several `///` lines is one comment. */
-int header_reader_comment(header_reader *reader, size_t *place, size_t end, source_text *comment);
+/** Whether a comment documents anything; one past HEADER_MAXIMUM_COMMENT_BYTES is left out. */
+int header_is_documentation(const source_text *comment);
+/**
+ * Reads the comment at `*place`; documentation that runs over several `///` lines is one comment. Returns no text for
+ * one that documents nothing.
+ */
+source_text header_reader_comment(const header_reader *reader, size_t *place, size_t end);
+/** Whether a line that is no part of the declarations stands right before a token, which no comment crosses. */
+int header_follows_line(const header_reader *reader, size_t place);
 /** Whether a comment that belongs to what stands before it follows at a place. */
 int header_trailing_comment_at(const header_reader *reader, size_t place);
 /** Gives an entry its comment unless it has one. */
@@ -75,7 +82,7 @@ typedef struct {
 int header_next_declarator(header_reader *reader, const header_sentence *sentence, declarator_range *range);
 
 /** The comment one declarator has inside its statement: right before its name, or after it and opened with `<`. */
-source_text header_declarator_comment(header_reader *reader, const header_sentence *sentence,
+source_text header_declarator_comment(const header_reader *reader, const header_sentence *sentence,
                                       const declarator_range *range);
 
 typedef struct {

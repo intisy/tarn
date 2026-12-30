@@ -663,6 +663,7 @@ foreach(case IN ITEMS every-kind-in-the-headers-order declarators-as-c-writes-th
         a-surface-is-written-with-links-between-its-pages line-ends-do-not-change-a-page
         a-broken-header-writes-nothing settings-are-not-trusted nothing-is-left-out-in-silence
         a-trailing-comment-belongs-to-the-last-name-at-its-depth
+        no-comment-crosses-a-line-of-the-preprocessor a-comment-that-says-nothing-is-none
         another-language-fits-the-model only-the-guard-is-taken-for-one)
     tarn_test_case(reference ${case})
 endforeach()

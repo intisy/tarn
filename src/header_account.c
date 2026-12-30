@@ -103,7 +103,7 @@ void header_account_for_all(header_reader *reader) {
     for (place = 0; place < reader->tokens.count; place++) {
         source_text text = header_reader_text(reader, place);
         int is_comment = header_reader_is_kind(reader, place, TOKEN_COMMENT);
-        if (is_comment ? doc_comment_is(&text) && !is_covered(&comments, &text) : !is_covered(&shown, &text)) {
+        if (is_comment ? doc_comment_is(&text) && !doc_comment_is_empty(&text) && !is_covered(&comments, &text) : !is_covered(&shown, &text)) {
             add_left_over(reader, place, &previous);
         }
     }

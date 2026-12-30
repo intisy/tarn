@@ -21,6 +21,8 @@ typedef struct {
     size_t partner;
     /** The innermost condition it stands under, or REFERENCE_NONE. */
     size_t condition;
+    /** 1 when a line of a condition, the guard's or what a branch hides stands between it and the token before. */
+    int follows_line;
 } header_token;
 
 typedef struct {

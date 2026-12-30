@@ -36,6 +36,8 @@ typedef struct {
     int may_open_guard;
     /** 1 while the line just read is the condition of what may be the include guard. */
     int follows_guard;
+    /** 1 when something was left out since the token kept last. */
+    int has_skipped;
     /** What the C++ branch being read holds beside `extern "C"`. */
     source_text cplusplus;
 } token_reader;
@@ -306,14 +308,9 @@ static void note_dead(token_reader *reader) {
 
 static int check_whole(const token_reader *reader, const lexer_token *token) {
     const char *end = reader->file->content + reader->file->length;
-    if (token->kind == TOKEN_COMMENT) {
-        if (token->length > HEADER_MAXIMUM_COMMENT_BYTES) {
-            return header_fail(reader->fault, token->line, "a comment holds more than %u bytes",
-                               HEADER_MAXIMUM_COMMENT_BYTES);
-        }
-        if (token->start[1] == '*' && (token->length < 4 || memcmp(token->start + token->length - 2, "*/", 2) != 0)) {
-            return header_fail(reader->fault, token->line, "the comment here is never closed");
-        }
+    if (token->kind == TOKEN_COMMENT && token->start[1] == '*' &&
+        (token->length < 4 || memcmp(token->start + token->length - 2, "*/", 2) != 0)) {
+        return header_fail(reader->fault, token->line, "the comment here is never closed");
     }
     if (token->kind == TOKEN_STRING &&
         (token->start + token->length == end || token->start[token->length] != token->start[-1])) {
@@ -370,6 +367,8 @@ static int keep_token(token_reader *reader, const lexer_token *token) {
     kept->token = *token;
     kept->partner = REFERENCE_NONE;
     kept->condition = current_condition(reader);
+    kept->follows_line = reader->has_skipped;
+    reader->has_skipped = 0;
     return match_bracket(reader, out->count++);
 }
 
@@ -379,10 +378,12 @@ static int read_token(token_reader *reader, const lexer_token *token) {
         int is_condition;
         int is_read = read_condition(reader, &directive, &is_condition);
         if (is_condition) {
+            reader->has_skipped = 1;
             return is_read;
         }
         if (skip_guard(reader, &directive)) {
             reader->follows_guard = 0;
+            reader->has_skipped = 1;
             return 1;
         }
     }

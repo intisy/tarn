@@ -3,8 +3,6 @@
 #include "doc_comment.h"
 #include "memory.h"
 
-static const source_text no_text = {NULL, 0, 0};
-
 static reference_entry *add_part(const part_target *target, reference_entry entry) {
     reference_declaration *declaration = &target->reader->file->declarations[target->declaration];
     entry.depth = target->depth;
@@ -23,22 +21,24 @@ static size_t last_since(const part_target *target, size_t count) {
     return part_count(target) > count ? part_count(target) - 1 : REFERENCE_NONE;
 }
 
-/** Reads a comment among parts; one that trails belongs to the part `last`, unless that is REFERENCE_NONE. */
-static int read_part_comment(const part_target *target, size_t *place, size_t end, size_t last,
-                             source_text *pending) {
+/** The comment that waits for the part after it, and the part a comment after that belongs to, or REFERENCE_NONE. */
+typedef struct {
+    source_text pending;
+    size_t last;
+} part_comments;
+
+static const part_comments no_comments = {{NULL, 0, 0}, REFERENCE_NONE};
+
+/** Reads a comment among parts; returns the place after it. */
+static size_t read_part_comment(const part_target *target, size_t place, size_t end, part_comments *comments) {
     reference_declaration *declaration = &target->reader->file->declarations[target->declaration];
-    source_text comment;
-    if (!header_reader_comment(target->reader, place, end, &comment)) {
-        return 0;
+    source_text comment = header_reader_comment(target->reader, &place, end);
+    if (comment.start != NULL && !doc_comment_is_trailing(&comment)) {
+        comments->pending = comment;
+    } else if (comment.start != NULL && comments->last != REFERENCE_NONE) {
+        header_give_comment(&declaration->parts[comments->last], &comment);
     }
-    if (doc_comment_is(&comment) && doc_comment_is_trailing(&comment)) {
-        if (last != REFERENCE_NONE) {
-            header_give_comment(&declaration->parts[last], &comment);
-        }
-    } else if (doc_comment_is(&comment)) {
-        *pending = comment;
-    }
-    return 1;
+    return place;
 }
 
 /** Adds the value at `place`, with what is written up to the `,` after it; returns the place of that. */
@@ -55,7 +55,7 @@ static size_t read_value(const part_target *target, size_t place, size_t end, so
     for (; place < end && !header_reader_is(reader, place, ","); place = header_reader_step(reader, place)) {
         if (header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
             source_text comment = header_reader_text(reader, place);
-            pending = pending.start == NULL && doc_comment_is_trailing(&comment) ? comment : pending;
+            pending = pending.start == NULL && header_trailing_comment_at(reader, place) ? comment : pending;
         } else if (!header_reader_is_kind(reader, place, TOKEN_DIRECTIVE)) {
             last = header_reader_step(reader, place) - 1;
         }
@@ -70,20 +70,21 @@ static size_t read_value(const part_target *target, size_t place, size_t end, so
 
 int header_values_read(const part_target *target, size_t place, size_t end) {
     header_reader *reader = target->reader;
-    source_text pending = no_text;
-    size_t last = REFERENCE_NONE;
+    part_comments comments = no_comments;
     while (place < end) {
+        comments = header_follows_line(reader, place) ? no_comments : comments;
         if (header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
-            if (!read_part_comment(target, &place, end, last, &pending)) {
-                return 0;
-            }
-        } else if (header_reader_is(reader, place, ",") || header_reader_is_kind(reader, place, TOKEN_DIRECTIVE)) {
+            place = read_part_comment(target, place, end, &comments);
+        } else if (header_reader_is_kind(reader, place, TOKEN_DIRECTIVE)) {
+            comments = no_comments;
+            place++;
+        } else if (header_reader_is(reader, place, ",")) {
             place++;
         } else if (header_reader_is_kind(reader, place, TOKEN_IDENTIFIER)) {
             size_t count = part_count(target);
-            place = read_value(target, place, end, pending);
-            last = last_since(target, count);
-            pending = no_text;
+            place = read_value(target, place, end, comments.pending);
+            comments = no_comments;
+            comments.last = last_since(target, count);
         } else {
             return header_fail(&reader->fault, header_reader_token(reader, place)->line,
                                "a value of an enum has no name");
@@ -143,40 +144,36 @@ static int add_members(const part_target *target, const header_sentence *sentenc
            (!has_body || read_inner_body(target, sentence, range.count > 0));
 }
 
+/** Reads one statement among members; returns the place after it, or 0, in the reader's fault, when it is broken. */
+static size_t read_member(const part_target *target, size_t place, size_t end, part_comments *comments) {
+    header_sentence sentence;
+    source_text comment = comments->pending;
+    int is_read;
+    *comments = no_comments;
+    is_read = header_sentence_read(target->reader, place, end, &sentence) &&
+              add_members(target, &sentence, comment, &comments->last);
+    header_sentence_free(&sentence);
+    return is_read ? sentence.next : 0;
+}
+
 int header_members_read(const part_target *target, size_t place, size_t end) {
     header_reader *reader = target->reader;
-    source_text pending = no_text;
-    size_t last = REFERENCE_NONE;
-    while (place < end) {
+    part_comments comments = no_comments;
+    while (place > 0 && place < end) {
         size_t lone_end = header_lone_macro_end(reader, place, end);
-        header_sentence sentence;
-        int is_read;
+        comments = header_follows_line(reader, place) ? no_comments : comments;
         if (header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
-            if (!read_part_comment(target, &place, end, last, &pending)) {
-                return 0;
-            }
-            continue;
-        }
-        if (header_reader_is_kind(reader, place, TOKEN_DIRECTIVE) || header_reader_is(reader, place, ";")) {
-            pending = no_text;
+            place = read_part_comment(target, place, end, &comments);
+        } else if (header_reader_is_kind(reader, place, TOKEN_DIRECTIVE) || header_reader_is(reader, place, ";")) {
+            comments = no_comments;
             place++;
-            continue;
-        }
-        if (lone_end > place + 1) {
+        } else if (lone_end > place + 1) {
             header_add_not_shown(reader->file, header_token_range(&reader->tokens, place, lone_end - 1));
-            pending = no_text;
-            last = REFERENCE_NONE;
+            comments = no_comments;
             place = lone_end;
-            continue;
-        }
-        is_read = header_sentence_read(reader, place, end, &sentence) &&
-                  add_members(target, &sentence, pending, &last);
-        place = sentence.next;
-        header_sentence_free(&sentence);
-        pending = no_text;
-        if (!is_read) {
-            return 0;
+        } else {
+            place = read_member(target, place, end, &comments);
         }
     }
-    return 1;
+    return place > 0;
 }
