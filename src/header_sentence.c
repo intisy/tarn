@@ -3,6 +3,7 @@
 #include "doc_comment.h"
 #include "header_reader.h"
 #include "memory.h"
+#include "source_content.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -49,7 +50,8 @@ static int is_line_comment(const lexer_token *token) {
 
 int header_is_documentation(const source_text *comment) {
     return doc_comment_is(comment) && !doc_comment_is_empty(comment) &&
-           comment->length <= HEADER_MAXIMUM_COMMENT_BYTES;
+           comment->length <= HEADER_MAXIMUM_COMMENT_BYTES &&
+           !source_content_is_broken(comment->start, comment->length);
 }
 
 source_text header_reader_comment(const header_reader *reader, size_t *place, size_t end) {

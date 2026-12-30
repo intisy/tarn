@@ -49,7 +49,8 @@ void header_count_name(header_reader *reader, const source_text *name);
 /** Notes text that is left out of the page on purpose; `name` is that of the struct it announces, or no text. */
 void header_pass_over(header_reader *reader, source_text text, source_text name);
 
-/** Whether a comment documents anything; one past HEADER_MAXIMUM_COMMENT_BYTES is left out. */
+/** Whether a comment documents anything; one past HEADER_MAXIMUM_COMMENT_BYTES, or with a byte
+ * that is not UTF-8, is left out. */
 int header_is_documentation(const source_text *comment);
 /**
  * Reads the comment at `*place`; documentation that runs over several `///` lines is one comment. Returns no text for

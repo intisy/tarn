@@ -1,9 +1,8 @@
 #include "source_content.h"
 
-#include "memory.h"
 #include "text.h"
+#include "text_builder.h"
 
-#include <stdlib.h>
 #include <string.h>
 
 /** U+202A to U+202E and U+2066 to U+2069. */
@@ -28,31 +27,43 @@ static size_t skip_byte_order_mark(const char *bytes, size_t length) {
     return length >= 3 && memcmp(bytes, "\xef\xbb\xbf", 3) == 0 ? 3 : 0;
 }
 
-char *source_content_normalize(const char *bytes, size_t length, size_t *normalized_length, size_t *bad_line) {
-    char *text = memory_allocate(length + 1);
+/** How many bytes the character at the start takes; `*is_broken` when they are none, which NUL is not either. */
+static size_t read_character(const char *bytes, size_t length, int *is_broken) {
+    size_t consumed;
+    *is_broken = bytes[0] == '\0' || !text_read_utf8(bytes, length, &consumed);
+    return *is_broken ? 1 : consumed;
+}
+
+char *source_content_normalize(const char *bytes, size_t length, size_t *normalized_length) {
+    text_builder text = {0};
     size_t position = skip_byte_order_mark(bytes, length);
-    size_t written = 0;
-    *bad_line = 1;
     while (position < length) {
-        size_t consumed;
-        if (bytes[position] == '\0' || !text_read_utf8(bytes + position, length - position, &consumed)) {
-            free(text);
-            return NULL;
-        }
-        if (bytes[position] == '\r' && position + 1 < length && bytes[position + 1] == '\n') {
-            position++;
-            continue;
-        }
-        if (is_control(bytes + position, consumed) || is_direction_mark(bytes + position, consumed)) {
-            text[written++] = ' ';
-        } else {
-            memcpy(text + written, bytes + position, consumed);
-            written += consumed;
-        }
-        *bad_line += bytes[position] == '\n';
+        const char *character = bytes + position;
+        int is_broken;
+        size_t consumed = read_character(character, length - position, &is_broken);
         position += consumed;
+        if (is_broken) {
+            text_builder_append_text(&text, SOURCE_CONTENT_BROKEN);
+        } else if (character[0] == '\r' && position < length && bytes[position] == '\n') {
+            continue;
+        } else if (is_control(character, consumed) || is_direction_mark(character, consumed)) {
+            text_builder_append_character(&text, ' ');
+        } else {
+            text_builder_append(&text, character, consumed);
+        }
     }
-    text[written] = '\0';
-    *normalized_length = written;
-    return text;
+    *normalized_length = text.length;
+    return text_builder_take(&text);
+}
+
+int source_content_is_broken(const char *text, size_t length) {
+    static const char broken[] = SOURCE_CONTENT_BROKEN;
+    const char *end = text + length;
+    while ((text = memchr(text, broken[0], (size_t)(end - text))) != NULL) {
+        if (end - text >= (ptrdiff_t)(sizeof broken - 1) && memcmp(text, broken, sizeof broken - 1) == 0) {
+            return 1;
+        }
+        text++;
+    }
+    return 0;
 }

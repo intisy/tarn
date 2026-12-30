@@ -342,12 +342,11 @@ static int read_file(header_reader *reader) {
 }
 
 static int load_content(header_reader *reader, const char *content, size_t length) {
-    size_t bad_line;
     if (length > HEADER_MAXIMUM_BYTES) {
         return header_fail(&reader->fault, 0, "the file holds more than %u bytes", HEADER_MAXIMUM_BYTES);
     }
-    reader->file->content = source_content_normalize(content, length, &reader->file->length, &bad_line);
-    return reader->file->content != NULL || header_fail(&reader->fault, bad_line, "a byte here is not UTF-8");
+    reader->file->content = source_content_normalize(content, length, &reader->file->length);
+    return 1;
 }
 
 int header_read(const char *path, const char *content, size_t length, report *out, reference_file *file) {

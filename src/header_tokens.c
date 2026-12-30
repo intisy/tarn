@@ -2,6 +2,7 @@
 
 #include "header_reader.h"
 #include "memory.h"
+#include "source_content.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -32,7 +33,7 @@ typedef struct {
     size_t level_count;
     size_t brackets[HEADER_MAXIMUM_DEPTH];
     size_t bracket_count;
-    /** 1 until the first condition was read, which alone can be the include guard. */
+    /** 1 until the first condition or declaration was read, which alone can be the include guard. */
     int may_open_guard;
     /** 1 while the line just read is the condition of what may be the include guard. */
     int follows_guard;
@@ -239,27 +240,73 @@ static int read_condition(token_reader *reader, const source_text *directive, in
     return 0;
 }
 
-/** Whether a line defines, as nothing, a name that the condition before it asks for. */
-static int is_guard_definition(const token_reader *reader, const source_text *directive) {
+static int is_named_in(const source_text *directive, const lexer_token *name) {
     tarn_lexer lexer;
-    lexer_token word = header_directive_open(directive, &lexer);
-    lexer_token name = lexer_next(&lexer);
     lexer_token asked;
-    const source_text *opening = &reader->levels[reader->level_count - 1].opening;
-    if (!lexer_token_is(&word, "define") || name.kind != TOKEN_IDENTIFIER || lexer_next(&lexer).kind != TOKEN_END) {
-        return 0;
-    }
-    for (asked = header_directive_open(opening, &lexer); asked.kind != TOKEN_END; asked = lexer_next(&lexer)) {
-        if (asked.length == name.length && memcmp(asked.start, name.start, name.length) == 0) {
+    for (asked = header_directive_open(directive, &lexer); asked.kind != TOKEN_END; asked = lexer_next(&lexer)) {
+        if (asked.length == name->length && memcmp(asked.start, name->start, name->length) == 0) {
             return 1;
         }
     }
     return 0;
 }
 
+/** Whether a line defines, not as a function, a name that the condition before it asks for. */
+static int may_be_guard(const token_reader *reader, const source_text *directive, int *has_value) {
+    tarn_lexer lexer;
+    lexer_token word = header_directive_open(directive, &lexer);
+    lexer_token name = lexer_next(&lexer);
+    int is_function = lexer.position < lexer.length && lexer.text[lexer.position] == '(';
+    *has_value = lexer_next(&lexer).kind != TOKEN_END;
+    return lexer_token_is(&word, "define") && name.kind == TOKEN_IDENTIFIER && !is_function &&
+           is_named_in(&reader->levels[reader->level_count - 1].opening, &name);
+}
+
+/** What a line does to the depth of conditions: 1, -1, or 0 for a line that is no `#if` or `#endif`. */
+static int depth_change(const lexer_token *token, int *is_branch) {
+    source_text directive = header_token_text(token);
+    tarn_lexer lexer;
+    lexer_token word = header_directive_open(&directive, &lexer);
+    *is_branch = word.length > 2 && memcmp(word.start, "el", 2) == 0;
+    if (lexer_token_is(&word, "endif")) {
+        return -1;
+    }
+    return word.length >= 2 && memcmp(word.start, "if", 2) == 0;
+}
+
+/**
+ * Whether the condition a definition stands in holds more than it, and, for one with a value, everything after it: a
+ * guard holds the header, while a condition around the definition alone gives a constant what it is unless another
+ * file did.
+ */
+static int holds_header(const token_reader *reader, const source_text *directive, int has_value) {
+    const char *after = directive->start + directive->length;
+    tarn_lexer lexer;
+    lexer_token token;
+    size_t depth = 1;
+    int holds_more = 0;
+    int is_branch = 0;
+    lexer_init(&lexer, after, (size_t)(reader->file->content + reader->file->length - after), LEXER_C_DECLARATIONS);
+    for (token = lexer_next(&lexer); token.kind != TOKEN_END && depth > 0; token = lexer_next(&lexer)) {
+        if (token.kind == TOKEN_DIRECTIVE) {
+            depth += (size_t)depth_change(&token, &is_branch);
+            if (is_branch && depth == 1) {
+                return 0;
+            }
+        }
+        holds_more = holds_more || (token.kind != TOKEN_COMMENT && depth > 0);
+    }
+    while (token.kind == TOKEN_COMMENT) {
+        token = lexer_next(&lexer);
+    }
+    return holds_more && (!has_value || token.kind == TOKEN_END);
+}
+
 static int skip_guard(token_reader *reader, const source_text *directive) {
     condition_level *level;
-    if (!reader->follows_guard || !is_guard_definition(reader, directive)) {
+    int has_value;
+    if (!reader->follows_guard || !may_be_guard(reader, directive, &has_value) ||
+        !holds_header(reader, directive, has_value)) {
         return 0;
     }
     level = &reader->levels[reader->level_count - 1];
@@ -372,7 +419,35 @@ static int keep_token(token_reader *reader, const lexer_token *token) {
     return match_bracket(reader, out->count++);
 }
 
+/** Whether a token holds a broken character; one outside strings comes as punctuation, byte by byte. */
+static int is_token_broken(const lexer_token *token) {
+    int is_first_byte = token->length == 1 && token->start[0] == SOURCE_CONTENT_BROKEN[0];
+    return source_content_is_broken(token->start, is_first_byte ? strlen(SOURCE_CONTENT_BROKEN) : token->length);
+}
+
+/** Whether code can be shown as it was written; a comment that cannot is left out later. */
+static int is_code_whole(const lexer_token *token) {
+    source_text directive = header_token_text(token);
+    tarn_lexer lexer;
+    lexer_token part;
+    if (token->kind == TOKEN_COMMENT || !is_token_broken(token)) {
+        return 1;
+    }
+    if (token->kind != TOKEN_DIRECTIVE) {
+        return 0;
+    }
+    for (part = header_directive_open(&directive, &lexer); part.kind != TOKEN_END; part = lexer_next(&lexer)) {
+        if (part.kind != TOKEN_COMMENT && is_token_broken(&part)) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 static int read_token(token_reader *reader, const lexer_token *token) {
+    if (hidden_by(reader) == BRANCH_SHOWN && !is_code_whole(token)) {
+        return header_fail(reader->fault, token->line, "a byte here is not UTF-8");
+    }
     if (token->kind == TOKEN_DIRECTIVE) {
         source_text directive = header_token_text(token);
         int is_condition;
@@ -389,7 +464,7 @@ static int read_token(token_reader *reader, const lexer_token *token) {
     }
     if (token->kind != TOKEN_COMMENT) {
         reader->follows_guard = 0;
-        reader->may_open_guard = 0;
+        reader->may_open_guard = reader->may_open_guard && token->kind == TOKEN_DIRECTIVE;
     }
     switch (hidden_by(reader)) {
     case BRANCH_DEAD:
