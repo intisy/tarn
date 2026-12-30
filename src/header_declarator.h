@@ -43,15 +43,12 @@ typedef struct {
  */
 header_declarator header_declarator_read(const header_statement *statement, size_t first, size_t end, int has_type);
 
-typedef enum { PARAMETERS_READ, PARAMETERS_HIDDEN, PARAMETERS_REFUSED } parameters_result;
-
 /**
- * Reads the parameters of the `(` at an index into an entry. They are hidden when a macro takes them as one argument or
- * one of them can be read in two ways, and refused, in the fault, past HEADER_MAXIMUM_LIST.
+ * Reads the parameters of the `(` at an index into an entry. Returns 0 when they cannot be shown: a macro takes them as
+ * one argument, one of them can be read in two ways, or they are more than HEADER_MAXIMUM_LIST.
  */
-parameters_result header_parameters_read(const header_statement *statement, size_t opening, reference_entry *entry,
-                                         header_fault *fault);
-/** Appends one parameter; returns 0, in the fault, when that is one too many. */
-int header_add_parameter(reference_entry *entry, source_text name, header_fault *fault);
+int header_parameters_read(const header_statement *statement, size_t opening, reference_entry *entry);
+/** Appends one parameter; returns 0 when that is one too many. */
+int header_add_parameter(reference_entry *entry, source_text name);
 
 #endif

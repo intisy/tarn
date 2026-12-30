@@ -214,8 +214,7 @@ int header_sentence_read(header_reader *reader, size_t place, size_t end, header
         has_value = has_value || header_reader_is(reader, place, "=");
         place = after;
     }
-    return header_fail(&reader->fault, header_reader_token(reader, sentence->first)->line,
-                       "the declaration here never ends");
+    return 0;
 }
 
 void header_sentence_free(header_sentence *sentence) {
@@ -262,8 +261,8 @@ int header_next_declarator(header_reader *reader, const header_sentence *sentenc
     }
     range->end = header_statement_find(statement, range->first, statement->count, ",");
     if (range->count++ == HEADER_MAXIMUM_LIST) {
-        return header_fail(&reader->fault, header_reader_token(reader, sentence->first)->line,
-                           "a list holds more than %u names", HEADER_MAXIMUM_LIST);
+        header_add_not_shown(reader->file, header_sentence_text(reader, sentence));
+        return 0;
     }
     return 1;
 }
@@ -307,30 +306,24 @@ source_text header_declarator_comment(const header_reader *reader, const header_
     return before.start != NULL ? before : comment_after(reader, name, end);
 }
 
-int header_declared_entry(header_reader *reader, const header_sentence *sentence, size_t first, size_t end,
-                          int has_type, declared_entry *out) {
+void header_declared_entry(header_reader *reader, const header_sentence *sentence, size_t first, size_t end,
+                           int has_type, declared_entry *out) {
     const header_statement *statement = &sentence->tokens;
     header_declarator declarator = header_declarator_read(statement, first, end, has_type);
-    parameters_result parameters = PARAMETERS_READ;
     out->is_shown = 0;
     out->is_function = declarator.is_function;
     if (declarator.name == REFERENCE_NONE || declarator.is_ambiguous) {
         if (declarator.is_ambiguous || header_statement_find(statement, first, end, ":") == end) {
             header_add_not_shown(reader->file, header_sentence_text(reader, sentence));
         }
-        return 1;
+        return;
     }
     out->entry = header_new_entry(reader, header_statement_text(statement, declarator.name),
                                   header_sentence_text(reader, sentence), sentence->first);
-    if (declarator.parameters != REFERENCE_NONE) {
-        parameters = header_parameters_read(statement, declarator.parameters, &out->entry, &reader->fault);
-    }
-    out->is_shown = parameters == PARAMETERS_READ;
+    out->is_shown = declarator.parameters == REFERENCE_NONE ||
+                    header_parameters_read(statement, declarator.parameters, &out->entry);
     if (!out->is_shown) {
         free(out->entry.parameters);
-    }
-    if (parameters == PARAMETERS_HIDDEN) {
         header_add_not_shown(reader->file, header_sentence_text(reader, sentence));
     }
-    return parameters != PARAMETERS_REFUSED;
 }

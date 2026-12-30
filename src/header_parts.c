@@ -68,7 +68,17 @@ static size_t read_value(const part_target *target, size_t place, size_t end, so
     return place;
 }
 
-int header_values_read(const part_target *target, size_t place, size_t end) {
+/** Records what stands where a value has to as not shown; returns the place of the `,` after it. */
+static size_t pass_over_value(const part_target *target, size_t place, size_t end) {
+    size_t first = place;
+    while (place < end && !header_reader_is(target->reader, place, ",")) {
+        place = header_reader_step(target->reader, place);
+    }
+    header_add_not_shown(target->reader->file, header_token_range(&target->reader->tokens, first, place - 1));
+    return place;
+}
+
+void header_values_read(const part_target *target, size_t place, size_t end) {
     header_reader *reader = target->reader;
     part_comments comments = no_comments;
     while (place < end) {
@@ -86,23 +96,23 @@ int header_values_read(const part_target *target, size_t place, size_t end) {
             comments = no_comments;
             comments.last = last_since(target, count);
         } else {
-            return header_fail(&reader->fault, header_reader_token(reader, place)->line,
-                               "a value of an enum has no name");
+            place = pass_over_value(target, place, end);
+            comments = no_comments;
         }
     }
-    return 1;
 }
 
 /** Reads the members inside a member. Those of one without a name are members of what holds it, as in C. */
-static int read_inner_body(const part_target *target, const header_sentence *sentence, int has_name) {
+static void read_inner_body(const part_target *target, const header_sentence *sentence, int has_name) {
     part_target inner = *target;
     size_t open = sentence->tokens.places[sentence->body];
     size_t close = target->reader->tokens.items[open].partner;
     inner.depth += has_name ? 1 : 0;
     if (header_statement_is(&sentence->tokens, sentence->keyword, "enum")) {
-        return header_values_read(&inner, open + 1, close);
+        header_values_read(&inner, open + 1, close);
+    } else {
+        header_members_read(&inner, open + 1, close);
     }
-    return header_members_read(&inner, open + 1, close);
 }
 
 /** Adds a struct without a name inside another for the sake of its comment, under its keyword. */
@@ -115,7 +125,8 @@ static void add_unnamed_member(const part_target *target, const header_sentence 
 }
 
 /** Adds what a statement declares; `last` is the part of its last name, or REFERENCE_NONE when that is not shown. */
-static int add_members(const part_target *target, const header_sentence *sentence, source_text comment, size_t *last) {
+static void add_members(const part_target *target, const header_sentence *sentence, source_text comment,
+                        size_t *last) {
     declarator_range range = {0, 0, 0};
     int has_body = sentence->body != REFERENCE_NONE;
     *last = REFERENCE_NONE;
@@ -129,10 +140,8 @@ static int add_members(const part_target *target, const header_sentence *sentenc
     }
     while (header_next_declarator(target->reader, sentence, &range)) {
         declared_entry declared;
-        if (!header_declared_entry(target->reader, sentence, range.first, range.end, !has_body && range.count == 1,
-                                   &declared)) {
-            return 0;
-        }
+        header_declared_entry(target->reader, sentence, range.first, range.end, !has_body && range.count == 1,
+                              &declared);
         if (declared.is_shown) {
             declared.entry.comment = header_declarator_comment(target->reader, sentence, &range);
             header_give_comment(&declared.entry, &comment);
@@ -140,26 +149,32 @@ static int add_members(const part_target *target, const header_sentence *sentenc
         }
         *last = declared.is_shown ? part_count(target) - 1 : REFERENCE_NONE;
     }
-    return target->reader->fault.text[0] == '\0' &&
-           (!has_body || read_inner_body(target, sentence, range.count > 0));
+    if (has_body) {
+        read_inner_body(target, sentence, range.count > 0);
+    }
 }
 
-/** Reads one statement among members; returns the place after it, or 0, in the reader's fault, when it is broken. */
+/** Reads one statement among members, or records what has no end before that of the body; returns the place after it. */
 static size_t read_member(const part_target *target, size_t place, size_t end, part_comments *comments) {
+    header_reader *reader = target->reader;
     header_sentence sentence;
     source_text comment = comments->pending;
-    int is_read;
+    size_t next = end;
     *comments = no_comments;
-    is_read = header_sentence_read(target->reader, place, end, &sentence) &&
-              add_members(target, &sentence, comment, &comments->last);
+    if (header_sentence_read(reader, place, end, &sentence)) {
+        add_members(target, &sentence, comment, &comments->last);
+        next = sentence.next;
+    } else {
+        header_add_not_shown(reader->file, header_token_range(&reader->tokens, place, end - 1));
+    }
     header_sentence_free(&sentence);
-    return is_read ? sentence.next : 0;
+    return next;
 }
 
-int header_members_read(const part_target *target, size_t place, size_t end) {
+void header_members_read(const part_target *target, size_t place, size_t end) {
     header_reader *reader = target->reader;
     part_comments comments = no_comments;
-    while (place > 0 && place < end) {
+    while (place < end) {
         size_t lone_end = header_lone_macro_end(reader, place, end);
         comments = header_follows_line(reader, place) ? no_comments : comments;
         if (header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
@@ -175,5 +190,4 @@ int header_members_read(const part_target *target, size_t place, size_t end) {
             place = read_member(target, place, end, &comments);
         }
     }
-    return place > 0;
 }

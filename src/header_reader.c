@@ -79,8 +79,8 @@ static source_text aggregate_name(const header_sentence *sentence, source_text t
     return header_statement_text(statement, first.name);
 }
 
-static int add_aggregate(header_reader *reader, const header_sentence *sentence, size_t *declarators,
-                         source_text comment) {
+static void add_aggregate(header_reader *reader, const header_sentence *sentence, size_t *declarators,
+                          source_text comment) {
     const header_statement *statement = &sentence->tokens;
     int is_enum = header_statement_is(statement, sentence->keyword, "enum");
     size_t open = statement->places[sentence->body];
@@ -93,14 +93,18 @@ static int add_aggregate(header_reader *reader, const header_sentence *sentence,
     if (name.start == NULL && !is_enum) {
         header_add_not_shown(reader->file, header_sentence_text(reader, sentence));
         *declarators = statement->count;
-        return 1;
+        return;
     }
     entry = header_new_entry(reader, name.start == NULL ? header_statement_text(statement, sentence->keyword) : name,
                              header_sentence_text(reader, sentence), sentence->first);
     entry.comment = comment;
     target.declaration = add_declaration(reader, is_enum ? REFERENCE_ENUM : REFERENCE_RECORD, entry);
     reader->file->declarations[target.declaration].is_anonymous = name.start == NULL;
-    return is_enum ? header_values_read(&target, open + 1, close) : header_members_read(&target, open + 1, close);
+    if (is_enum) {
+        header_values_read(&target, open + 1, close);
+    } else {
+        header_members_read(&target, open + 1, close);
+    }
 }
 
 /** Whether a statement only says that a struct exists, as `struct pond;`. */
@@ -133,46 +137,42 @@ static int ends_in_doubtful_word(const header_sentence *sentence, size_t declara
            declarators == header_statement_step(statement, sentence->body) && declarators + 1 == statement->count;
 }
 
-static int add_items(header_reader *reader, const header_sentence *sentence, source_text comment) {
+static void add_items(header_reader *reader, const header_sentence *sentence, source_text comment) {
     const header_statement *statement = &sentence->tokens;
     declarator_range range = {0, 0, 0};
     int has_body = sentence->body != REFERENCE_NONE;
     if (declares_nothing(statement)) {
         header_pass_over(reader, header_sentence_text(reader, sentence), no_text);
-        return 1;
+        return;
     }
     if (is_forward(statement)) {
         add_forward(reader, sentence, comment);
-        return 1;
+        return;
     }
-    if (has_body && !add_aggregate(reader, sentence, &range.first, comment)) {
-        return 0;
+    if (has_body) {
+        add_aggregate(reader, sentence, &range.first, comment);
     }
     if (ends_in_doubtful_word(sentence, range.first)) {
         header_add_not_shown(reader->file, header_statement_text(statement, range.first));
-        return 1;
+        return;
     }
     while (header_next_declarator(reader, sentence, &range)) {
         declared_entry declared;
         reader->last_declaration = REFERENCE_NONE;
-        if (!header_declared_entry(reader, sentence, range.first, range.end, !has_body && range.count == 1,
-                                   &declared)) {
-            return 0;
-        }
+        header_declared_entry(reader, sentence, range.first, range.end, !has_body && range.count == 1, &declared);
         if (declared.is_shown) {
             declared.entry.comment = header_declarator_comment(reader, sentence, &range);
             header_give_comment(&declared.entry, &comment);
             add_declaration(reader, declared_kind(statement, &declared), declared.entry);
         }
     }
-    return reader->fault.text[0] == '\0';
 }
 
-/** Reads the names between the brackets of a macro, up to its `)`. */
-static int read_macro_parameters(tarn_lexer *lexer, reference_entry *entry, header_fault *fault) {
+/** Reads the names between the brackets of a macro, up to its `)`; returns 0 when they are too many. */
+static int read_macro_parameters(tarn_lexer *lexer, reference_entry *entry) {
     lexer_token token = lexer_next(lexer);
     for (; token.kind != TOKEN_END && !lexer_token_is(&token, ")"); token = lexer_next(lexer)) {
-        if (token.kind == TOKEN_IDENTIFIER && !header_add_parameter(entry, header_token_text(&token), fault)) {
+        if (token.kind == TOKEN_IDENTIFIER && !header_add_parameter(entry, header_token_text(&token))) {
             return 0;
         }
         entry->is_variadic = entry->is_variadic || lexer_token_is(&token, ".");
@@ -197,37 +197,33 @@ static void read_line_comments(reference_file *file, tarn_lexer *lexer, referenc
 }
 
 /** Reads a `#define` as an item; any other line but `#undef`, which takes one away again, declares nothing. */
-static int read_definition(header_reader *reader, size_t place, source_text comment) {
+static void read_definition(header_reader *reader, size_t place, source_text comment) {
     source_text line = header_reader_text(reader, place);
     tarn_lexer lexer;
     lexer_token word = header_directive_open(&line, &lexer);
     lexer_token name = lexer_next(&lexer);
     reference_entry entry;
-    if (!lexer_token_is(&word, "define")) {
-        if (!lexer_token_is(&word, "undef")) {
-            header_pass_over(reader, line, no_text);
-        }
-        return 1;
+    if (!lexer_token_is(&word, "define") && !lexer_token_is(&word, "undef")) {
+        header_pass_over(reader, line, no_text);
     }
-    if (name.kind != TOKEN_IDENTIFIER) {
-        return header_fail(&reader->fault, word.line, "the #define here has no name");
+    if (!lexer_token_is(&word, "define") || name.kind != TOKEN_IDENTIFIER) {
+        return;
     }
     entry = header_new_entry(reader, header_token_text(&name), line, place);
     entry.comment = comment;
     if (lexer.position < lexer.length && lexer.text[lexer.position] == '(') {
         lexer_next(&lexer);
-        if (!read_macro_parameters(&lexer, &entry, &reader->fault)) {
+        if (!read_macro_parameters(&lexer, &entry)) {
             free(entry.parameters);
-            return 0;
+            return;
         }
     }
     read_line_comments(reader->file, &lexer, &entry);
     add_declaration(reader, REFERENCE_CONSTANT, entry);
-    return 1;
 }
 
 /** Reads the `#define` lines inside a statement, each with the comment right before it. */
-static int read_inner_definitions(header_reader *reader, size_t place, size_t end) {
+static void read_inner_definitions(header_reader *reader, size_t place, size_t end) {
     source_text pending = no_text;
     while (place < end) {
         pending = header_follows_line(reader, place) ? no_text : pending;
@@ -236,26 +232,30 @@ static int read_inner_definitions(header_reader *reader, size_t place, size_t en
             pending = comment.start == NULL || doc_comment_is_trailing(&comment) ? pending : comment;
             continue;
         }
-        if (header_reader_is_kind(reader, place, TOKEN_DIRECTIVE) && !read_definition(reader, place, pending)) {
-            return 0;
+        if (header_reader_is_kind(reader, place, TOKEN_DIRECTIVE)) {
+            read_definition(reader, place, pending);
         }
         pending = no_text;
         place++;
     }
-    return 1;
 }
 
 static int read_item(header_reader *reader, size_t *place) {
     header_sentence sentence;
     source_text comment = take_pending(reader);
-    int is_read = header_sentence_read(reader, *place, reader->tokens.count, &sentence) &&
-                  add_items(reader, &sentence, comment);
-    size_t last = reader->last_declaration;
-    is_read = is_read && read_inner_definitions(reader, sentence.first, sentence.last);
+    size_t last;
+    if (!header_sentence_read(reader, *place, reader->tokens.count, &sentence)) {
+        header_sentence_free(&sentence);
+        return header_fail(&reader->fault, header_reader_token(reader, *place)->line,
+                           "the declaration here never ends");
+    }
+    add_items(reader, &sentence, comment);
+    last = reader->last_declaration;
+    read_inner_definitions(reader, sentence.first, sentence.last);
     reader->last_declaration = last;
     *place = sentence.next;
     header_sentence_free(&sentence);
-    return is_read;
+    return 1;
 }
 
 static int read_next(header_reader *reader, size_t *place) {
@@ -270,7 +270,8 @@ static int read_next(header_reader *reader, size_t *place) {
     }
     reader->last_declaration = REFERENCE_NONE;
     if (header_reader_is_kind(reader, *place, TOKEN_DIRECTIVE)) {
-        return read_definition(reader, (*place)++, take_pending(reader));
+        read_definition(reader, (*place)++, take_pending(reader));
+        return 1;
     }
     if (header_reader_is(reader, *place, "extern") && header_reader_is_kind(reader, *place + 1, TOKEN_STRING)) {
         int is_block = header_reader_is(reader, *place + 2, "{");

@@ -301,9 +301,9 @@ header_declarator header_declarator_read(const header_statement *statement, size
     return result;
 }
 
-int header_add_parameter(reference_entry *entry, source_text name, header_fault *fault) {
+int header_add_parameter(reference_entry *entry, source_text name) {
     if (entry->parameter_count == HEADER_MAXIMUM_LIST) {
-        return header_fail(fault, name.line, "a list holds more than %u names", HEADER_MAXIMUM_LIST);
+        return 0;
     }
     entry->parameters = memory_make_room(entry->parameters, entry->parameter_count, &entry->parameter_capacity,
                                          sizeof *entry->parameters);
@@ -315,46 +315,42 @@ static int is_ellipsis(const header_statement *statement, size_t first, size_t e
     return end - first == 3 && header_statement_is(statement, first, ".");
 }
 
-static parameters_result read_parameter(const header_statement *statement, size_t first, size_t end,
-                                        reference_entry *entry, header_fault *fault) {
+static int read_parameter(const header_statement *statement, size_t first, size_t end, reference_entry *entry) {
     header_declarator declarator;
-    source_text name;
+    size_t place = statement->places[first];
+    source_text name = header_token_range(statement->tokens, place, place);
     if (is_ellipsis(statement, first, end)) {
         entry->is_variadic = 1;
-        return PARAMETERS_READ;
+        return 1;
     }
     declarator = header_declarator_read(statement, first, end, 1);
     if (declarator.is_ambiguous && declarator.name == REFERENCE_NONE) {
-        return PARAMETERS_HIDDEN;
+        return 0;
     }
     if (declarator.name != REFERENCE_NONE) {
-        size_t place = statement->places[declarator.name];
+        place = statement->places[declarator.name];
         name = header_token_range(statement->tokens, place, place);
     } else {
-        name = header_token_range(statement->tokens, statement->places[first], statement->places[first]);
         name.length = 0;
     }
-    return header_add_parameter(entry, name, fault) ? PARAMETERS_READ : PARAMETERS_REFUSED;
+    return header_add_parameter(entry, name);
 }
 
-parameters_result header_parameters_read(const header_statement *statement, size_t opening, reference_entry *entry,
-                                         header_fault *fault) {
+int header_parameters_read(const header_statement *statement, size_t opening, reference_entry *entry) {
     size_t end = header_statement_step(statement, opening) - 1;
     size_t first = opening + 1;
     if (end - first == 1 && header_statement_is(statement, first, "void")) {
-        return PARAMETERS_READ;
+        return 1;
     }
     if (header_statement_is(statement, first, "(") && header_statement_step(statement, first) == end) {
-        return PARAMETERS_HIDDEN;
+        return 0;
     }
     while (first < end) {
         size_t comma = header_statement_find(statement, first, end, ",");
-        parameters_result result =
-            comma > first ? read_parameter(statement, first, comma, entry, fault) : PARAMETERS_READ;
-        if (result != PARAMETERS_READ) {
-            return result;
+        if (comma > first && !read_parameter(statement, first, comma, entry)) {
+            return 0;
         }
         first = comma + 1;
     }
-    return PARAMETERS_READ;
+    return 1;
 }

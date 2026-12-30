@@ -402,8 +402,6 @@ static void broken_headers_are_refused_with_their_place(const char *work_folder)
     expect_findings("\n/* a\n\n", "refused include/pond.h:2 header-unreadable the comment here is never closed\n");
     expect_findings("\nint a = \"b\n;", "refused include/pond.h:2 header-unreadable the string here is never closed\n");
     expect_findings("int a;\nint b\n", "refused include/pond.h:2 header-unreadable the declaration here never ends\n");
-    expect_findings("struct a { int b };", "refused include/pond.h:1 header-unreadable the declaration here never ends\n");
-    expect_findings("enum a { 1 };", "refused include/pond.h:1 header-unreadable a value of an enum has no name\n");
     expect_findings("\n#if A\n", "refused include/pond.h:2 header-unreadable the condition here is never closed\n");
     expect_findings("\n#endif\n", "refused include/pond.h:2 header-unreadable #endif without a condition\n");
     expect_findings("#if A\n#else\n#elif B\n#endif\n",
@@ -416,6 +414,21 @@ static void broken_headers_are_refused_with_their_place(const char *work_folder)
     text_builder_free(&deep);
 }
 
+/** Expects an outline that begins with one item and the start of what is not shown. */
+static void expect_outline_of_two(const char *header, const char *start) {
+    char *actual = outline_of(header);
+    EXPECT_TRUE(strncmp(actual, start, strlen(start)) == 0);
+    free(actual);
+}
+
+static void one_unreadable_declaration_leaves_the_others(const char *work_folder) {
+    (void)work_folder;
+    expect_outline("typedef struct { OBJECT_HEAD } thing;\nint a;\n", "S thing()\nV a()\n? OBJECT_HEAD\n");
+    expect_outline("struct a { int b; struct { int c } d; int e };\nint f;\n", "S a(){b,d}\nV f()\n? int c\n? int e\n");
+    expect_outline("enum a { 1, B, = (C, D), E };\nint f;\n", "E a(){B,E}\nV f()\n? 1\n? = (C, D)\n");
+    expect_outline("#define\n#define 1\nint a;\n", "V a()\n? #define\n? #define 1\n");
+}
+
 static void limits_refuse_what_is_past_them(const char *work_folder) {
     text_builder text = {0};
     size_t count;
@@ -426,7 +439,24 @@ static void limits_refuse_what_is_past_them(const char *work_folder) {
         text_builder_append_text(&text, count > 0 ? ",int b" : "int b");
     }
     text_builder_append_text(&text, ");");
-    expect_findings(text.text, "refused include/pond.h:1 header-unreadable a list holds more than 256 names\n");
+    text_builder_append_text(&text, "int c(void);");
+    expect_outline_of_two(text.text, "F c()\n? int a(");
+    text_builder_free(&text);
+    text_builder_append_text(&text, "#define A(");
+    for (count = 0; count <= HEADER_MAXIMUM_LIST; count++) {
+        text_builder_append_text(&text, count > 0 ? ",b" : "b");
+    }
+    text_builder_append_text(&text, ")\nint c(void);");
+    expect_outline_of_two(text.text, "F c()\n? #define A(");
+    text_builder_free(&text);
+    text_builder_append_text(&text, "int c");
+    for (count = 0; count <= HEADER_MAXIMUM_LIST; count++) {
+        text_builder_append_text(&text, ",c");
+    }
+    text_builder_append_text(&text, ";");
+    findings = outline_of(text.text);
+    EXPECT_HAS(findings, "V c()\n? int c,c");
+    free(findings);
     text_builder_free(&text);
     text_builder_append_text(&text, "/**");
     while (text.length < HEADER_MAXIMUM_COMMENT_BYTES) {
@@ -799,6 +829,7 @@ static const test_case cases[] = {
     {"no-comment-crosses-a-line-of-the-preprocessor", no_comment_crosses_a_line_of_the_preprocessor},
     {"a-comment-that-says-nothing-is-none", a_comment_that_says_nothing_is_none},
     {"broken-headers-are-refused-with-their-place", broken_headers_are_refused_with_their_place},
+    {"one-unreadable-declaration-leaves-the-others", one_unreadable_declaration_leaves_the_others},
     {"limits-refuse-what-is-past-them", limits_refuse_what_is_past_them},
     {"a-page-past-its-limit-is-refused", a_page_past_its_limit_is_refused},
     {"names-in-a-comment-become-links", names_in_a_comment_become_links},

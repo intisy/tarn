@@ -61,7 +61,7 @@ void header_give_comment(reference_entry *entry, const source_text *comment);
 /** The place after a macro nothing after it goes on from, or `place` when none stands there. */
 size_t header_lone_macro_end(const header_reader *reader, size_t place, size_t end);
 
-/** Reads from `place` through the `;` or the function body that ends the statement; 0, in the fault, without one. */
+/** Reads from `place` through the `;` or the function body that ends the statement; 0 when neither stands before `end`. */
 int header_sentence_read(header_reader *reader, size_t place, size_t end, header_sentence *sentence);
 void header_sentence_free(header_sentence *sentence);
 source_text header_sentence_text(const header_reader *reader, const header_sentence *sentence);
@@ -78,7 +78,7 @@ typedef struct {
     size_t count;
 } declarator_range;
 
-/** Goes on to the next declarator; returns 0 after the last, and past HEADER_MAXIMUM_LIST in the fault. */
+/** Goes on to the next declarator; returns 0 after the last. Those past HEADER_MAXIMUM_LIST are recorded as not shown. */
 int header_next_declarator(header_reader *reader, const header_sentence *sentence, declarator_range *range);
 
 /** The comment one declarator has inside its statement: right before its name, or after it and opened with `<`. */
@@ -92,8 +92,8 @@ typedef struct {
     int is_function;
 } declared_entry;
 
-/** Reads the declarator in [first, end) of a statement, or records the statement as not shown; 0 past a limit. */
-int header_declared_entry(header_reader *reader, const header_sentence *sentence, size_t first, size_t end,
-                          int has_type, declared_entry *out);
+/** Reads the declarator in [first, end) of a statement, or records the statement as not shown. */
+void header_declared_entry(header_reader *reader, const header_sentence *sentence, size_t first, size_t end,
+                           int has_type, declared_entry *out);
 
 #endif
