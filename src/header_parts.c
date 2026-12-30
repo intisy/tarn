@@ -1,0 +1,168 @@
+#include "header_parts.h"
+
+#include "doc_comment.h"
+#include "memory.h"
+
+static const source_text no_text = {NULL, 0, 0};
+
+static reference_entry *add_part(const part_target *target, reference_entry entry) {
+    reference_declaration *declaration = &target->reader->file->declarations[target->declaration];
+    entry.depth = target->depth;
+    declaration->parts = memory_make_room(declaration->parts, declaration->part_count, &declaration->part_capacity,
+                                          sizeof *declaration->parts);
+    declaration->parts[declaration->part_count] = entry;
+    return &declaration->parts[declaration->part_count++];
+}
+
+static size_t part_count(const part_target *target) {
+    return target->reader->file->declarations[target->declaration].part_count;
+}
+
+/** Reads a comment among parts; one that trails belongs to the parts from `previous` on. */
+static int read_part_comment(const part_target *target, size_t *place, size_t end, size_t previous,
+                             source_text *pending) {
+    reference_declaration *declaration = &target->reader->file->declarations[target->declaration];
+    source_text comment;
+    if (!header_reader_comment(target->reader, place, end, &comment)) {
+        return 0;
+    }
+    if (doc_comment_is(&comment) && doc_comment_is_trailing(&comment)) {
+        for (; previous < declaration->part_count; previous++) {
+            header_give_comment(&declaration->parts[previous], &comment);
+        }
+    } else if (doc_comment_is(&comment)) {
+        *pending = comment;
+    }
+    return 1;
+}
+
+/** Adds the value at `place`, with what is written up to the `,` after it; returns the place of that. */
+static size_t read_value(const part_target *target, size_t place, size_t end, source_text pending) {
+    header_reader *reader = target->reader;
+    size_t last = place;
+    size_t first = place;
+    reference_entry entry;
+    if (header_reader_is(reader, place + 1, "(")) {
+        size_t after = header_reader_step(reader, place + 1);
+        header_add_not_shown(reader->file, header_token_range(&reader->tokens, place, after - 1));
+        return after;
+    }
+    for (; place < end && !header_reader_is(reader, place, ","); place = header_reader_step(reader, place)) {
+        if (header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
+            source_text comment = header_reader_text(reader, place);
+            pending = pending.start == NULL && doc_comment_is_trailing(&comment) ? comment : pending;
+        } else if (!header_reader_is_kind(reader, place, TOKEN_DIRECTIVE)) {
+            last = header_reader_step(reader, place) - 1;
+        }
+    }
+    entry = header_new_entry(reader, header_reader_text(reader, first),
+                             header_token_range(&reader->tokens, first, last), first);
+    entry.comment = pending;
+    entry.is_global = 1;
+    add_part(target, entry);
+    return place;
+}
+
+int header_values_read(const part_target *target, size_t place, size_t end) {
+    header_reader *reader = target->reader;
+    source_text pending = no_text;
+    while (place < end) {
+        if (header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
+            size_t count = part_count(target);
+            if (!read_part_comment(target, &place, end, count == 0 ? 0 : count - 1, &pending)) {
+                return 0;
+            }
+        } else if (header_reader_is(reader, place, ",") || header_reader_is_kind(reader, place, TOKEN_DIRECTIVE)) {
+            place++;
+        } else if (header_reader_is_kind(reader, place, TOKEN_IDENTIFIER)) {
+            place = read_value(target, place, end, pending);
+            pending = no_text;
+        } else {
+            return header_fail(&reader->fault, header_reader_token(reader, place)->line,
+                               "a value of an enum has no name");
+        }
+    }
+    return 1;
+}
+
+/** Reads the members inside a member. Those of one without a name are members of what holds it, as in C. */
+static int read_inner_body(const part_target *target, const header_sentence *sentence, int has_name) {
+    part_target inner = *target;
+    size_t open = sentence->tokens.places[sentence->body];
+    size_t close = target->reader->tokens.items[open].partner;
+    inner.depth += has_name ? 1 : 0;
+    if (header_statement_is(&sentence->tokens, sentence->keyword, "enum")) {
+        return header_values_read(&inner, open + 1, close);
+    }
+    return header_members_read(&inner, open + 1, close);
+}
+
+/** Adds a struct without a name inside another for the sake of its comment, under its keyword. */
+static void add_unnamed_member(const part_target *target, const header_sentence *sentence, source_text comment) {
+    source_text keyword = header_statement_text(&sentence->tokens, sentence->keyword);
+    reference_entry entry = header_new_entry(target->reader, keyword, header_sentence_text(target->reader, sentence),
+                                             sentence->first);
+    entry.comment = comment;
+    add_part(target, entry);
+}
+
+static int add_members(const part_target *target, const header_sentence *sentence, source_text comment) {
+    declarator_range range = {0, 0, 0};
+    int has_body = sentence->body != REFERENCE_NONE;
+    if (has_body) {
+        range.first = header_statement_step(&sentence->tokens, sentence->body);
+        if (range.first >= sentence->tokens.count && comment.start != NULL) {
+            add_unnamed_member(target, sentence, comment);
+        }
+    }
+    while (header_next_declarator(target->reader, sentence, &range)) {
+        declared_entry declared;
+        if (!header_declared_entry(target->reader, sentence, range.first, range.end, !has_body && range.count == 1,
+                                   &declared)) {
+            return 0;
+        }
+        if (declared.is_shown) {
+            declared.entry.comment = comment;
+            add_part(target, declared.entry);
+        }
+    }
+    return target->reader->fault.text[0] == '\0' &&
+           (!has_body || read_inner_body(target, sentence, range.count > 0));
+}
+
+int header_members_read(const part_target *target, size_t place, size_t end) {
+    header_reader *reader = target->reader;
+    source_text pending = no_text;
+    size_t previous = part_count(target);
+    while (place < end) {
+        size_t lone_end = header_lone_macro_end(reader, place, end);
+        header_sentence sentence;
+        int is_read;
+        if (header_reader_is_kind(reader, place, TOKEN_COMMENT)) {
+            if (!read_part_comment(target, &place, end, previous, &pending)) {
+                return 0;
+            }
+            continue;
+        }
+        if (header_reader_is_kind(reader, place, TOKEN_DIRECTIVE) || header_reader_is(reader, place, ";")) {
+            pending = no_text;
+            place++;
+            continue;
+        }
+        if (lone_end > place + 1) {
+            header_add_not_shown(reader->file, header_token_range(&reader->tokens, place, lone_end - 1));
+            pending = no_text;
+            place = lone_end;
+            continue;
+        }
+        previous = part_count(target);
+        is_read = header_sentence_read(reader, place, end, &sentence) && add_members(target, &sentence, pending);
+        place = sentence.next;
+        header_sentence_free(&sentence);
+        pending = no_text;
+        if (!is_read) {
+            return 0;
+        }
+    }
+    return 1;
+}

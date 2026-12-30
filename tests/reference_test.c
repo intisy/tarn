@@ -1,0 +1,648 @@
+#include "directory.h"
+#include "doc_comment.h"
+#include "header_reader.h"
+#include "memory.h"
+#include "path.h"
+#include "reference_build.h"
+#include "reference_check.h"
+#include "reference_page.h"
+#include "reference_text.h"
+#include "settings.h"
+#include "test_assert.h"
+
+#include <stdlib.h>
+
+#define EXPECT_HAS(text, part) EXPECT_TRUE(strstr((text), (part)) != NULL)
+#define EXPECT_LACKS(text, part) EXPECT_TRUE(strstr((text), (part)) == NULL)
+
+/** What checking one header at `include/pond.h` prints, its reading included. */
+static char *findings_of(const char *header) {
+    reference_file file;
+    report out;
+    char *text;
+    report_init(&out);
+    if (header_read("include/pond.h", header, strlen(header), &out, &file)) {
+        reference_check(&file, &out);
+    }
+    text = report_format(&out);
+    reference_file_free(&file);
+    report_free(&out);
+    return text;
+}
+
+static void expect_findings(const char *header, const char *expected) {
+    char *actual = findings_of(header);
+    EXPECT_TEXT(actual, expected);
+    free(actual);
+}
+
+static char *page_of(const char *header) {
+    reference_file file;
+    reference_names names;
+    report out;
+    char *page = NULL;
+    report_init(&out);
+    if (header_read("include/pond.h", header, strlen(header), &out, &file)) {
+        reference_names_collect(&file, 1, &names);
+        page = reference_write_page(&file, 0, &names, &out);
+        reference_names_free(&names);
+    }
+    if (page == NULL) {
+        page = report_format(&out);
+    }
+    reference_file_free(&file);
+    report_free(&out);
+    return page;
+}
+
+static void append_slice(text_builder *out, const source_text *text) {
+    text_builder_append(out, text->start, text->length);
+}
+
+/** Each declaration as `<kind letter> <name>(<parameters>){<parts>}`, and each name not shown as `? <text>`. */
+static char *outline_of(const char *header) {
+    static const char letters[] = "FSETCV";
+    reference_file file;
+    report out;
+    text_builder outline = {0};
+    size_t index;
+    size_t inner;
+    report_init(&out);
+    if (!header_read("include/pond.h", header, strlen(header), &out, &file)) {
+        char *refusal = report_format(&out);
+        text_builder_append_text(&outline, refusal);
+        free(refusal);
+    }
+    for (index = 0; index < file.declaration_count && report_refused_count(&out) == 0; index++) {
+        const reference_declaration *item = &file.declarations[index];
+        text_builder_append_character(&outline, letters[item->kind]);
+        text_builder_append_character(&outline, ' ');
+        append_slice(&outline, &item->entry.name);
+        text_builder_append_character(&outline, '(');
+        for (inner = 0; inner < item->entry.parameter_count; inner++) {
+            text_builder_append_text(&outline, inner > 0 ? "," : "");
+            append_slice(&outline, &item->entry.parameters[inner]);
+        }
+        text_builder_append_text(&outline, item->entry.is_variadic ? "...)" : ")");
+        for (inner = 0; inner < item->part_count; inner++) {
+            text_builder_append_text(&outline, inner > 0 ? "," : "{");
+            append_slice(&outline, &item->parts[inner].name);
+            text_builder_append(&outline, "^^^^", item->parts[inner].depth);
+        }
+        text_builder_append_text(&outline, item->part_count > 0 ? "}\n" : "\n");
+    }
+    for (index = 0; index < file.not_shown_count && report_refused_count(&out) == 0; index++) {
+        text_builder_append_text(&outline, "? ");
+        append_slice(&outline, &file.not_shown[index]);
+        text_builder_append_character(&outline, '\n');
+    }
+    reference_file_free(&file);
+    report_free(&out);
+    return text_builder_take(&outline);
+}
+
+static void expect_outline(const char *header, const char *expected) {
+    char *actual = outline_of(header);
+    EXPECT_TEXT(actual, expected);
+    free(actual);
+}
+
+static void every_kind_in_the_headers_order(const char *work_folder) {
+    (void)work_folder;
+    expect_outline("#ifndef POND_H\n#define POND_H\n#include <stdint.h>\n"
+                   "#define POND_DEPTH 4u\n#define POND_AREA(width, height) ((width) * (height))\n"
+                   "typedef struct pond pond;\n"
+                   "typedef enum pond_state { POND_DRY = 0, POND_FULL = (1, 2) } pond_state;\n"
+                   "typedef struct pond_fish { uint32_t size; const char *name, *kind; int fins : 3; } pond_fish;\n"
+                   "extern const int pond_count;\n"
+                   "POND_API int pond_fill(pond *into, uint8_t bytes[POND_DEPTH + 1]);\n"
+                   "#endif\n",
+                   "C POND_DEPTH()\nC POND_AREA(width,height)\nT pond()\nE pond_state(){POND_DRY,POND_FULL}\n"
+                   "S pond_fish(){size,name,kind,fins}\nV pond_count()\nF pond_fill(into,bytes)\n");
+}
+
+static void declarators_as_c_writes_them(const char *work_folder) {
+    (void)work_folder;
+    expect_outline("int a(void);\nint b();\nunsigned int c(unsigned d, unsigned int, const char *const *e, struct f *g);\n"
+                   "void (*h(int i, void (*j)(int)))(int k);\n"
+                   "typedef int (*l)(void *m, ...);\ntypedef int (n)(int o);\n"
+                   "EXPORT(int) p(int q);\nint API(r)(int s);\n"
+                   "__attribute__((format(printf, 1, 2))) int t(const char *u, ...) NOEXCEPT;\n"
+                   "static inline int v(int w) { return w ? (1) : 2; }\n"
+                   "extern int x, *y;\nint (WINAPI *z)(int);\n_Static_assert(sizeof(int) == 4, \"a; b\");\n",
+                   "F a()\nF b()\nF c(d,,e,g)\nF h(i,j)\nT l(m...)\nT n(o)\nF p(q)\nF r(s)\nF t(u...)\nF v(w)\n"
+                   "V x()\nV y()\nV z()\n");
+}
+
+static void only_the_guard_is_taken_for_one(const char *work_folder) {
+    (void)work_folder;
+    expect_outline("#if A\n#endif\n#define A\n", "C A()\n");
+    expect_outline("#ifdef A\n#else\n#define A\n#endif\n", "C A()\n");
+    expect_outline("#ifndef A\n#define A 1\n#endif\n", "C A()\n");
+    expect_outline("#if !defined(A)\n#define A\n#ifndef B\n#define B\n#endif\n#endif\n", "C B()\n");
+}
+
+static void structs_inside_structs(const char *work_folder) {
+    (void)work_folder;
+    expect_outline("typedef struct a { union { int b; struct { int c; } d; } e; union { int f; }; int (*g)(int h); } a;\n"
+                   "struct i { int j; };\nenum { K, L };\ntypedef struct { int m; } n, *o;\nstruct p;\n",
+                   "S a(){e,b^,d^,c^^,f,g}\nS i(){j}\nE enum(){K,L}\nS n(){m}\nT o()\n? struct p;\n");
+}
+
+static void names_only_a_macro_makes_are_not_shown(const char *work_folder) {
+    (void)work_folder;
+    expect_outline("POND_BEGIN\n\nPOND_DECLARE(frog);\nPOND_HANDLE(toad)\n\nint old PARAMS((int a));\n"
+                   "enum e { A, LIST(X), B };\nint b(void);\nPOND_END\n",
+                   "E e(){A,B}\nF b()\n? POND_BEGIN\n? POND_DECLARE(frog);\n? POND_HANDLE(toad)\n? int old PARAMS((int a));\n"
+                   "? LIST(X)\n? POND_END\n");
+}
+
+static void conditions_are_shown_and_never_decided(const char *work_folder) {
+    char *page;
+    (void)work_folder;
+    page = page_of("#ifdef __cplusplus\nextern \"C\" {\n#endif\n"
+                   "/** Marks what is public. */\n#if defined(_WIN32)\n#define POND_API __declspec(dllexport)\n"
+                   "#elif defined(__GNUC__)\n#define POND_API __attribute__((x))\n#else\n#define POND_API\n#endif\n"
+                   "#if 0\nint never(void);\n#endif\n#if 0\n#else\nint always(void);\n#endif\n"
+                   "struct a {\n#ifdef B\n/** The c. */\nint c;\n#endif\n};\n"
+                   "#ifdef __cplusplus\n}\nclass d;\n#endif\n");
+    EXPECT_HAS(page, "Under `#if defined(_WIN32)`.\n\n```c\n#define POND_API __declspec(dllexport)\n```");
+    EXPECT_HAS(page, "Under `#elif defined(__GNUC__)` of `#if defined(_WIN32)`.");
+    EXPECT_HAS(page, "Under `#else` of `#if defined(_WIN32)`.\n\n```c\n#define POND_API\n```");
+    EXPECT_LACKS(page, "never");
+    EXPECT_HAS(page, "`always`");
+    EXPECT_HAS(page, "`int c` (under `#ifdef B`): The c.");
+    EXPECT_TEXT(strstr(page, "## Not shown") == NULL ? page : strstr(page, "## Not shown"), "## Not shown\n\n- Line 12: `#if 0`\n- Line 27: `class d;`\n");
+    EXPECT_TRUE(strstr(strstr(page, "id=\"POND_API\"") + 1, "id=\"POND_API\"") == NULL);
+    free(page);
+}
+
+static void a_page_is_exact(const char *work_folder) {
+    char *page;
+    (void)work_folder;
+    page = page_of("/**\n * @file\n * A pond, for `pond_fill` and others.\n */\n"
+                   "/** Whether it holds water. */\ntypedef enum pond_state {\n    /** None. */\n    POND_DRY = 0,\n"
+                   "    POND_FULL /**< To the brim. */\n} pond_state;\n"
+                   "/** What fills a pond. */\ntypedef struct pond_rain {\n    int size;\n    /** Asks for more. "
+                   "@blocking it waits.\n     * @param how much. */\n    int (*more)(int how);\n} pond_rain;\n"
+                   "/**\n * Fills it, see pond_state.\n *\n * @implNote Slow.\n * @param[in] into the pond.\n"
+                   " * @return POND_FULL.\n */\nPOND_API int pond_fill(int *into,\n                       int by);\n");
+    EXPECT_TEXT(page,
+                "# pond.h\n\nA pond, for [`pond_fill`](#pond_fill) and others.\n\n"
+                "Made from `include/pond.h` and the comments in it.\n\n"
+                "<a id=\"pond_state\"></a>\n\n## `pond_state`\n\n```c\ntypedef enum pond_state {\n    POND_DRY = 0,\n"
+                "    POND_FULL\n} pond_state;\n```\n\nWhether it holds water.\n\n**Values**\n\n"
+                "- <a id=\"POND_DRY\"></a>`POND_DRY = 0`: None.\n- <a id=\"POND_FULL\"></a>`POND_FULL`: To the brim.\n\n"
+                "<a id=\"pond_rain\"></a>\n\n## `pond_rain`\n\n```c\ntypedef struct pond_rain {\n    int size;\n"
+                "    int (*more)(int how);\n} pond_rain;\n```\n\nWhat fills a pond.\n\n**Members**\n\n"
+                "- <a id=\"pond_rain.more\"></a>`int (*more)(int how)`: Asks for more.\n\n"
+                "  **Blocking:** it waits.\n\n  **Parameters**\n\n  - `how`: much.\n\n"
+                "<a id=\"pond_fill\"></a>\n\n## `pond_fill`\n\n```c\nPOND_API int pond_fill(int *into,\n"
+                "                       int by);\n```\n\nFills it, see [pond_state](#pond_state).\n\n"
+                "**Implementation note:** Slow.\n\n**Parameters**\n\n- `into` (in): the pond.\n\n"
+                "**Returns:** [POND_FULL](#POND_FULL).\n");
+    free(page);
+}
+
+static void the_check_refuses_each_fault_at_its_line(const char *work_folder) {
+    (void)work_folder;
+    expect_findings("/** A. `b` is one. */\nstruct a { int b;\nint c; };\nint d(void);\n"
+                    "/** E.\n * @param f one.\n * @param g none.\n * @param f again.\n */\nint e(int f,\n  int h, int);\n"
+                    "/** Not one, see `@param x` and me@param y. */\n#define I(j) j\n/* plain */\nMAKE(k);\n",
+                    "warned include/pond.h:3 part-without-comment c of a has no comment\n"
+                    "refused include/pond.h:4 item-without-comment d has no comment\n"
+                    "refused include/pond.h:7 param-names-nothing e has no parameter g\n"
+                    "refused include/pond.h:8 param-repeated f of e has a second @param\n"
+                    "refused include/pond.h:11 param-missing h of e has no @param\n"
+                    "refused include/pond.h:11 param-unnamed parameter 3 of e has no name\n"
+                    "refused include/pond.h:13 param-missing j of I has no @param\n"
+                    "warned include/pond.h:15 not-shown MAKE(k); is not on the page\n");
+}
+
+static void one_comment_serves_every_declaration_of_a_name(const char *work_folder) {
+    (void)work_folder;
+    expect_findings("typedef struct a a;\n/** An a. */\nstruct a { /** B. */ int b; };\n"
+                    "/** C.\n * @param ... the rest.\n */\nvoid c(char d, ...);\n",
+                    "refused include/pond.h:7 param-missing d of c has no @param\n");
+}
+
+static void a_trailing_comment_belongs_to_what_stands_before(const char *work_folder) {
+    (void)work_folder;
+    expect_findings("int a; /**< The a. */\n#define B 1 /**< The b. */\nint c; ///< The c,\n       ///< on two lines.\n"
+                    "/// The d.\n///\n/// @param e it.\nvoid d(int e);\n/*! The f. */ extern int f;\n",
+                    "");
+}
+
+static void broken_headers_are_refused_with_their_place(const char *work_folder) {
+    text_builder deep = {0};
+    int level;
+    (void)work_folder;
+    expect_findings("int a;\nint b(int c;\n", "refused include/pond.h:2 header-unreadable the ( here is never closed\n");
+    expect_findings("int a;\n}\n", "refused include/pond.h:2 header-unreadable the } here closes nothing\n");
+    expect_findings("int a(int b];", "refused include/pond.h:1 header-unreadable the ] here closes a ( of line 1\n");
+    expect_findings("\n/* a\n\n", "refused include/pond.h:2 header-unreadable the comment here is never closed\n");
+    expect_findings("\nint a = \"b\n;", "refused include/pond.h:2 header-unreadable the string here is never closed\n");
+    expect_findings("int a;\nint b\n", "refused include/pond.h:2 header-unreadable the declaration here never ends\n");
+    expect_findings("struct a { int b };", "refused include/pond.h:1 header-unreadable the declaration here never ends\n");
+    expect_findings("enum a { 1 };", "refused include/pond.h:1 header-unreadable a value of an enum has no name\n");
+    expect_findings("\n#if A\n", "refused include/pond.h:2 header-unreadable the condition here is never closed\n");
+    expect_findings("\n#endif\n", "refused include/pond.h:2 header-unreadable #endif without a condition\n");
+    expect_findings("#if A\n#else\n#elif B\n#endif\n",
+                    "refused include/pond.h:3 header-unreadable #elif after the #else of its condition\n");
+    expect_findings("\nint a\xff;", "refused include/pond.h:2 header-unreadable a byte here is not UTF-8\n");
+    for (level = 0; level < 200; level++) {
+        text_builder_append_text(&deep, "struct a {\n");
+    }
+    expect_findings(deep.text, "refused include/pond.h:65 header-unreadable brackets nest deeper than 64\n");
+    text_builder_free(&deep);
+}
+
+static void limits_refuse_what_is_past_them(const char *work_folder) {
+    text_builder text = {0};
+    size_t count;
+    (void)work_folder;
+    text_builder_append_text(&text, "int a(");
+    for (count = 0; count <= HEADER_MAXIMUM_LIST; count++) {
+        text_builder_append_text(&text, count > 0 ? ",int b" : "int b");
+    }
+    text_builder_append_text(&text, ");");
+    expect_findings(text.text, "refused include/pond.h:1 header-unreadable a list holds more than 256 names\n");
+    text_builder_free(&text);
+    text_builder_append_text(&text, "/**");
+    while (text.length < HEADER_MAXIMUM_COMMENT_BYTES) {
+        text_builder_append_text(&text, " word");
+    }
+    text_builder_append_text(&text, "*/ int a;");
+    expect_findings(text.text, "refused include/pond.h:1 header-unreadable a comment holds more than 65536 bytes\n");
+    while (text.length <= HEADER_MAXIMUM_BYTES) {
+        text_builder_append_text(&text, "int a;\n");
+    }
+    expect_findings(text.text, "refused include/pond.h:0 header-unreadable the file holds more than 2097152 bytes\n");
+    text_builder_free(&text);
+}
+
+static void a_page_past_its_limit_is_refused(const char *work_folder) {
+    text_builder text = {0};
+    int statement;
+    int count;
+    char *page;
+    (void)work_folder;
+    for (statement = 0; statement < 20; statement++) {
+        size_t start = text.length;
+        text_builder_append_text(&text, "/**");
+        while (text.length - start < HEADER_MAXIMUM_COMMENT_BYTES - 64) {
+            text_builder_append_text(&text, " word");
+        }
+        text_builder_append_text(&text, "*/ int");
+        for (count = 0; count < 250; count++) {
+            char name[32];
+            snprintf(name, sizeof name, "%s a%d_%d", count > 0 ? "," : "", statement, count);
+            text_builder_append_text(&text, name);
+        }
+        text_builder_append_text(&text, ";\n");
+    }
+    page = page_of(text.text);
+    EXPECT_TEXT(page, "refused include/pond.h:0 page-too-large its page would hold more than 33554432 bytes\n");
+    free(page);
+    text_builder_free(&text);
+}
+
+/** A comment's text as the Markdown of an item named `pond_self`, with `pond_a`, `list` and `POND_B` to link. */
+static char *markdown_of(const char *comment) {
+    static const char declared[] = "int pond_a(void);\nint list(void);\nenum { POND_B };\nint pond_self;";
+    reference_file file;
+    reference_names names;
+    reference_place place;
+    source_text text;
+    text_builder markdown = {0};
+    report out;
+    report_init(&out);
+    header_read("include/pond.h", declared, strlen(declared), &out, &file);
+    reference_names_collect(&file, 1, &names);
+    text.start = comment;
+    text.length = strlen(comment);
+    text.line = 1;
+    place.names = &names;
+    place.files = &file;
+    place.page = "pond.md";
+    place.file = 0;
+    place.language = "c";
+    place.item = file.declarations[3].entry.name;
+    reference_write_text(&markdown, &place, &text, 0, 0);
+    reference_names_free(&names);
+    reference_file_free(&file);
+    report_free(&out);
+    return text_builder_take(&markdown);
+}
+
+static void expect_markdown(const char *comment, const char *expected) {
+    char *actual = markdown_of(comment);
+    EXPECT_TEXT(actual, expected);
+    free(actual);
+}
+
+static void names_in_a_comment_become_links(const char *work_folder) {
+    (void)work_folder;
+    expect_markdown("pond_a, `pond_a`, `pond_a()`, `pond_a + 1`, POND_B, a pond_ab and pond_self.",
+                    "[pond_a](#pond_a), [`pond_a`](#pond_a), [`pond_a()`](#pond_a), `pond_a + 1`, [POND_B](#POND_B), a "
+                    "pond_ab and pond_self.");
+    expect_markdown("The list is one, list() and `list` name it.",
+                    "The list is one, [list](#list)() and [`list`](#list) name it.");
+    expect_markdown("https://a.example/pond_a. http://b.example",
+                    "<https://a.example/pond_a>. http\\://b.example");
+}
+
+static void comments_keep_their_blocks(const char *work_folder) {
+    (void)work_folder;
+    expect_markdown("One\ntwo.\n\n- a\n  b\n- c\n\n  d\n  1. e\n  2. f\n\nend\n",
+                    "One two.\n\n- a b\n- c\n\n  d\n\n  1. e\n  2. f\n\nend");
+    expect_markdown("Code:\n\n    if (a < b)\n      <b>\n\nand\n```\n<i>\n```\nend",
+                    "Code:\n\n```c\nif (a < b)\n  <b>\n```\n\nand\n\n```c\n<i>\n```\n\nend");
+}
+
+static void comments_open_nothing_of_their_own(const char *work_folder) {
+    (void)work_folder;
+    expect_markdown("<script>x</script> <javascript:x> [a](javascript:x) ![b](c) &lt; a & b",
+                    "\\<script>x\\</script> \\<javascript:x> \\[a](javascript:x) !\\[b](c) \\&lt; a & b");
+    expect_markdown("# a\n\n> b\n\n---\n\n1) c\n\n- # d\n\n_e_ *f* ~g~ |h| __i\\",
+                    "\\# a\n\n\\> b\n\n\\---\n\n1. c\n\n- \\# d\n\n\\_e\\_ \\*f\\* \\~g\\~ \\|h\\| \\_\\_i\\\\");
+    expect_markdown("a ` b\n\n``c", "a \\` b\n\n\\`\\`c");
+    expect_markdown("```\nnever closed", "```c\nnever closed\n```");
+    expect_markdown("```\n~~~\n~~~~\n````", "```c\n~~~\n~~~~\n```");
+    expect_markdown("`a\n- b`", "\\`a\n\n- b\\`");
+}
+
+static void code_spans_hold_any_backticks(const char *work_folder) {
+    text_builder out = {0};
+    (void)work_folder;
+    reference_write_code_span(&out, "'`'\n x", 6);
+    EXPECT_TEXT(out.text, "``'`'  x``");
+    text_builder_free(&out);
+    reference_write_code_span(&out, "`a", 2);
+    EXPECT_TEXT(out.text, "`` `a ``");
+    text_builder_free(&out);
+    reference_write_code_block(&out, "c", "a ```\nb", 7, 2);
+    EXPECT_TEXT(out.text, "````c\n  a ```\n  b\n  ````");
+    text_builder_free(&out);
+}
+
+static void words_are_split_outside_code(const char *work_folder) {
+    static const char text[] = "/**\n * A `@b` c@d @e, f.\n * \\param g h\n * @brief i\n * @returns j\n */";
+    source_text comment;
+    doc_comment parsed;
+    (void)work_folder;
+    comment.start = text;
+    comment.length = strlen(text);
+    comment.line = 5;
+    doc_comment_parse(&comment, &parsed);
+    EXPECT_TRUE(parsed.count == 4);
+    EXPECT_TRUE(source_text_is(&parsed.sections[0].text, "A `@b` c@d @e, f."));
+    EXPECT_TRUE(source_text_is(&parsed.sections[1].argument, "g") && parsed.sections[1].argument.line == 7);
+    EXPECT_TRUE(source_text_is(&parsed.sections[1].text, "h"));
+    EXPECT_TRUE(parsed.sections[2].word.length == 0 && source_text_is(&parsed.sections[2].text, "i"));
+    EXPECT_TRUE(doc_comment_find(&parsed, "return") == &parsed.sections[3]);
+    doc_comment_free(&parsed);
+}
+
+static void pages_have_steady_addresses(const char *work_folder) {
+    char *text = reference_page_path("include/pond/deep.h");
+    (void)work_folder;
+    EXPECT_TEXT(text, "pond/deep.md");
+    free(text);
+    text = reference_page_path("src/include.h");
+    EXPECT_TEXT(text, "src/include.md");
+    free(text);
+    text = reference_page_address("a/b/c.md", "a/d.md");
+    EXPECT_TEXT(text, "../../a/d.md");
+    free(text);
+}
+
+static void write_file(const char *work_folder, const char *path, const char *content) {
+    char *on_disk = path_on_disk(work_folder, path);
+    char *folder = path_parent(on_disk);
+    EXPECT_TRUE(directory_make_all(folder) == 0);
+    EXPECT_TRUE(directory_replace_file(on_disk, content, strlen(content)) == 0);
+    free(folder);
+    free(on_disk);
+}
+
+static char *read_file(const char *work_folder, const char *path) {
+    char *on_disk = path_on_disk(work_folder, path);
+    char *content = NULL;
+    size_t length;
+    if (directory_read_file(on_disk, &content, &length) != 0) {
+        content = memory_copy_string("(missing)");
+    }
+    free(on_disk);
+    return content;
+}
+
+/** Builds the repo in the work folder into its `out`, and returns what was reported. */
+static char *build(const char *work_folder) {
+    reference_surface surface;
+    report out;
+    char *output = path_join(work_folder, "out");
+    char *findings;
+    report_init(&out);
+    if (reference_surface_read(work_folder, &out, &surface)) {
+        reference_surface_write(&surface, output, &out);
+    }
+    reference_surface_free(&surface);
+    findings = report_format(&out);
+    report_free(&out);
+    free(output);
+    return findings;
+}
+
+static void expect_build(const char *work_folder, const char *settings, const char *expected) {
+    char *findings;
+    write_file(work_folder, SETTINGS_FILE, settings);
+    findings = build(work_folder);
+    EXPECT_TEXT(findings, expected);
+    free(findings);
+}
+
+static void expect_file(const char *work_folder, const char *path, const char *expected) {
+    char *content = read_file(work_folder, path);
+    EXPECT_TEXT(content, expected);
+    free(content);
+}
+
+static void a_surface_is_written_with_links_between_its_pages(const char *work_folder) {
+    char *page;
+    write_file(work_folder, "include/pond/a.h", "/** @file The first. More of it. */\n/** See b_two. */\nint a_one;\n");
+    write_file(work_folder, "include/b.h", "/** See `a_one`. */\nint b_two;\n");
+    expect_build(work_folder, "\xef\xbb\xbf{\"format\": 3, \"surface\": [\"include/pond/a.h\", \"include/b.h\"]}", "");
+    expect_file(work_folder, "out/reference/README.md",
+                "# Reference\n\n- [pond/a.h](pond/a.md): The first.\n- [b.h](b.md)\n");
+    page = read_file(work_folder, "out/reference/pond/a.md");
+    EXPECT_HAS(page, "See [b_two](../b.md#b_two).");
+    free(page);
+    page = read_file(work_folder, "out/reference/b.md");
+    EXPECT_HAS(page, "See [`a_one`](pond/a.md#a_one).");
+    free(page);
+}
+
+static void line_ends_do_not_change_a_page(const char *work_folder) {
+    char *unix_page = page_of("/**\n * A\n * b.\n */\n#define A \\\n  1\nint a(int b,\n      int c);\n");
+    char *windows_page =
+        page_of("\xef\xbb\xbf/**\r\n * A\r\n * b.\r\n */\r\n#define A \\\r\n  1\r\nint a(int b,\r\n      int c);\r\n");
+    (void)work_folder;
+    EXPECT_TEXT(windows_page, unix_page);
+    EXPECT_LACKS(windows_page, "\r");
+    free(unix_page);
+    free(windows_page);
+}
+
+static void a_broken_header_writes_nothing(const char *work_folder) {
+    write_file(work_folder, "a.h", "int a;\n");
+    write_file(work_folder, "b.h", "int b(;\n");
+    expect_build(work_folder, "{\"surface\": [\"a.h\", \"b.h\"]}",
+                 "refused b.h:1 header-unreadable the ( here is never closed\n");
+    expect_file(work_folder, "out/reference/a.md", "(missing)");
+}
+
+static void settings_are_not_trusted(const char *work_folder) {
+    char *findings = build(work_folder);
+    EXPECT_TEXT(findings, "refused docs/tarn.json:0 settings-unreadable the file cannot be read\n");
+    free(findings);
+    write_file(work_folder, "a.h", "int a;\n");
+    write_file(work_folder, "include/a.h", "int a;\n");
+    expect_build(work_folder, "{\n\"surface\": [\n", "refused docs/tarn.json:3 settings-unreadable it is not JSON\n");
+    expect_build(work_folder, "{\"surface\": []}",
+                 "refused docs/tarn.json:0 surface-missing \"surface\" is no list of files\n");
+    expect_build(work_folder, "{\"surface\": [1]}",
+                 "refused docs/tarn.json:0 surface-missing \"surface\" is no list of files\n");
+    expect_build(work_folder, "{\"surface\": [\"../a.h\", \"/a.h\", \"C:/a.h\", \"b\\\\a.h\", \"x/./a.h\", \"a)b.h\"]}",
+                 "refused docs/tarn.json:0 surface-path surface[0] is no plain path from the repo's root\n"
+                 "refused docs/tarn.json:0 surface-path surface[1] is no plain path from the repo's root\n"
+                 "refused docs/tarn.json:0 surface-path surface[2] is no plain path from the repo's root\n"
+                 "refused docs/tarn.json:0 surface-path surface[3] is no plain path from the repo's root\n"
+                 "refused docs/tarn.json:0 surface-path surface[4] is no plain path from the repo's root\n"
+                 "refused docs/tarn.json:0 surface-path surface[5] is no plain path from the repo's root\n");
+    expect_build(work_folder, "{\"surface\": [\"a.h\", \"include/a.h\"]}",
+                 "refused docs/tarn.json:0 surface-path surface[1] makes the same page as a.h\n");
+    expect_build(work_folder, "{\"surface\": [\"a.ts\", \"gone.h\"]}",
+                 "refused docs/tarn.json:0 surface-path a.ts is no C header, the one language read so far\n");
+    expect_build(work_folder, "{\"surface\": [\"gone.h\", \"A.h\"]}",
+                 "refused gone.h:0 surface-missing the file is not there, or a link leads to it\n"
+                 "refused A.h:0 surface-missing the file is not there, or a link leads to it\n");
+}
+
+/** One of each kind of text the reader does not show; the list below has a line for every one, and no other. */
+static void nothing_is_left_out_in_silence(const char *work_folder) {
+    (void)work_folder;
+    expect_outline("#include <stdint.h>\n#pragma once\n_Static_assert(1, \"a\");\nPOND_BEGIN\n\n"
+                   "/** Of a call. */\nPOND_DECLARE(frog);\nint old PARAMS((int a));\nstruct far_away;\nstruct here;\n"
+                   "struct here { int a; POND_FIELD(b); int PARAMS((c)); };\nenum { A, LIST(X) };\n"
+                   "struct { int lost; };\n#undef A\n/** Of nothing. */\n#include \"b.h\"\n"
+                   "/** Replaced. */\n/** Of c. */\nint c(int d /**< Of d. */);\n/**< Of c again. */\n"
+                   "#define E /** Inside. */ 1\n#if 0\nint dead;\n#endif\n"
+                   "#ifdef __cplusplus\nclass f;\n#define G 1\n#endif\n"
+                   "static int h(void) { /** In a body. */ return 1; }\nint (*)(int);\n/** At the end. */\n",
+                   "S here(){a}\nE enum(){A}\nF c(d)\nC E()\nF h()\n"
+                   "? POND_BEGIN\n? /** Of a call. */\n? POND_DECLARE(frog);\n? int old PARAMS((int a));\n"
+                   "? struct far_away;\n? POND_FIELD(b);\n? int PARAMS((c));\n? LIST(X)\n? struct { int lost; };\n"
+                   "? #undef A\n? /** Of nothing. */\n? /** Replaced. */\n? /**< Of d. */\n? /**< Of c again. */\n"
+                   "? /** Inside. */\n? #if 0\n? class f;\n? #define G 1\n? int (*)(int);\n? /** At the end. */\n");
+}
+
+static source_text text_of(const char *text) {
+    source_text result;
+    result.start = text;
+    result.length = strlen(text);
+    result.line = 1;
+    return result;
+}
+
+static void write_plain_code(const source_text *declaration, int is_part, text_builder *out) {
+    (void)is_part;
+    append_slice(out, declaration);
+}
+
+/** A trait as another reader would hand it over: a method, a value of its own and a condition that is no `#if`. */
+static void another_language_fits_the_model(const char *work_folder) {
+    static source_text parameters[2];
+    static reference_entry parts[2];
+    static reference_condition condition;
+    static reference_declaration declaration;
+    static reference_file file;
+    reference_names names;
+    report out;
+    char *text;
+    (void)work_folder;
+    parameters[0] = text_of("self");
+    parameters[1] = text_of("water");
+    condition.opening = text_of("#[cfg(feature = \"rain\")]");
+    condition.outer = REFERENCE_NONE;
+    parts[0].name = text_of("fill");
+    parts[0].declaration = text_of("fn fill(&mut self, water: u32) -> bool");
+    parts[0].comment = text_of("/// Fills it.\n/// @param self the pond\n/// @param water how much\n/// @return whether it fits");
+    parts[0].parameters = parameters;
+    parts[0].parameter_count = 2;
+    parts[1].name = text_of("DEPTH");
+    parts[1].declaration = text_of("const DEPTH: u32");
+    parts[1].condition = REFERENCE_NONE;
+    declaration.kind = REFERENCE_RECORD;
+    declaration.entry.name = text_of("Pond");
+    declaration.entry.declaration = text_of("pub trait Pond { ... }");
+    declaration.entry.comment = text_of("/// Holds water.");
+    declaration.parts = parts;
+    declaration.part_count = 2;
+    declaration.next = REFERENCE_NONE;
+    declaration.is_first = 1;
+    file.path = "src/pond.rs";
+    file.language = "rust";
+    file.write_code = write_plain_code;
+    file.declarations = &declaration;
+    file.declaration_count = 1;
+    file.conditions = &condition;
+    file.condition_count = 1;
+    report_init(&out);
+    reference_names_collect(&file, 1, &names);
+    text = reference_write_page(&file, 0, &names, &out);
+    EXPECT_TEXT(text, "# src/pond.rs\n\nMade from `src/pond.rs` and the comments in it.\n\n<a id=\"Pond\"></a>\n\n## `Pond`\n\n"
+                      "Under `#[cfg(feature = \"rain\")]`.\n\n```rust\npub trait Pond { ... }\n```\n\nHolds water.\n\n"
+                      "**Members**\n\n- <a id=\"Pond.fill\"></a>`fn fill(&mut self, water: u32) -> bool`: Fills it.\n\n"
+                      "  **Parameters**\n\n  - `self`: the pond\n  - `water`: how much\n\n"
+                      "  **Returns:** whether it fits\n");
+    free(text);
+    reference_check(&file, &out);
+    text = report_format(&out);
+    EXPECT_TEXT(text, "warned src/pond.rs:1 part-without-comment DEPTH of Pond has no comment\n");
+    free(text);
+    reference_names_free(&names);
+    report_free(&out);
+}
+
+static const test_case cases[] = {
+    {"every-kind-in-the-headers-order", every_kind_in_the_headers_order},
+    {"declarators-as-c-writes-them", declarators_as_c_writes_them},
+    {"only-the-guard-is-taken-for-one", only_the_guard_is_taken_for_one},
+    {"structs-inside-structs", structs_inside_structs},
+    {"names-only-a-macro-makes-are-not-shown", names_only_a_macro_makes_are_not_shown},
+    {"conditions-are-shown-and-never-decided", conditions_are_shown_and_never_decided},
+    {"a-page-is-exact", a_page_is_exact},
+    {"the-check-refuses-each-fault-at-its-line", the_check_refuses_each_fault_at_its_line},
+    {"one-comment-serves-every-declaration-of-a-name", one_comment_serves_every_declaration_of_a_name},
+    {"a-trailing-comment-belongs-to-what-stands-before", a_trailing_comment_belongs_to_what_stands_before},
+    {"broken-headers-are-refused-with-their-place", broken_headers_are_refused_with_their_place},
+    {"limits-refuse-what-is-past-them", limits_refuse_what_is_past_them},
+    {"a-page-past-its-limit-is-refused", a_page_past_its_limit_is_refused},
+    {"names-in-a-comment-become-links", names_in_a_comment_become_links},
+    {"comments-keep-their-blocks", comments_keep_their_blocks},
+    {"comments-open-nothing-of-their-own", comments_open_nothing_of_their_own},
+    {"code-spans-hold-any-backticks", code_spans_hold_any_backticks},
+    {"words-are-split-outside-code", words_are_split_outside_code},
+    {"pages-have-steady-addresses", pages_have_steady_addresses},
+    {"a-surface-is-written-with-links-between-its-pages", a_surface_is_written_with_links_between_its_pages},
+    {"line-ends-do-not-change-a-page", line_ends_do_not_change_a_page},
+    {"a-broken-header-writes-nothing", a_broken_header_writes_nothing},
+    {"settings-are-not-trusted", settings_are_not_trusted},
+    {"nothing-is-left-out-in-silence", nothing_is_left_out_in_silence},
+    {"another-language-fits-the-model", another_language_fits_the_model},
+};
+
+int main(int argument_count, char **arguments) {
+    return test_run_named(cases, sizeof cases / sizeof cases[0], argument_count, arguments);
+}

@@ -573,7 +573,7 @@ target_link_libraries(lexer_test PRIVATE tarn_objects)
 tarn_strict_warnings(lexer_test)
 foreach(case IN ITEMS c-comments-and-strings shell-comments-and-quotes cmake-arguments-brackets-and-comments
         crlf-and-bom-count-lines-as-lf template-literal-is-one-string jsx-text-is-skipped shell-heredoc-is-skipped
-        triple-quotes-run-over-lines)
+        triple-quotes-run-over-lines declarations-keep-comments-and-directives)
     tarn_test_case(lexer ${case})
 endforeach()
 
@@ -646,3 +646,35 @@ tarn_strict_warnings(access_test)
 foreach(case IN ITEMS unreadable-file-refused unreadable-folder-refused unwritable-file-refused)
     tarn_test_case(access ${case})
 endforeach()
+
+add_executable(reference_test reference_test.c test_assert.c)
+target_link_libraries(reference_test PRIVATE tarn_objects)
+tarn_strict_warnings(reference_test)
+foreach(case IN ITEMS every-kind-in-the-headers-order declarators-as-c-writes-them structs-inside-structs
+        names-only-a-macro-makes-are-not-shown conditions-are-shown-and-never-decided a-page-is-exact
+        the-check-refuses-each-fault-at-its-line one-comment-serves-every-declaration-of-a-name
+        a-trailing-comment-belongs-to-what-stands-before broken-headers-are-refused-with-their-place
+        limits-refuse-what-is-past-them a-page-past-its-limit-is-refused names-in-a-comment-become-links
+        comments-keep-their-blocks comments-open-nothing-of-their-own code-spans-hold-any-backticks
+        words-are-split-outside-code pages-have-steady-addresses
+        a-surface-is-written-with-links-between-its-pages line-ends-do-not-change-a-page
+        a-broken-header-writes-nothing settings-are-not-trusted nothing-is-left-out-in-silence
+        another-language-fits-the-model only-the-guard-is-taken-for-one)
+    tarn_test_case(reference ${case})
+endforeach()
+
+add_executable(reference_fuzz_test reference_fuzz_test.c test_assert.c)
+target_link_libraries(reference_fuzz_test PRIVATE tarn_objects)
+tarn_strict_warnings(reference_fuzz_test)
+if(CMAKE_C_FLAGS MATCHES "-fsanitize")
+    set(TARN_FUZZ_SECONDS 300)
+else()
+    set(TARN_FUZZ_SECONDS 0)
+endif()
+add_test(NAME reference/fuzz COMMAND reference_fuzz_test 20000 ${TARN_FUZZ_SECONDS})
+set_tests_properties(reference/fuzz PROPERTIES TIMEOUT 1200)
+add_test(NAME cli/build-writes-and-checks-a-reference
+    COMMAND ${CMAKE_COMMAND}
+        -DPROGRAM=$<TARGET_FILE:tarn>
+        -DWORK=${CMAKE_CURRENT_BINARY_DIR}/work/build
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/expect_build.cmake)

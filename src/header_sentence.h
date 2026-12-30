@@ -1,0 +1,87 @@
+#ifndef TARN_HEADER_SENTENCE_H
+#define TARN_HEADER_SENTENCE_H
+
+#include "header_declarator.h"
+
+/** Text that declares nothing, or declares only that a struct of a name exists. */
+typedef struct {
+    source_text text;
+    source_text name;
+} passed_text;
+
+typedef struct {
+    reference_file *file;
+    header_tokens tokens;
+    header_fault fault;
+    /** The documentation comment that waits for what it documents. */
+    source_text pending;
+    /** The first declaration of the statement read last, to which a comment after it belongs. */
+    size_t previous_first;
+    passed_text *passed;
+    size_t passed_count;
+    size_t passed_capacity;
+} header_reader;
+
+/** One statement, and where it leads. */
+typedef struct {
+    header_statement tokens;
+    size_t first;
+    size_t last;
+    /** The place after it. */
+    size_t next;
+    /** The braces of the struct, union or enum it defines, as an index into its tokens, or REFERENCE_NONE. */
+    size_t body;
+    size_t keyword;
+} header_sentence;
+
+const lexer_token *header_reader_token(const header_reader *reader, size_t place);
+/** Whether the token at a place is `text`; no token stands past the end. */
+int header_reader_is(const header_reader *reader, size_t place, const char *text);
+int header_reader_is_kind(const header_reader *reader, size_t place, token_kind kind);
+source_text header_reader_text(const header_reader *reader, size_t place);
+/** The place after the token at `place`, or after its whole group when it opens a bracket. */
+size_t header_reader_step(const header_reader *reader, size_t place);
+
+/** Notes text that is left out of the page on purpose; `name` is that of the struct it announces, or no text. */
+void header_pass_over(header_reader *reader, source_text text, source_text name);
+
+/** Reads the comment at `*place`; documentation that runs over several `///` lines is one comment. */
+int header_reader_comment(header_reader *reader, size_t *place, size_t end, source_text *comment);
+/** Gives an entry its comment unless it has one. */
+void header_give_comment(reference_entry *entry, const source_text *comment);
+/** The place after a macro nothing after it goes on from, or `place` when none stands there. */
+size_t header_lone_macro_end(const header_reader *reader, size_t place, size_t end);
+
+/** Reads from `place` through the `;` or the function body that ends the statement; 0, in the fault, without one. */
+int header_sentence_read(header_reader *reader, size_t place, size_t end, header_sentence *sentence);
+void header_sentence_free(header_sentence *sentence);
+source_text header_sentence_text(const header_reader *reader, const header_sentence *sentence);
+/** The name between the keyword of a struct and its braces, past whatever a macro adds before it, or none. */
+source_text header_sentence_tag(const header_sentence *sentence);
+int header_is_aggregate_word(const header_statement *statement, size_t index);
+source_text header_statement_text(const header_statement *statement, size_t index);
+/** An entry under the condition of the token at `place`, with no comment yet. */
+reference_entry header_new_entry(const header_reader *reader, source_text name, source_text declaration, size_t place);
+
+/** The declarator of a statement that is being read; starts at 0, or at the first one after the braces. */
+typedef struct {
+    size_t first;
+    size_t end;
+    size_t count;
+} declarator_range;
+
+/** Goes on to the next declarator; returns 0 after the last, and past HEADER_MAXIMUM_LIST in the fault. */
+int header_next_declarator(header_reader *reader, const header_sentence *sentence, declarator_range *range);
+
+typedef struct {
+    reference_entry entry;
+    /** 0 when no name could be read, and the entry holds nothing. */
+    int is_shown;
+    int is_function;
+} declared_entry;
+
+/** Reads the declarator in [first, end) of a statement, or records the statement as not shown; 0 past a limit. */
+int header_declared_entry(header_reader *reader, const header_sentence *sentence, size_t first, size_t end,
+                          int has_type, declared_entry *out);
+
+#endif
