@@ -18,10 +18,11 @@
 /**
  * Reads a C header without running a compiler or a preprocessor: every branch of a condition is read, but for one under
  * `#if 0` and one only C++ sees. A documentation comment is one opened by `/` and `**`, `/` and `*!`, `///` or `//!`;
- * one with a `<` after that belongs to what stands before it, and none crosses a line of the preprocessor. Names are read, never made: what only a macro names, a
- * branch under `#if 0`, C++, a `#undef`, a struct only announced, documentation that belongs to nothing or is no
- * UTF-8, and a declaration that cannot be read are in not_shown. Only what declares nothing is left out: `#include`,
- * `#pragma`, `#error`, a static assertion, the body of a function. A declaration whose brackets open in one branch of a condition and close in another is refused.
+ * one with a `<` after that belongs to what stands before it, and none crosses a line of the preprocessor. Names are
+ * read, never made: what only a macro names, a branch under `#if 0`, C++, a `#undef`, a struct only announced,
+ * documentation that belongs to nothing or is no UTF-8, and a declaration that cannot be read are in not_shown. Only
+ * what declares nothing is left out: `#include`, `#pragma`, `#error`, a static assertion, the body of a function. A
+ * declaration whose brackets open in one branch of a condition and close in another is refused.
  *
  * @param path the header's path from the repo's root, which the file and each finding carry.
  * @param content read during the call only; any bytes at all.
