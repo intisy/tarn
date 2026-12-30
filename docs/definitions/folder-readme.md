@@ -15,8 +15,8 @@ The `README.md` that every folder of a descent tree carries.
 
 1. It opens with one paragraph saying what this level covers.
 2. After the paragraph come the child lines, and nothing else. A child is every file and every subfolder of the folder
-   except `README.md` itself and a `VERSION` file. Every child is listed, by exact case, and nothing is listed that does
-   not exist.
+   except `README.md` itself, a `VERSION` file and `docs/tarn.json`. Every child is listed, by exact case, and nothing is
+   listed that does not exist.
 3. A child line has exactly one form, and it is the only accepted one. A file:
 
    ```

@@ -24,7 +24,8 @@ next.
    `.gitattributes`), `LICENSE`, and `VERSION`. In a repo tree it reads `docs/` only. A repo's root `CONTENT.md` is the
    input of a README generator, a format another project defines, so tarn neither defines nor reads it. The root
    `README.md` of an org tree is a descent README, not a generated one.
-5. A `VERSION` file is not a child for `folder-readme.md`: a README need not list it.
+5. A `VERSION` file is not a child for `folder-readme.md`: a README need not list it. Neither is `docs/tarn.json`, the
+   settings a repo may keep beside its `docs/VERSION` (see [reference.md](reference.md)).
 6. The checker reads one version. A tree declaring an older one is refused as `version-old` on line 1 of the version
    file, and a newer one as `version-unknown`. A tree that cannot move yet keeps checking
    against the last tarn commit of its version: its caller pins that commit as `standard-ref`, which is temporary and

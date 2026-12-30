@@ -4,8 +4,9 @@
 #include "report.h"
 #include "string_list.h"
 
+#define SETTINGS_NAME "tarn.json"
 /** A repo's settings, relative to its root. */
-#define SETTINGS_FILE "docs/tarn.json"
+#define SETTINGS_FILE "docs/" SETTINGS_NAME
 
 /**
  * Reads the files `surface` names, the repo's public surface, in the order written; every other member is left unread.

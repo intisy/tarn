@@ -1,6 +1,7 @@
 #include "rules.h"
 
 #include "rules_file.h"
+#include "settings.h"
 #include "text.h"
 
 #include <string.h>
@@ -29,6 +30,10 @@ static int is_record(const directory_entry *entry) {
     return name_in(entry->name, record_files, sizeof record_files / sizeof record_files[0]);
 }
 
+static int is_ignored_repo_root_entry(const directory_entry *entry) {
+    return !entry->is_directory && (strcmp(entry->name, "VERSION") == 0 || strcmp(entry->name, SETTINGS_NAME) == 0);
+}
+
 static int is_ignored_org_root_entry(const directory_entry *entry) {
     return entry->name[0] == '.' || strcmp(entry->name, "LICENSE") == 0 || strcmp(entry->name, "VERSION") == 0;
 }
@@ -50,7 +55,7 @@ static entry_kind classify_at_root(const check_context *context, const directory
         if (entry->is_directory && strcmp(entry->name, "source") == 0) {
             return ENTRY_SOURCE_IN_ORG;
         }
-    } else if (!entry->is_directory && strcmp(entry->name, "VERSION") == 0) {
+    } else if (is_ignored_repo_root_entry(entry)) {
         return ENTRY_SKIPPED;
     }
     *decided = 0;

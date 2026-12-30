@@ -102,6 +102,7 @@ static const fixture_case fixture_cases[] = {
      "refused docs/CLAUDE.md:0 kind-not-allowed CLAUDE.md is a record, and a repo docs tree holds no records\n"
      "refused docs/TASKS.md:0 kind-not-allowed TASKS.md is a record, and a repo docs tree holds no records\n"
      "refused docs/data.json:0 kind-not-allowed a descent tree holds only README.md, prose .md files and folders\n"
+     "refused docs/deep/tarn.json:0 kind-not-allowed a descent tree holds only README.md, prose .md files and folders\n"
      SNAPSHOT_ABSENT},
     {"source-folder-without-doc", 0, SNAPSHOT_ABSENT},
     {"content-not-read", 0, SNAPSHOT_ABSENT},
