@@ -35,7 +35,8 @@ static int is_ignored_repo_root_entry(const directory_entry *entry) {
 }
 
 static int is_ignored_org_root_entry(const directory_entry *entry) {
-    return entry->name[0] == '.' || strcmp(entry->name, "LICENSE") == 0 || strcmp(entry->name, "VERSION") == 0;
+    static const char *const files[] = {"LICENSE", "VERSION", "repo.json"};
+    return entry->name[0] == '.' || (!entry->is_directory && name_in(entry->name, files, sizeof files / sizeof files[0]));
 }
 
 /** Without a snapshot the visibility is unknown, so records pass; a public tree is refused them only with one. */
